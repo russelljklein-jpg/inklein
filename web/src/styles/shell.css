@@ -1,0 +1,166 @@
+/* The frame: top bar, photo header, the word tab bar, the add button, the loading screen. */
+
+.shell { min-height: 100dvh; padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 40px); position: relative; isolation: isolate; }
+.main { width: 100%; }
+.page { max-width: 1240px; margin: 0 auto; padding: 0 var(--page-x); }
+.page.narrow { max-width: 860px; }
+.backdrop { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+
+/* ---------- top bar ---------- */
+.appbar { position: sticky; top: 0; z-index: 25; display: flex; align-items: center; gap: 6px;
+  padding: calc(env(safe-area-inset-top) + 8px) var(--page-x) 8px; min-height: calc(env(safe-area-inset-top) + 58px);
+  background: color-mix(in oklab, var(--bg) 84%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
+  transition: background-color .3s var(--ease), color .3s var(--ease), box-shadow .3s var(--ease); }
+.appbar.scrolled { box-shadow: 0 1px 0 var(--line); }
+.mark { display: inline-flex; align-items: center; gap: 8px; color: inherit; font: 800 17px/1 var(--font); letter-spacing: -.02em; }
+.mark svg { width: 30px; height: 30px; color: var(--accent); transition: transform .5s var(--spring); }
+.mark:hover svg { transform: rotate(-8deg) translateY(-1px); }
+.mark span { transition: opacity .25s; }
+.appbar .where { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .35s var(--ease); }
+.appbar.scrolled .where { opacity: 1; transform: none; }
+.appbar.scrolled .mark span { opacity: 0; }
+.iconbtn { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: inherit; flex: none; transition: background .2s, transform .2s var(--spring); }
+.iconbtn:hover { background: color-mix(in oklab, currentColor 9%, transparent); }
+.iconbtn:active { transform: scale(.9); }
+.iconbtn svg { width: 21px; height: 21px; }
+.iconbtn .pip { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--bg); animation: pip 2.4s var(--ease) infinite; }
+@keyframes pip { 0%, 70%, 100% { transform: scale(1); } 80% { transform: scale(1.35); } }
+.avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 2px solid currentColor; font-weight: 800; font-size: 12.5px; color: inherit; transition: transform .25s var(--spring); }
+a:hover > .avatar { transform: scale(1.06); }
+
+/* ---------- photo header ---------- */
+.hero { position: relative; isolation: isolate; padding: 8px var(--page-x) 18px; }
+.hero-in { max-width: 1240px; width: 100%; margin: 0 auto; position: relative; }
+.hero-in.narrow { max-width: 860px; }
+.hero h1 { font: var(--display-weight) var(--t-3xl)/.95 var(--font-display); letter-spacing: var(--display-tracking); margin: 0; }
+.hero .sub { margin-top: 8px; font-size: var(--t-md); color: var(--ink-2); }
+.hero .summary { margin-top: 12px; font-size: var(--t-lg); line-height: 1.4; max-width: 34em; }
+.hero .summary .bad { color: var(--bad); font-weight: 650; }
+.hero .updated { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: var(--t-xs); color: var(--ink-3); }
+.hero .updated svg { width: 14px; height: 14px; }
+.hero .updated.spin svg { animation: spin 1s linear infinite; }
+.hero .updated.bad { color: var(--bad); font-weight: 650; }
+.hero .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.hero-photo { position: absolute; inset: 0; z-index: -2; overflow: hidden; display: none; }
+.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: var(--pos, center 40%); display: block; animation: drift 1.6s var(--ease) both; }
+@keyframes drift { from { transform: scale(1.08); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+.hero-fx { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Bold: a solid accent block, the photo pressed into it as a duotone. */
+html[data-look="bold"] .appbar { background: var(--accent); color: var(--accent-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look="bold"] .appbar .mark svg { color: var(--accent-ink); }
+html[data-look="bold"] .appbar .iconbtn .pip { box-shadow: 0 0 0 2px var(--accent); background: #fff; }
+html[data-look="bold"] .hero { background: var(--accent); color: var(--accent-ink); padding-top: 14px; padding-bottom: 22px; overflow: hidden; }
+html[data-look="bold"] .hero-photo { display: block; mix-blend-mode: multiply; opacity: .72; }
+html[data-look="bold"] .hero-photo img { filter: grayscale(1) contrast(1.15); }
+html[data-look="bold"][data-mode="dark"] .hero-photo { opacity: .5; }
+html[data-look="bold"] .hero .sub, html[data-look="bold"] .hero .updated { color: color-mix(in oklab, var(--accent-ink) 80%, transparent); font-weight: 600; }
+html[data-look="bold"] .hero .summary .bad { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+html[data-look="bold"] .hero h1 { line-height: .88; }
+
+/* Classic: black-and-white photo under a maroon wash, white serif type. The top bar floats over it. */
+html[data-look="classic"] .hero, html[data-look="glass"] .hero { margin-top: calc(-1 * (env(safe-area-inset-top) + 58px)); padding-top: calc(env(safe-area-inset-top) + 92px); min-height: 250px; display: flex; flex-direction: column; justify-content: flex-end; }
+html[data-look="classic"] .hero { color: #fff; }
+html[data-look="classic"] .hero-photo { display: block; }
+html[data-look="classic"] .hero-photo img { filter: grayscale(1) contrast(1.05); }
+html[data-look="classic"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(20, 8, 12, .12) 0%, rgba(20, 8, 12, .26) 45%, color-mix(in oklab, var(--accent) 86%, black) 100%); }
+html[data-look="classic"] .hero .sub, html[data-look="classic"] .hero .updated { color: rgba(255, 255, 255, .84); }
+html[data-look="classic"] .hero .summary .bad { color: #fff; background: #b3253b; padding: 0 6px; border-radius: 4px; }
+html[data-look="classic"] .appbar:not(.scrolled):not(.solid), html[data-look="glass"] .appbar:not(.scrolled):not(.solid) { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; color: #fff; }
+html[data-look="classic"] .appbar:not(.scrolled):not(.solid) .mark svg, html[data-look="glass"] .appbar:not(.scrolled):not(.solid) .mark svg { color: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
+html[data-look="classic"] .appbar:not(.scrolled):not(.solid) .mark span, html[data-look="glass"] .appbar:not(.scrolled):not(.solid) .mark span { text-shadow: 0 1px 6px rgba(0, 0, 0, .35); }
+
+/* Glass: the photo in full color, melting into a frosted page; the same photo glows behind everything. */
+html[data-look="glass"] .backdrop { display: block; background: var(--photo-s) center / cover; filter: blur(34px) saturate(1.6); transform: scale(1.15); transition: background-image .6s; }
+html[data-look="glass"] .backdrop::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--bg) 66%, transparent); }
+html[data-look="glass"][data-mode="dark"] .backdrop { filter: blur(34px) saturate(1.2); }
+html[data-look="glass"][data-mode="dark"] .backdrop::after { background: color-mix(in oklab, var(--bg) 76%, transparent); }
+html[data-look="glass"] body { background: var(--bg); }
+html[data-look="glass"] .hero { min-height: 340px; }
+html[data-look="glass"] .hero-photo { display: block; }
+html[data-look="glass"][data-mode="dark"] .hero-photo img { filter: brightness(.85); }
+html[data-look="glass"] .hero-fx { display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+html[data-look="glass"] .hero-fx i { position: absolute; inset: 0; }
+html[data-look="glass"] .hero-fx i:nth-child(1) { -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px); -webkit-mask: linear-gradient(180deg, transparent 58%, #000 68%, #000 76%, transparent 84%); mask: linear-gradient(180deg, transparent 58%, #000 68%, #000 76%, transparent 84%); }
+html[data-look="glass"] .hero-fx i:nth-child(2) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); -webkit-mask: linear-gradient(180deg, transparent 68%, #000 76%, #000 84%, transparent 92%); mask: linear-gradient(180deg, transparent 68%, #000 76%, #000 84%, transparent 92%); }
+html[data-look="glass"] .hero-fx i:nth-child(3) { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); -webkit-mask: linear-gradient(180deg, transparent 76%, #000 86%); mask: linear-gradient(180deg, transparent 76%, #000 86%); }
+html[data-look="glass"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, color-mix(in oklab, var(--bg) 22%, transparent) 0%, transparent 14%, transparent 50%, color-mix(in oklab, var(--bg) 45%, transparent) 72%, color-mix(in oklab, var(--bg) 78%, transparent) 100%); }
+html[data-look="glass"] .hero h1, html[data-look="glass"] .hero .sub, html[data-look="glass"] .hero .summary, html[data-look="glass"] .hero .updated {
+  text-shadow: 0 0 2px color-mix(in oklab, var(--bg) 85%, transparent), 0 0 10px color-mix(in oklab, var(--bg) 80%, transparent), 0 0 24px color-mix(in oklab, var(--bg) 70%, transparent); }
+html[data-look="glass"] .hero .summary .bad { color: #fff; background: #c4162f; padding: 0 6px; border-radius: 6px; text-shadow: none; }
+
+/* Data: no photo. A plain title and numbers, as much list as possible. */
+html[data-look="data"] .hero { padding-top: 6px; padding-bottom: 6px; }
+html[data-look="data"] .hero .summary { font-size: var(--t-md); color: var(--ink-2); margin-top: 8px; }
+
+@media (min-width: 900px) {
+  html[data-look="bold"] .hero { padding-top: 34px; padding-bottom: 30px; }
+  html[data-look="classic"] .hero { min-height: 300px; }
+  html[data-look="glass"] .hero { min-height: 400px; }
+  html[data-look="bold"] .hero h1 { font-size: 84px; }
+  html[data-look="classic"] .hero h1, html[data-look="glass"] .hero h1 { font-size: 58px; }
+}
+
+/* ---------- word tab bar: each tab carries a live fact; a solid block slides to where you are ---------- */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--ink); }
+.tabs-in { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); max-width: 720px; height: var(--tabbar-h); margin: 0 auto; padding: 0 6px; }
+.tab-ind { position: absolute; top: 6px; left: 6px; width: calc((100% - 12px) / 4); height: calc(100% - 12px); pointer-events: none; transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .55s var(--glide); }
+.tab-ind::before { content: ""; display: block; width: calc(100% - 6px); height: 100%; background: var(--accent); }
+.tab { position: relative; z-index: 1; display: grid; align-content: center; justify-items: start; gap: 3px; min-width: 0; padding: 0 12px; text-decoration: none; text-align: left; color: color-mix(in oklab, var(--bg) 55%, transparent); }
+.tab b { font: var(--display-weight) 19px/1 var(--font-display); letter-spacing: var(--display-tracking); color: color-mix(in oklab, var(--bg) 88%, transparent); transition: color .3s, transform .2s; white-space: nowrap; }
+.tab small { font-size: 10.5px; font-weight: 600; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; transition: color .3s; }
+.tab[aria-current="page"] b { color: #fff; }
+.tab[aria-current="page"] small { color: rgba(255, 255, 255, .82); }
+.tab:active b { transform: translateY(1px) scale(.97); }
+.tab:hover { text-decoration: none; }
+.tab:focus-visible { outline: 2px solid #fff; outline-offset: -6px; border-radius: 6px; }
+@media (max-width: 380px) { .tab { padding: 0 8px; } .tab b { font-size: 16px; } }
+html[data-mode="dark"] .tabbar { background: var(--surface-solid, var(--surface)); box-shadow: 0 -1px 0 var(--line); }
+html[data-mode="dark"] .tab { color: var(--ink-3); }
+html[data-mode="dark"] .tab b { color: var(--ink-2); }
+html[data-mode="dark"] .tab[aria-current="page"] b { color: #fff; }
+html[data-look="classic"] .tab b { font-size: 18px; }
+html[data-look="data"] .tab b { font: 750 15px/1 var(--font); letter-spacing: -.01em; }
+html[data-look="glass"] .tabbar { left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0 auto; width: min(560px, calc(100% - 24px)); height: var(--tabbar-h); padding: 0; border-radius: 31px;
+  background: color-mix(in oklab, var(--surface-solid) 60%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 10px 30px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .35); }
+html[data-look="glass"] .tabs-in { padding: 0 4px; }
+html[data-look="glass"] .tab-ind { top: 5px; left: 4px; width: calc((100% - 8px) / 4); height: calc(100% - 10px); }
+html[data-look="glass"] .tab-ind::before { border-radius: 24px; box-shadow: 0 6px 16px color-mix(in oklab, var(--accent) 40%, transparent); }
+html[data-look="glass"] .tab { justify-items: center; text-align: center; padding: 0 4px; color: var(--ink-3); }
+html[data-look="glass"] .tab b { font: 700 15px/1.1 var(--font); letter-spacing: -.01em; color: var(--ink); }
+html[data-look="glass"] .tab small { font-size: 10px; }
+html[data-look="glass"] .tab[aria-current="page"] b, html[data-look="glass"] .tab[aria-current="page"] small { color: #fff; }
+
+/* ---------- add button ---------- */
+.fab { position: fixed; right: max(var(--page-x), calc((100vw - 1240px) / 2 + var(--page-x))); bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); z-index: 31;
+  width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center;
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--accent) 38%, transparent); transition: transform .25s var(--spring), box-shadow .25s; animation: fab-in .6s .25s var(--spring) both; }
+.fab:hover { transform: scale(1.06); box-shadow: 0 12px 30px color-mix(in oklab, var(--accent) 45%, transparent); }
+.fab:active { transform: scale(.9); }
+.fab svg { width: 26px; height: 26px; transition: transform .35s var(--spring); }
+.fab:hover svg { transform: rotate(90deg); }
+@keyframes fab-in { from { transform: scale(0) rotate(-90deg); } }
+html[data-look="bold"] .fab, html[data-look="data"] .fab { border-radius: var(--radius); }
+html[data-look="glass"] .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24px); }
+
+/* ---------- loading screen: the bird, a progress line, a note on what's happening ---------- */
+.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity .45s var(--ease), visibility .45s; }
+.splash.out { opacity: 0; visibility: hidden; }
+.ld { display: grid; justify-items: center; gap: 18px; }
+.ld-bird { width: 64px; height: 64px; color: var(--accent); animation: soar 2.4s var(--ease) infinite; }
+.ld-bird svg { width: 100%; height: 100%; }
+@keyframes soar { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-8px) rotate(-4deg); } }
+.ld-bar { width: 140px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ld-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: ld 1.3s var(--ease) infinite; }
+@keyframes ld { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+.ld-msg { min-height: 1.4em; font-size: var(--t-sm); color: var(--ink-2); transition: opacity .2s; }
+
+/* ---------- page entrance ---------- */
+.enter .hero h1 { animation: rise .6s var(--ease) both; }
+.enter .hero .sub { animation: rise .6s .06s var(--ease) both; }
+.enter .hero .summary, .enter .hero .updated, .enter .hero .hero-actions { animation: rise .6s .12s var(--ease) both; }
+.enter .stagger > * { animation: rise .5s calc(.1s + min(var(--i, 0), 14) * 35ms) var(--ease) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes fade { from { opacity: 0; } }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; animation-timing-function: var(--ease); }

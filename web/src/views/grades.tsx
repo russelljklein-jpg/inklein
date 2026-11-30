@@ -1,49 +1,52 @@
 /** Grades: the current grade up front, then exactly how it was calculated, then every item behind it. */
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, applyTemplate, deleteCategory, saveCategory, savePolicy } from '../data/actions';
 import { assignments, categories, history } from '../data/store';
 import type { Category } from '../data/types';
-import { courseById, courseGrades, courseName, courseRange, courseShort, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment } from '../lib/derive';
+import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
-import { tz } from '../data/store';
+import { now, tz } from '../data/store';
+import { countUp } from '../lib/motion';
+import { Hero } from '../ui/bits';
 import { fmt, scoreNeeded, simulate, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result } from '@core/grades';
 import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch } from '../ui/kit';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
-import { Tip } from './tips';
 
 export function Grades({ courseId }: { courseId?: string }) {
-  if (courseId) return <ClassGrade courseId={courseId} />;
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => countUp(root.current), [courseId]);
+  if (courseId) return <div ref={root} class="page"><ClassGrade courseId={courseId} /></div>;
   const rows = visibleCourses.value;
   const per = currentPeriod.value;
   return (
-    <div>
-      <div class="page-head"><div class="grow"><h1>Grades</h1>{per && <p class="muted">{per.name}</p>}</div></div>
-      <Tip id="grades" title="Every grade shows its math">Open a class to see how its grade is calculated, category by category. Grades you type in are marked as yours; Classroom's number is kept beside them.</Tip>
-      {!rows.length ? <Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty> : (
-        <div class="gcards">
-          {rows.map(c => {
-            const g = courseGrades.value.get(c.id)!;
-            const miss = missingInfo(c.id);
-            return (
-              <a key={c.id} class="card gcard" href={href(`/grades/${c.id}`)} style={{ '--c': c.color }}>
-                <div class="gc-top"><span class="gc-name">{courseName(c)}</span>{c.term && <span class="badge outline">{c.term}</span>}</div>
-                <div class={'big-grade' + (g.result.percent == null ? ' none' : '')}>
-                  <span class="letter">{g.result.letter ?? (g.result.percent == null ? 'No grade yet' : '–')}</span>
-                  {g.result.percent != null && <span class="pc num">{pct(g.result.percent)}</span>}
-                </div>
-                <div class="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  {g.result.provisional && <span class="badge warn">Policy not set</span>}
-                  {g.result.ifMissingCountsAsZero && <span class="badge bad">{g.result.ifMissingCountsAsZero.missing} missing</span>}
-                  {miss.filter(m => m.key === 'grades' || m.key === 'work').map(m => <span key={m.key} class="badge outline">{m.key === 'work' ? 'No Classroom work' : 'No grades in Classroom'}</span>)}
-                  {g.policy?.method === 'manual' && <span class="badge outline">Entered by you</span>}
-                </div>
-              </a>
-            );
-          })}
-        </div>
-      )}
+    <div ref={root}>
+      <Hero page="grades" title="Grades" sub={`${rows.length} ${rows.length === 1 ? 'class' : 'classes'}${per ? `, ${per.name}` : ''}`} />
+      <div class="page">
+        {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
+          <div class="class-list stagger">
+            {rows.map((c, i) => {
+              const g = courseGrades.value.get(c.id)!;
+              const miss = missingInfo(c.id);
+              const tl = courseTimeline(c.id), recent = tl.filter(p => +new Date(p.at) > now.value - 7 * 864e5);
+              const delta = recent.length && tl.length > recent.length && g.result.percent != null ? g.result.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
+              const missing = g.result.items.filter(x => x.state === 'missing').length;
+              const note = g.result.provisional ? 'Grading policy not set, so this is an estimate' : miss.find(m => m.key === 'work') ? 'No work in Classroom' : miss.find(m => m.key === 'grades') ? 'No grades in Classroom yet' : g.policy?.method === 'manual' ? 'Grade entered by you' : null;
+              return (
+                <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id), '--i': i }}>
+                  <span class="cr-name">{courseName(c)}{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
+                  <span class={'letter' + (g.result.letter ? '' : ' none')}>{g.result.letter ?? 'No grade yet'}</span>
+                  <Icon name="chevron" />
+                  <span class="cr-sub">{g.result.percent != null ? <span data-count>{pct(g.result.percent)}</span> : 'Nothing graded'}
+                    {delta != null && Math.abs(delta) >= 0.1 ? <span class={'trend ' + (delta > 0 ? 'up' : 'down')}> {delta > 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)} this week</span> : g.result.percent != null ? <span class="faint">, no change this week</span> : null}</span>
+                  {(missing > 0 || note) && <span class={'cr-note' + (missing ? ' bad' : '')}>{missing ? `${missing} missing` : note}</span>}
+                </a>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -63,11 +66,11 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const aById = new Map(assignments.value.map(a => [a.id, a]));
   return (
     <div>
-      <a class="link" href={href('/grades')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 10, whiteSpace: 'nowrap' }}><Icon name="back" class="faint" />All grades</a>
-      <div class="page-head">
-        <div class="grow row"><span class="dot" style={{ '--c': c.color, width: 12, height: 12 }} /><h1>{courseName(c)}</h1></div>
+      <a class="back" href={href('/grades')}><Icon name="back" />All grades</a>
+      <div class="class-hero" style={{ '--c': courseColor(c.id) }}>
+        <div class="grow"><h1>{courseName(c)}</h1><p>{[c.teacher, c.term, g.policy?.method === 'weighted' ? 'Weighted categories' : g.policy?.method === 'points' ? 'Total points' : g.policy?.method === 'manual' ? 'Grade entered by you' : 'Grading policy not set'].filter(Boolean).join(', ')}</p></div>
         <button class="btn" onClick={() => setPolicyOpen(true)}><Icon name="scale" />Grading policy</button>
-        <button class="btn" onClick={() => setAdding(true)}><Icon name="plus" />Add grade</button>
+        <button class="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />Add grade</button>
       </div>
 
       {miss.map(m => <div key={m.key} style={{ marginBottom: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button></>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button></>}</Callout></div>)}
@@ -77,7 +80,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
           <div class="label" style={{ marginBottom: 6 }}>Current grade{r.provisional ? ' (estimate)' : ''}</div>
           <div class={'big-grade' + (r.percent == null ? ' none' : '')}>
             <span class="letter">{r.letter ?? (r.percent == null ? 'No grade yet' : '–')}</span>
-            {r.percent != null && <span class="pc num">{pct(r.percent, 2)}</span>}
+            {r.percent != null && <span class="pc num" data-count>{pct(r.percent, 2)}</span>}
           </div>
         </div>
         <div class="stack" style={{ gap: 6 }}>

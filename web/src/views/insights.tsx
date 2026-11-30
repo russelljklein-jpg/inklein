@@ -1,10 +1,11 @@
 /** Insights: how grades moved and why, and where the workload bunches up. Only recorded data; nothing smoothed or invented. */
 import { useState } from 'preact/hooks';
-import { now, periods, profile } from '../data/store';
-import { courseGrades, courseShort, courseTimeline, dueDayOf, liveAssignments, today, visibleCourses } from '../lib/derive';
+import { now, periods } from '../data/store';
+import { courseColor, courseGrades, courseShort, courseTimeline, today, visibleCourses } from '../lib/derive';
+import { dayLoad, daysLoad, rows } from '../lib/work';
+import { Hero, Meter } from '../ui/bits';
 import { addDays, dayLabel, mins, monthDay, pct, weekdayShort } from '../lib/format';
 import { weekStart } from '@core/dates';
-import { DEFAULT_PREFS } from '@core/plan';
 import type { TimelinePoint } from '@core/grades';
 import { Icon } from '../ui/icons';
 import { Empty, Seg } from '../ui/kit';
@@ -16,19 +17,21 @@ export function Insights() {
   const [span, setSpan] = useState<'term' | '30'>('term');
   return (
     <div>
-      <div class="page-head"><div class="grow"><h1>Insights</h1><p class="muted">What's changing, and what to pay attention to.</p></div></div>
+      <Hero page="insights" title="Insights" sub="What's changing, and what to watch" />
+      <div class="page stagger">
       <Changes />
       <section class="section">
         <div class="section-head"><h2>Grades over time</h2><Seg label="Range" value={span} onChange={setSpan} options={[['term', 'All'], ['30', '30 days']]} /></div>
         {!courses.length ? <Empty title="No grades yet">Once grades come in, you'll see each class's grade after every graded assignment.</Empty> : <>
-          <div class="chips scroll" style={{ marginBottom: 12 }}>
+          <div class="filters" style={{ marginTop: 0, marginBottom: 12 }}>
             <button class="chip" aria-pressed={sel === 'all'} onClick={() => setSel('all')}>All classes</button>
-            {courses.map(c => <button key={c.id} class="chip" aria-pressed={sel === c.id} style={{ '--c': c.color }} onClick={() => setSel(c.id)}><i />{courseShort(c)}</button>)}
+            {courses.map(c => <button key={c.id} class="chip" aria-pressed={sel === c.id} style={{ '--c': courseColor(c.id) }} onClick={() => setSel(c.id)}><i />{courseShort(c)}</button>)}
           </div>
           <Chart courseIds={sel === 'all' ? courses.map(c => c.id) : [sel]} since={span === '30' ? now.value - 30 * 864e5 : null} />
         </>}
       </section>
       <Workload />
+      </div>
     </div>
   );
 }
@@ -37,12 +40,12 @@ function Changes() {
   const out: { id: string; color: string; name: string; p: TimelinePoint }[] = [];
   for (const c of visibleCourses.value) {
     const tl = courseTimeline(c.id); const last = tl[tl.length - 1];
-    if (last && last.change != null && Math.abs(last.change) >= 0.3 && +new Date(last.at) > now.value - 21 * 864e5) out.push({ id: c.id, color: c.color, name: courseShort(c), p: last });
+    if (last && last.change != null && Math.abs(last.change) >= 0.3 && +new Date(last.at) > now.value - 21 * 864e5) out.push({ id: c.id, color: courseColor(c.id), name: courseShort(c), p: last });
   }
   const missing = visibleCourses.value.map(c => ({ c, g: courseGrades.value.get(c.id)! })).filter(x => x.g?.result.ifMissingCountsAsZero || x.g?.items.some(i => i.state === 'missing'));
   if (!out.length && !missing.length) return null;
   return (
-    <section>
+    <section class="section">
       <div class="section-head"><h2>Recent changes</h2></div>
       <div class="stack" style={{ gap: 8 }}>
         {out.sort((a, b) => Math.abs(b.p.change!) - Math.abs(a.p.change!)).map(x => (
@@ -89,12 +92,12 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
         <text class="axis" x={L} y={H - 6}>{monthDay(new Date(t0).toISOString().slice(0, 10))}</text>
         <text class="axis" x={W - R} y={H - 6} text-anchor="end">{monthDay(new Date(t1).toISOString().slice(0, 10))}</text>
         {series.map(s => <g key={s.id}>
-          <polyline class="line" stroke={s.c.color} points={s.pts.map(p => `${x(+new Date(p.at))},${y(p.percent!)}`).join(' ')} />
-          {s.pts.map((p, i) => <circle key={i} class={'pt' + (pick?.cid === s.id && pick.i === i ? ' sel' : '')} cx={x(+new Date(p.at))} cy={y(p.percent!)} r={pick?.cid === s.id && pick.i === i ? 6 : 4.5} fill={s.c.color}
+          <polyline class="line" stroke={courseColor(s.id)} points={s.pts.map(p => `${x(+new Date(p.at))},${y(p.percent!)}`).join(' ')} />
+          {s.pts.map((p, i) => <circle key={i} class={'pt' + (pick?.cid === s.id && pick.i === i ? ' sel' : '')} cx={x(+new Date(p.at))} cy={y(p.percent!)} r={pick?.cid === s.id && pick.i === i ? 6 : 4.5} fill={courseColor(s.id)}
             tabIndex={0} role="button" aria-label={`${courseShort(s.c)} ${pct(p.percent)} after ${p.title}`} onClick={() => setPick({ cid: s.id, i })} onKeyDown={e => e.key === 'Enter' && setPick({ cid: s.id, i })} />)}
         </g>)}
       </svg>
-      {series.length > 1 && <div class="row small" style={{ flexWrap: 'wrap', gap: 12, marginTop: 6 }}>{series.map(s => <span key={s.id} class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': s.c.color }} />{courseShort(s.c)}</span>)}</div>}
+      {series.length > 1 && <div class="row small" style={{ flexWrap: 'wrap', gap: 12, marginTop: 6 }}>{series.map(s => <span key={s.id} class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(s.id) }} />{courseShort(s.c)}</span>)}</div>}
       <p class="small" style={{ marginTop: 10, minHeight: 40 }}>{sel ? <><b>{pct(sel.percent)} on {dayLabel(sel.at.slice(0, 10), today.value)}</b>{sel.change != null && <> ({sel.change >= 0 ? '+' : ''}{sel.change.toFixed(1)})</>}. {sel.why}</> : <span class="muted">Select a point to see which assignment changed the grade and why.</span>}</p>
     </div>
   );
@@ -102,36 +105,34 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
 
 function Workload() {
   const t = today.value, start = weekStart(t);
-  const budget = profile.value?.prefs?.planning?.dailyBudget ?? DEFAULT_PREFS.dailyBudget;
+  const open = rows.value.filter(r => r.a.status !== 'done');
   const weeks = [0, 1, 2].map(w => {
-    const s = addDays(start, w * 7), e = addDays(s, 6);
-    const due = liveAssignments.value.filter(a => { const d = dueDayOf(a); return d && d >= s && d <= e; });
-    return { s, e, n: due.length, minutes: due.reduce((m, a) => m + (a.est_minutes ?? 30), 0), tests: due.filter(a => a.kind === 'test' || a.kind === 'project' || a.importance === 'critical').length };
+    const s = addDays(start, w * 7), days = Array.from({ length: 7 }, (_, i) => addDays(s, i)).filter(d => d >= t);
+    const list = open.filter(r => r.day && days.includes(r.day));
+    return { s, list, l: daysLoad(list, days.length ? days : [s]), big: list.filter(r => r.a.kind === 'test' || r.a.kind === 'project' || r.a.importance === 'critical').length };
   });
-  const cap = budget.reduce((a, b) => a + b, 0);
-  const days = Array.from({ length: 14 }, (_, i) => addDays(t, i)).map(d => ({ d, items: liveAssignments.value.filter(a => dueDayOf(a) === d && a.status !== 'done') }));
-  const busiest = [...days].sort((a, b) => b.items.length - a.items.length)[0];
-  const maxN = Math.max(1, ...days.map(d => d.items.length));
+  const days = Array.from({ length: 14 }, (_, i) => addDays(t, i)).map(d => { const list = open.filter(r => r.day === d); return { d, list, l: dayLoad(list, d) }; });
+  const busiest = [...days].sort((a, b) => b.l.minutes - a.l.minutes)[0];
+  const maxM = Math.max(60, ...days.map(d => Math.max(d.l.minutes, d.l.budget)));
   return (
     <section class="section">
-      <div class="section-head"><h2>Workload</h2></div>
-      <div class="gcards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}>
+      <div class="section-head"><h2>Workload</h2><a class="link plain" href={href('/')}>Open your list</a></div>
+      <div class="impact" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
         {weeks.map((w, i) => (
-          <div key={w.s} class="card pad stack" style={{ gap: 4 }}>
-            <span class="label">{i === 0 ? 'This week' : i === 1 ? 'Next week' : `Week of ${monthDay(w.s)}`}</span>
-            <b style={{ fontSize: 22 }}>{w.n} due</b>
-            <span class="small muted">about {mins(w.minutes)} of work{w.tests ? `, ${w.tests} big` : ''}</span>
-            {w.minutes > cap && <span class="badge warn" style={{ justifySelf: 'start' }}>Above your weekly limit</span>}
+          <div key={w.s} style={{ display: 'grid', gap: 6, padding: 16 }}>
+            <span class="label">{i === 0 ? 'Rest of this week' : i === 1 ? 'Next week' : `Week of ${monthDay(w.s)}`}</span>
+            <b>{w.l.label}</b>
+            <span class="row small muted" style={{ gap: 8 }}><Meter level={w.l.level} large />{w.list.length} to do, about {mins(w.l.minutes)}{w.big ? `, ${w.big} big` : ''}</span>
           </div>
         ))}
       </div>
       <div class="card pad" style={{ marginTop: 12 }}>
-        <div class="label" style={{ marginBottom: 10 }}>Due in the next two weeks</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, alignItems: 'end', height: 90 }}>
-          {days.map(x => <div key={x.d} title={`${dayLabel(x.d, t)}: ${x.items.length} due`} style={{ height: `${Math.max(4, (x.items.length / maxN) * 100)}%`, borderRadius: 4, background: x.d === busiest.d && x.items.length > 1 ? 'var(--warn)' : 'var(--line-2)' }} />)}
+        <div class="label" style={{ marginBottom: 10 }}>The next two weeks, by the day you'll do the work</div>
+        <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, alignItems: 'end', height: 110 }}>
+          {days.map((x, i) => <div key={x.d} title={`${dayLabel(x.d, t)}: ${x.l.label}, ${mins(x.l.minutes)}`} style={{ height: `${Math.max(3, (x.l.minutes / maxM) * 100)}%`, borderRadius: 'min(4px, var(--radius))', background: x.l.level === 4 ? 'var(--bad)' : x.l.level === 3 ? 'var(--warn)' : 'var(--ink-2)', opacity: x.l.minutes ? 1 : .25, transformOrigin: 'bottom', animation: `grow .6s ${i * 30}ms var(--spring) both` }} />)}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, marginTop: 4 }}>{days.map(x => <span key={x.d} class="xs faint" style={{ textAlign: 'center' }}>{weekdayShort(x.d)[0]}</span>)}</div>
-        {busiest.items.length > 1 && <p class="small" style={{ marginTop: 10 }}><b>{dayLabel(busiest.d, t, { long: true })}</b> is the busiest day: {busiest.items.map(a => a.title).slice(0, 3).join(', ')}{busiest.items.length > 3 ? ` and ${busiest.items.length - 3} more` : ''}. <a class="link" href={href('/calendar')}>Plan ahead</a></p>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, marginTop: 4 }}>{days.map(x => <span key={x.d} class="xs faint" style={{ textAlign: 'center', fontWeight: x.d === t ? 800 : 500, color: x.d === t ? 'var(--ink)' : undefined }}>{weekdayShort(x.d)[0]}</span>)}</div>
+        {busiest.l.minutes > 0 && <p class="small" style={{ marginTop: 12 }}><b>{dayLabel(busiest.d, t, { long: true })}</b> is the fullest day ({busiest.l.label.toLowerCase()}, {mins(busiest.l.minutes)}): {busiest.list.map(r => r.a.title).slice(0, 3).join(', ')}{busiest.list.length > 3 ? ` and ${busiest.list.length - 3} more` : ''}. Drag some of it to a lighter day in your list.</p>}
       </div>
     </section>
   );

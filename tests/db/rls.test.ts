@@ -86,9 +86,10 @@ describe('privacy between students', () => {
 
 describe('official deadlines vs plans', () => {
   it('students can plan imported work without touching the deadline', async () => {
-    await as(A, q => q`update assignments set planned_on = '2026-12-02', difficulty = 'challenging', difficulty_source = 'student' where id = ${classroomAssign}`);
-    const [a] = await sql`select planned_on::text, due_at from assignments where id = ${classroomAssign}`;
+    await as(A, q => q`update assignments set planned_on = '2026-12-02', plan_order = 20, difficulty = 'challenging', difficulty_source = 'student' where id = ${classroomAssign}`);
+    const [a] = await sql`select planned_on::text, plan_order, due_at from assignments where id = ${classroomAssign}`;
     expect(a.planned_on).toBe('2026-12-02');
+    expect(a.plan_order).toBe(20);
     expect(new Date(a.due_at).toISOString()).toBe('2026-12-04T04:59:00.000Z');
   });
   it("students can't change an imported deadline or title", async () => {

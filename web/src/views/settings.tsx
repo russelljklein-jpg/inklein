@@ -1,26 +1,29 @@
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { addCourse, connectGoogle, deletePeriod, disconnectGoogle, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, profile, runs } from '../data/store';
 import type { Integration, Service } from '../data/types';
-import { courseName } from '../lib/derive';
+import { courseColor, courseName, courseShort, visibleCourses } from '../lib/derive';
+import { look, myPhoto, photoUrl, PHOTOS, setMyPhoto, THEMES, type LookName, type LookPrefs } from '../lib/look';
+import { Hero } from '../ui/bits';
 import { ago, mins } from '../lib/format';
-import { COURSE_COLORS } from './colors';
+import { ACCENTS, COURSE_COLORS } from './colors';
 import { DEFAULT_PREFS } from '@core/plan';
 import { Icon } from '../ui/icons';
 import { Callout, Modal, Switch } from '../ui/kit';
 import { href, route } from '../ui/router';
 import { integrationFor } from '../data/actions';
 
-const SECTIONS: [string, string][] = [['profile', 'Profile'], ['connections', 'Connections'], ['classes', 'Classes'], ['planning', 'Planning'], ['notifications', 'Notifications'], ['display', 'Display'], ['privacy', 'Privacy and account']];
+const SECTIONS: [string, string][] = [['look', 'Look'], ['profile', 'Profile'], ['connections', 'Connections'], ['classes', 'Classes'], ['planning', 'Planning'], ['notifications', 'Notifications'], ['privacy', 'Privacy and account']];
 
-export function Settings({ section = 'profile' }: { section?: string }) {
+export function Settings({ section = 'look' }: { section?: string }) {
   const q = route.value.query;
   return (
     <div>
-      <div class="page-head"><div class="grow"><h1>Settings</h1></div></div>
-      {q.get('connected') && <div style={{ marginBottom: 14 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'Google Drive.'}</Callout></div>}
-      {q.get('error') && <div style={{ marginBottom: 14 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Kestrel yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
+      <Hero page="settings" title="You" sub={profile.value?.display_name ?? profile.value?.email ?? ''} />
+      <div class="page">
+      {q.get('connected') && <div style={{ marginTop: 16 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'Google Drive.'}</Callout></div>}
+      {q.get('error') && <div style={{ marginTop: 16 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Kestrel yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
       <div class="settings">
         <nav aria-label="Settings sections">{SECTIONS.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={section === k ? 'page' : undefined}>{l}</a>)}</nav>
         <div>
@@ -29,9 +32,10 @@ export function Settings({ section = 'profile' }: { section?: string }) {
           {section === 'classes' && <Classes />}
           {section === 'planning' && <Planning />}
           {section === 'notifications' && <Notifs />}
-          {section === 'display' && <Display />}
+          {(section === 'look' || section === 'display') && <Look />}
           {section === 'privacy' && <Privacy />}
         </div>
+      </div>
       </div>
     </div>
   );
@@ -236,14 +240,72 @@ function Notifs() {
   );
 }
 
-function Display() {
-  const p = profile.value!;
-  const theme = p.prefs?.theme ?? 'auto';
+const FONTS: [LookPrefs['font'], string][] = [['theme', 'Look default'], ['sans', 'Sans'], ['serif', 'Serif'], ['condensed', 'Condensed']];
+const DENS: [LookPrefs['density'], string][] = [['compact', 'Compact'], ['regular', 'Regular'], ['roomy', 'Roomy']];
+
+function Look() {
+  const p = look.value;
+  const save = (patch: Partial<LookPrefs>) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), ...patch } });
+  const fileIn = useRef<HTMLInputElement>(null);
+  const pick = async (f: File) => {
+    const img = await createImageBitmap(f), w = 1400, h = Math.round(img.height * w / img.width);
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    c.getContext('2d')!.drawImage(img, 0, 0, w, h);
+    setMyPhoto(c.toDataURL('image/jpeg', 0.78)); save({ photo: 'mine' });
+  };
   return (
-    <div class="card pad">
-      <div class="set-row"><div class="grow"><b>Appearance</b></div>
-        <div class="seg">{(['auto', 'light', 'dark'] as const).map(t => <button key={t} aria-pressed={theme === t} onClick={() => updatePrefs({ theme: t })}>{t === 'auto' ? 'Match device' : t[0].toUpperCase() + t.slice(1)}</button>)}</div></div>
-      <div class="set-row"><div class="grow"><b>Tutorial tips</b><p class="small muted">Show the short tips at the top of each page again.</p></div><button class="btn" onClick={() => updatePrefs({ tips: {} })}>Show tips again</button></div>
+    <div class="stack" style={{ gap: 26 }}>
+      <div>
+        <h3 class="set-h">Look</h3>
+        <p class="small muted" style={{ marginBottom: 12 }}>Each look changes the layout, type and color. Then make it yours below. Saved to your account, so every device matches.</p>
+        <div class="theme-cards">
+          {(Object.keys(THEMES) as LookName[]).map(k => (
+            <button key={k} class="theme-card" aria-pressed={p.theme === k} onClick={() => save({ theme: k, accent: null, radius: null })}>
+              <div class={'pv pv-' + k} style={{ '--pv': `url(${photoUrl(k === 'glass' ? 'art-gallery' : 'building-exterior', true)})` }} />
+              <b>{THEMES[k].name}</b><small>{THEMES[k].blurb}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div class="card pad">
+        <div class="set-row"><div class="grow"><b>Light or dark</b></div>
+          <div class="seg">{(['auto', 'light', 'dark'] as const).map(m => <button key={m} aria-pressed={p.mode === m} onClick={() => save({ mode: m })}>{m === 'auto' ? 'Match device' : m[0].toUpperCase() + m.slice(1)}</button>)}</div></div>
+        <div class="set-row" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 10 }}><b>Accent color</b>
+          <div class="swatches">
+            <button class="swatch" style={{ '--sw': THEMES[p.theme].accent }} aria-pressed={!p.accent} aria-label="Look default" onClick={() => save({ accent: null })} />
+            {ACCENTS.filter(a => a !== THEMES[p.theme].accent).map(a => <button key={a} class="swatch" style={{ '--sw': a }} aria-pressed={p.accent === a} aria-label={a} onClick={() => save({ accent: a })} />)}
+          </div></div>
+        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Headings</b></div>
+          <div class="seg">{FONTS.map(([v, l]) => <button key={v} aria-pressed={p.font === v} onClick={() => save({ font: v })}>{l}</button>)}</div></div>
+        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Spacing</b></div>
+          <div class="seg">{DENS.map(([v, l]) => <button key={v} aria-pressed={p.density === v} onClick={() => save({ density: v })}>{l}</button>)}</div></div>
+        <div class="set-row"><label class="grow field" style={{ gap: 8 }}><b>Corner roundness</b>
+          <input class="range" type="range" min={0} max={26} step={1} value={p.radius ?? (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--radius')) || 0)}
+            onInput={e => document.documentElement.style.setProperty('--radius', (e.target as HTMLInputElement).value + 'px')} onChange={e => save({ radius: +(e.target as HTMLInputElement).value })} /></label>
+          {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
+      </div>
+      <div>
+        <h3 class="set-h">Header photo</h3>
+        <p class="small muted" style={{ marginBottom: 12 }}>Shows at the top of each page in Bold, Glass and Classic. Public-domain photos, or one of your own (kept on this device only).</p>
+        <div class="photos">
+          <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save({ photo: 'pages' })} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
+          {PHOTOS.map(ph => <button key={ph.id} class="photo-pick" aria-pressed={p.photo === ph.id} aria-label={ph.label} onClick={() => save({ photo: ph.id })} style={{ backgroundImage: `url(${photoUrl(ph.id, true)})` }} />)}
+          <button class="photo-pick" aria-pressed={p.photo === 'mine'} onClick={() => fileIn.current?.click()} style={myPhoto.value ? { backgroundImage: `url(${myPhoto.value})` } : undefined}><span>{myPhoto.value ? 'Your photo' : 'Add yours'}</span></button>
+          <button class="photo-pick" aria-pressed={p.photo === 'none'} onClick={() => save({ photo: 'none' })}><span>None</span></button>
+        </div>
+        <input ref={fileIn} type="file" accept="image/*" hidden onChange={e => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) pick(f); }} />
+      </div>
+      <div class="card pad">
+        <h3 class="set-h" style={{ fontSize: 18 }}>Class colors</h3>
+        <p class="small muted" style={{ marginBottom: 6 }}>Colors only tell you which class. Red always means something needs attention.</p>
+        {visibleCourses.value.map(c => (
+          <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <span class="grow row" style={{ minWidth: 140 }}><span class="dot" style={{ '--c': courseColor(c.id) }} /><b class="small">{courseShort(c)}</b></span>
+            <span class="swatches">{COURSE_COLORS.map(x => <button key={x} class="swatch small" style={{ '--sw': x }} aria-pressed={c.color.toLowerCase() === x} aria-label={`${courseShort(c)} ${x}`} onClick={() => updateCourse(c.id, { color: x })} />)}</span>
+          </div>
+        ))}
+      </div>
+      <div class="card pad"><div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages' })}>Reset</button></div></div>
     </div>
   );
 }

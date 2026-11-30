@@ -14,7 +14,7 @@ import { guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
 
 const API = 'https://classroom.googleapis.com/v1';
-export const COURSE_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#c026d3', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];
+export const COURSE_COLORS = ['#2f7d4f', '#2b4f9e', '#a8780a', '#b3253b', '#c56a1d', '#6b3fa0', '#008f9e', '#7a1a30', '#4d6b2a', '#8a5a3c', '#b0436e', '#2d6a8a'];
 
 export interface GCourse { id: string; name: string; section?: string; alternateLink?: string; courseState?: string }
 export interface GWork {

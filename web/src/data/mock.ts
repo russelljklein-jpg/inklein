@@ -81,7 +81,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
 
   function seed(now: number, uid: string, empty: boolean): Snapshot {
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
-    const at = (days: number, h = 23, m = 59) => { const d = new Date(+day0 + days * D); d.setHours(h, m, 0, 0); return iso(+d); };
+    const at = (days: number, h = 23, m = h === 23 ? 59 : 0) => { const d = new Date(+day0 + days * D); d.setHours(h, m, 0, 0); return iso(+d); };
     const dateOnly = (days: number) => { const d = new Date(+day0 + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: 'student' as const, status: 'active' as const, prefs: {}, onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
     const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], settings: { features: { insights: true } } };
@@ -93,41 +93,54 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const policy = (c: Course, p: Partial<Policy>) => s.policies.push({ course_id: c.id, user_id: uid, method: 'unset', category_average: 'points', missing_policy: 'unknown', scale: DEFAULT_SCALE, round_to: null, manual_percent: null, manual_letter: null, source: 'manual', confidence: null, document_url: null, notes: null, updated_at: iso(now), ...p });
     const cat = (c: Course, name: string, weight: number | null, terms: string[], drop = 0): Category => { const x: Category = { id: id(), user_id: uid, course_id: c.id, name, weight, drop_lowest: drop, is_extra_credit: false, match_terms: terms, sort: s.categories.length }; s.categories.push(x); return x; };
     const work = (c: Course, title: string, due: { at?: string; date?: string } | null, more: Partial<Assignment> = {}, grade?: Partial<Grade>) => {
-      const a: Assignment = { id: id(), user_id: uid, course_id: c.id, source: 'classroom', source_id: id(), title, description: null, link: 'https://classroom.google.com/', materials: [], work_type: 'ASSIGNMENT', kind: 'assignment', due_at: due?.at ?? null, due_date: due?.date ?? null, max_points: grade?.points_possible ?? null, category_id: null, category_source: 'auto', difficulty: 'moderate', difficulty_source: 'estimated', importance: 'normal', importance_source: 'estimated', est_minutes: 40, est_source: 'estimated', actual_minutes: null, planned_on: null, status: 'todo', completed_at: null, submission_state: 'CREATED', late: null, counts_for_grade: true, hidden: false, source_removed: false, created_at: iso(now - 20 * D), updated_at: iso(now), last_synced_at: iso(now - 25 * 6e4), source_updated_at: iso(now - 10 * D), ...more };
+      const a: Assignment = { id: id(), user_id: uid, course_id: c.id, source: 'classroom', source_id: id(), title, description: null, link: 'https://classroom.google.com/', materials: [], work_type: 'ASSIGNMENT', kind: 'assignment', due_at: due?.at ?? null, due_date: due?.date ?? null, max_points: grade?.points_possible ?? null, category_id: null, category_source: 'auto', difficulty: 'moderate', difficulty_source: 'estimated', importance: 'normal', importance_source: 'estimated', est_minutes: 40, est_source: 'estimated', actual_minutes: null, planned_on: null, plan_order: null, status: 'todo', completed_at: null, submission_state: 'CREATED', late: null, counts_for_grade: true, hidden: false, source_removed: false, created_at: iso(now - 20 * D), updated_at: iso(now), last_synced_at: iso(now - 25 * 6e4), source_updated_at: iso(now - 10 * D), ...more };
       s.assignments.push(a);
       if (grade) s.grades.push({ id: id(), user_id: uid, course_id: c.id, assignment_id: a.id, state: 'graded', points_earned: null, points_possible: null, letter: null, weight: 1, extra_credit: false, source: 'classroom', classroom_earned: grade.points_earned ?? null, classroom_possible: grade.points_possible ?? null, graded_at: due?.at ?? iso(now - 5 * D), note: null, created_at: iso(now), updated_at: iso(now), ...grade });
       return a;
     };
-    const bio = course('Biology', '#16a34a', { term: 'Semester 1' });
+    const bio = course('Biology', '#2f7d4f', { term: 'Semester 1', teacher: 'Ms. Okafor' });
     const tests = cat(bio, 'Tests', 50, ['test', 'exam']), quizzes = cat(bio, 'Quizzes', 30, ['quiz', 'check']), labs = cat(bio, 'Labs', 20, ['lab']);
     policy(bio, { method: 'weighted', missing_policy: 'zero' });
     work(bio, 'Unit 2 Test', { at: at(-30, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', status: 'done', submission_state: 'RETURNED' }, { points_earned: 88, points_possible: 100, graded_at: at(-27, 15) });
     work(bio, 'Quiz: photosynthesis', { at: at(-21, 9) }, { kind: 'quiz', category_id: quizzes.id, status: 'done' }, { points_earned: 9, points_possible: 10, graded_at: at(-20, 15) });
     work(bio, 'Lab: enzyme rates', { at: at(-14) }, { kind: 'lab', category_id: labs.id, status: 'done' }, { points_earned: 18, points_possible: 20, graded_at: at(-10, 15) });
     work(bio, 'Unit 3 Test', { at: at(-6, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', status: 'done' }, { points_earned: 78, points_possible: 100, graded_at: at(-3, 15) });
+    work(bio, 'Chapter 9 reading notes', { at: at(1, 8, 0) }, { kind: 'reading', est_minutes: 30, category_id: quizzes.id }, { state: 'ungraded', points_possible: 5 });
     work(bio, 'Lab report: osmosis', { at: at(2) }, { kind: 'lab', category_id: labs.id, est_minutes: 60, planned_on: dateOnly(1) }, { state: 'ungraded', points_possible: 20 });
+    work(bio, 'Quiz: cell transport', { at: at(3, 9, 0) }, { kind: 'quiz', category_id: quizzes.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 10 });
     work(bio, 'Unit 4 Test', { at: at(6, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', difficulty: 'challenging', est_minutes: 120 }, { state: 'ungraded', points_possible: 100 });
-    const eng = course('English 10', '#2563eb');
+    const eng = course('English 10', '#2b4f9e', { teacher: 'Mr. Hale' });
     policy(eng, { method: 'unset' });
     work(eng, 'Read Act III', { date: dateOnly(0) }, { kind: 'reading', est_minutes: 30, difficulty: 'easy' });
-    work(eng, 'Essay draft: symbolism', { at: at(4) }, { kind: 'essay', importance: 'high', difficulty: 'challenging', est_minutes: 150 }, { state: 'ungraded', points_possible: 50 });
-    work(eng, 'Vocabulary set 6', { at: at(-2) }, { status: 'done' }, { points_earned: 19, points_possible: 20 });
-    const his = course('US History', '#d97706');
+    work(eng, 'Essay draft: symbolism in Macbeth', { at: at(4) }, { kind: 'essay', importance: 'high', difficulty: 'challenging', est_minutes: 150 }, { state: 'ungraded', points_possible: 50 });
+    work(eng, 'Vocabulary set 6', { at: at(-2) }, { status: 'done', completed_at: iso(now - 2 * D) }, { points_earned: 19, points_possible: 20 });
+    work(eng, 'Vocabulary set 7', { at: at(7) }, { est_minutes: 20 }, { state: 'ungraded', points_possible: 20 });
+    work(eng, 'Journal: Act IV response', { at: at(9) }, { est_minutes: 25, kind: 'essay' });
+    const his = course('US History', '#a8780a', { teacher: 'Dr. Reyes' });
     const hm = cat(his, 'Major', 60, ['test', 'essay', 'dbq']), hn = cat(his, 'Minor', 40, ['reading', 'quiz']);
     policy(his, { method: 'weighted', missing_policy: 'unknown' });
     work(his, 'DBQ: Reconstruction', { at: at(-9) }, { kind: 'essay', category_id: hm.id, status: 'done' }, { points_earned: 45, points_possible: 50 });
-    work(his, 'Reading questions ch. 14', { at: at(-4) }, { kind: 'reading', category_id: hn.id, late: true, submission_state: 'CREATED' }, { state: 'missing', points_possible: 10 });
+    work(his, 'Reading questions ch. 14', { at: at(-4) }, { kind: 'reading', category_id: hn.id, late: true, submission_state: 'CREATED', est_minutes: 30 }, { state: 'missing', points_possible: 10 });
     work(his, 'Reading questions ch. 15', { at: at(1) }, { kind: 'reading', category_id: hn.id, est_minutes: 35 }, { state: 'ungraded', points_possible: 10 });
-    work(his, 'Unit quiz', { at: at(-1, 13) }, { kind: 'quiz', category_id: hn.id, status: 'done' }, { points_earned: 17, points_possible: 20 });
-    const alg = course('Algebra II', '#9333ea');
+    work(his, 'DBQ outline: Gilded Age', { at: at(5) }, { kind: 'essay', category_id: hm.id, est_minutes: 60, importance: 'high' }, { state: 'ungraded', points_possible: 20 });
+    work(his, 'Unit quiz', { at: at(-1, 13) }, { kind: 'quiz', category_id: hn.id, status: 'done', completed_at: iso(now - D) }, { points_earned: 17, points_possible: 20 });
+    work(his, 'Unit 6 quiz', { at: at(8, 10, 0) }, { kind: 'quiz', category_id: hn.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 20 });
+    const alg = course('Algebra II', '#6b3fa0', { teacher: 'Ms. Brandt' });
     policy(alg, { method: 'points' });
     work(alg, 'Problem set 7', { at: at(-8) }, { status: 'done' }, { points_earned: 23, points_possible: 25 });
-    work(alg, 'Problem set 8', { at: at(-1) }, { status: 'done' }, { points_earned: 21, points_possible: 25 });
-    work(alg, 'Problem set 9', { at: at(3) }, { est_minutes: 45 }, { state: 'ungraded', points_possible: 25 });
-    const spa = course('Spanish II', '#dc2626', { source: 'manual', source_id: null, link: null });
+    work(alg, 'Problem set 8', { at: at(-1) }, { status: 'done', completed_at: iso(now - D) }, { points_earned: 21, points_possible: 25 });
+    work(alg, 'Problem set 9', { at: at(3) }, { est_minutes: 45, planned_on: dateOnly(0) }, { state: 'ungraded', points_possible: 25 });
+    work(alg, 'Problem set 10', { at: at(8) }, { est_minutes: 45 }, { state: 'ungraded', points_possible: 25 });
+    work(alg, 'Chapter 5 test', { at: at(10, 10, 0) }, { kind: 'test', est_minutes: 90, importance: 'high' }, { state: 'ungraded', points_possible: 100 });
+    const art = course('Studio Art', '#008f9e', { teacher: 'Mx. Lind' });
+    policy(art, { method: 'points' });
+    work(art, 'Sketchbook: 3 studies', { at: at(6) }, { kind: 'project', est_minutes: 75 }, { state: 'ungraded', points_possible: 30 });
+    work(art, 'Still life critique', { at: at(-5) }, { status: 'done' }, { points_earned: 27, points_possible: 30 });
+    const spa = course('Spanish II', '#b3253b', { source: 'manual', source_id: null, link: null });
     policy(spa, { method: 'manual', manual_letter: 'A-' });
-    s.assignments.push({ ...s.assignments[0], id: id(), course_id: spa.id, source: 'manual', source_id: null, title: 'Practice dialogue', due_at: null, due_date: dateOnly(5), kind: 'assignment', category_id: null, status: 'todo', link: null, est_minutes: 20, max_points: null, importance: 'normal', planned_on: null });
-    s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
+    s.assignments.push({ ...s.assignments[0], id: id(), course_id: spa.id, source: 'manual', source_id: null, title: 'Practice dialogue', due_at: null, due_date: dateOnly(5), kind: 'assignment', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 20, max_points: null, importance: 'normal', planned_on: null });
+    s.assignments.push({ ...s.assignments[0], id: id(), course_id: spa.id, source: 'manual', source_id: null, title: 'Vocab quiz: la comida', due_at: null, due_date: dateOnly(2), kind: 'quiz', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 25, max_points: null, importance: 'normal', planned_on: null });
+    s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
     s.integrations = [
       { service: 'classroom', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 40 * D), last_success_at: iso(now - 25 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },
       { service: 'calendar', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 40 * D), last_success_at: iso(now - 30 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },
@@ -135,6 +148,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     s.calendars = [{ calendar_id: 'primary', summary: 'Alex', color: '#64748b', is_primary: true, is_app: false, included: true, kind: 'personal' }];
     s.events = [
       { calendar_id: 'primary', event_id: 'e1', title: 'Soccer practice', starts_at: at(1, 16, 0), ends_at: at(1, 18, 0), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
+      { calendar_id: 'primary', event_id: 'e0', title: 'Soccer practice', starts_at: at(0, 16, 0), ends_at: at(0, 17, 30), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
       { calendar_id: 'primary', event_id: 'e2', title: 'Dentist', starts_at: at(3, 15, 30), ends_at: at(3, 16, 30), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
       { calendar_id: 'primary', event_id: 'e3', title: 'Soccer practice', starts_at: at(3, 16, 45), ends_at: at(3, 18, 30), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
     ];

@@ -10,7 +10,10 @@ import { now } from '../data/store';
 import { guessDifficulty, guessImportance, estimateMinutes } from '@core/work';
 import { zonedTime } from '@core/dates';
 import { Icon } from '../ui/icons';
-import { Check, Modal, Panel, Seg, openMenu, useLongPress, type MenuItem } from '../ui/kit';
+import { Modal, Panel, Seg, type MenuItem } from '../ui/kit';
+import { Bars } from '../ui/bits';
+import { rows } from '../lib/work';
+import { pctText } from '@core/priority';
 
 export const openAssignment = signal<string | null>(null);
 export const addOpen = signal<Partial<Assignment> | null>(null);
@@ -35,40 +38,6 @@ export function assignmentMenu(a: Assignment): MenuItem[] {
   if (a.link) items.push({ label: 'Open in Google Classroom', icon: 'external', href: a.link, external: true });
   items.push(a.source === 'classroom' ? { label: 'Hide from Kestrel', icon: 'eyeoff', danger: true, run: () => removeAssignment(a) } : { label: 'Delete', icon: 'trash', danger: true, run: () => removeAssignment(a) });
   return items;
-}
-
-/** The one assignment card. Name first, then class and color, then the official deadline, then status. */
-export function Card({ a, compact, showClass = true, draggable, onDragStart }: { a: Assignment; compact?: boolean; showClass?: boolean; draggable?: boolean; onDragStart?: (e: DragEvent) => void }) {
-  const c = a.course_id ? courseById.value.get(a.course_id) : null;
-  const color = courseColor(a.course_id);
-  const overdue = isOverdue(a);
-  const lp = useLongPress(e => openMenu(e, assignmentMenu(a), true));
-  const t = today.value;
-  const g = gradeByAssignment.value.get(a.id);
-  return (
-    <div class={'acard' + (a.status === 'done' ? ' done' : '') + (compact ? ' compact' : '')} style={{ '--c': color }}
-      draggable={draggable} onDragStart={onDragStart} onDragEnd={e => (e.currentTarget as HTMLElement).classList.remove('dragging')}
-      onContextMenu={e => openMenu(e, assignmentMenu(a))} {...lp} data-id={a.id}>
-      <Check on={a.status === 'done'} color={color} label={`Done: ${a.title}`} onChange={v => setDone(a, v)} />
-      <button class="a-main" onClick={() => (openAssignment.value = a.id)}>
-        <span class="a-title">{a.title}</span>
-        <span class="a-meta">
-          {showClass && <span class="clip" style={{ maxWidth: 150 }}>{courseShort(c)}</span>}
-          {showClass && <span class="sep" />}
-          {overdue && <span class="late">Overdue</span>}
-          <span>{dueText(a, t, tz.value)}</span>
-          {a.planned_on && a.status !== 'done' && a.planned_on !== dueDayOf(a) && <span class="badge outline a-hide-sm" title="Your plan. The deadline doesn't change.">Plan: {dayLabel(a.planned_on, t)}</span>}
-          {(a.importance === 'critical' || a.importance === 'high') && a.status !== 'done' && <span class={'badge a-hide-sm ' + (a.importance === 'critical' ? 'bad' : 'warn')}><Icon name="flag" />{IMP_LABEL[a.importance]}</span>}
-          {g?.state === 'missing' && <span class="badge bad">Missing</span>}
-          {g?.state === 'graded' && g.points_earned != null && <span class="badge good a-hide-sm">{num(g.points_earned)}/{num(g.points_possible)}</span>}
-          {!compact && a.est_minutes && a.status !== 'done' && <span class="faint a-hide-sm">~{mins(a.est_minutes)}</span>}
-        </span>
-      </button>
-      <div class="a-side">
-        <button class="iconbtn" aria-label={`More for ${a.title}`} onClick={e => openMenu(e, assignmentMenu(a))}><Icon name="more" /></button>
-      </div>
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -96,6 +65,7 @@ function Detail({ a }: { a: Assignment }) {
   return (
     <Panel onClose={close} title={<h2 style={{ fontSize: 19, lineHeight: 1.25 }}>{a.title}</h2>}
       sub={<span class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(a.course_id) }} />{courseName(c)}</span>}>
+      <Impact a={a} />
       <div class="detail-sec">
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <Seg label="Status" value={a.status} onChange={v => updateAssignment(a.id, { status: v, completed_at: v === 'done' ? new Date().toISOString() : null })}
@@ -172,6 +142,22 @@ function Detail({ a }: { a: Assignment }) {
         </div>
       </div>
     </Panel>
+  );
+}
+
+/** Three numbers that say how much this matters: priority, time, and share of the grade. */
+function Impact({ a }: { a: Assignment }) {
+  const r = rows.value.find(x => x.a.id === a.id);
+  if (!r) return null;
+  return (
+    <div class="detail-sec">
+      <div class="impact">
+        <div title={r.prio.why.join(', ')}><b class="row" style={{ gap: 8 }}><Bars level={r.prio.level} />{r.prio.label}</b><span>priority</span></div>
+        <div><b>{mins(r.minutes)}</b><span>{a.est_source === 'student' ? 'your estimate' : 'estimated'}</span></div>
+        <div><b>{r.worth != null ? pctText(r.worth) : '–'}</b><span>{r.worth != null ? 'of the class grade' : a.counts_for_grade ? 'grade share unknown' : 'not graded'}</span></div>
+      </div>
+      {r.prio.why.length > 0 && <p class="why">{r.prio.label} because: {r.prio.why.join(', ')}.</p>}
+    </div>
   );
 }
 

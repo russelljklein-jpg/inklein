@@ -5,6 +5,8 @@ import { dueDay, dueMs } from '@core/dates';
 import { assignments, categories, courses, grades, integrations, now, periods, policies, profile, runs, tz } from '../data/store';
 import type { Assignment, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
+import { dark } from './look';
+import { shade } from '../views/colors';
 
 export const today = computed(() => localDate(now.value, tz.value));
 
@@ -17,7 +19,8 @@ export const courseShort = (c: Course | null | undefined) => {
   const n = c.nickname || c.name.replace(/\s*[-–(].*$/, '').replace(/\s+(S[12]|Semester\s*[12])$/i, '');
   return n.length > 18 ? n.slice(0, 17) + '…' : n;
 };
-export const courseColor = (id: string | null) => (id ? courseById.value.get(id)?.color : null) ?? '#64748b';
+/** A class's color as drawn right now (a brighter twin in dark mode). */
+export const courseColor = (id: string | null) => shade((id ? courseById.value.get(id)?.color : null) ?? '#6b6560', dark.value);
 
 export const dueDayOf = (a: Assignment) => dueDay(a, tz.value);
 export const dueMsOf = (a: Assignment) => dueMs(a, tz.value);

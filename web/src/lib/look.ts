@@ -1,0 +1,100 @@
+/**
+ * Looks: four personalities (Bold, Glass, Classic, Data), each light and dark, then the student's own
+ * tweaks. Saved to the account so every device matches, and mirrored on this device so the right look
+ * paints before anything loads.
+ */
+import { computed, effect, signal } from '@preact/signals';
+import { profile } from '../data/store';
+import { route } from '../ui/router';
+
+export type LookName = 'bold' | 'glass' | 'classic' | 'data';
+export type Mode = 'auto' | 'light' | 'dark';
+export interface LookPrefs {
+  theme: LookName; mode: Mode; accent: string | null; font: 'theme' | 'sans' | 'serif' | 'condensed';
+  density: 'compact' | 'regular' | 'roomy'; radius: number | null;
+  /** 'pages' = a different photo per page; a photo id; 'mine' = the student's own (kept on this device); 'none'. */
+  photo: string;
+}
+export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages' };
+
+export const THEMES: Record<LookName, { name: string; blurb: string; accent: string }> = {
+  bold: { name: 'Bold', blurb: 'Big condensed type and solid color blocks.', accent: '#9e1631' },
+  glass: { name: 'Glass', blurb: 'Frosted layers over a color photo.', accent: '#8c1d3a' },
+  classic: { name: 'Classic', blurb: 'A black-and-white photo and serif headings.', accent: '#7a1a30' },
+  data: { name: 'Data', blurb: 'Dense rows, more on screen, quiet color.', accent: '#2252c9' },
+};
+
+export interface Photo { id: string; label: string; pos: string }
+/** Public-domain (CC0) photos. Sources in docs/CREDITS.md. */
+export const PHOTOS: Photo[] = [
+  { id: 'building-exterior', label: 'Roofline', pos: 'center 40%' },
+  { id: 'hotel-facade', label: 'Windows', pos: 'center 45%' },
+  { id: 'art-gallery', label: 'Staircase', pos: 'center 55%' },
+  { id: 'angular-roof', label: 'Canopy', pos: 'center 30%' },
+  { id: 'museum', label: 'Gallery', pos: 'center 35%' },
+  { id: 'geometric', label: 'Facade', pos: 'center' },
+  { id: 'windows', label: 'Shutters', pos: 'center' },
+  { id: 'meadow', label: 'Meadow', pos: 'center 55%' },
+  { id: 'tree', label: 'Lone tree', pos: 'center 35%' },
+];
+export type Page = 'today' | 'calendar' | 'grades' | 'insights' | 'settings';
+const PAGE_PHOTO: Record<Page, string> = { today: 'building-exterior', calendar: 'hotel-facade', grades: 'art-gallery', insights: 'meadow', settings: 'angular-roof' };
+
+const LS_KEY = 'kestrel.look', MINE_KEY = 'kestrel.photo';
+const read = <T,>(k: string): T | null => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : null; } catch { return null; } };
+const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked: the account copy still has it */ } };
+
+/** The student's own photo lives on this device only (it's too big to send with every settings change). */
+export const myPhoto = signal<string | null>(read<string>(MINE_KEY));
+export function setMyPhoto(dataUrl: string | null) { myPhoto.value = dataUrl; if (dataUrl) write(MINE_KEY, dataUrl); else try { localStorage.removeItem(MINE_KEY); } catch { /* ignore */ } }
+
+const local = read<Partial<LookPrefs>>(LS_KEY);
+export const look = computed<LookPrefs>(() => ({ ...DEFAULT_LOOK, ...(local ?? {}), ...((profile.value?.prefs as { look?: Partial<LookPrefs> } | undefined)?.look ?? {}) }));
+
+const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+const systemDark = signal(!!media?.matches);
+media?.addEventListener('change', () => { systemDark.value = media.matches; });
+export const dark = computed(() => look.value.mode === 'dark' || (look.value.mode === 'auto' && systemDark.value));
+
+export const BASE = (import.meta.env.BASE_URL ?? '/') as string;
+/** Absolute, so it works inside CSS variables (which resolve relative URLs against the stylesheet). */
+export const photoUrl = (id: string, small = false) => new URL(`${BASE}photos/${id}${small ? '-s' : ''}.webp`, location.href).href;
+
+export const page = computed<Page>(() => {
+  const p = route.value.parts[0];
+  return p === 'calendar' || p === 'grades' || p === 'insights' || p === 'settings' ? p : 'today';
+});
+
+/** The header photo for a page, or null for none. */
+export function photoFor(pg: Page): { src: string; small: string; pos: string } | null {
+  const p = look.value.photo;
+  if (p === 'none') return null;
+  if (p === 'mine') return myPhoto.value ? { src: myPhoto.value, small: myPhoto.value, pos: 'center' } : null;
+  const id = p === 'pages' ? PAGE_PHOTO[pg] : p;
+  const ph = PHOTOS.find(x => x.id === id) ?? PHOTOS[0];
+  return { src: photoUrl(ph.id), small: photoUrl(ph.id, true), pos: ph.pos };
+}
+
+const FONTS: Record<LookPrefs['font'], string | null> = { theme: null, sans: '"Inter", system-ui, sans-serif', serif: '"Source Serif", Georgia, serif', condensed: '"Barlow Condensed", sans-serif' };
+const DENSITY: Record<LookPrefs['density'], number | null> = { compact: 0.8, regular: null, roomy: 1.18 };
+
+/** Put the look on the page. Runs whenever the look, the mode or the page changes. */
+effect(() => {
+  const p = look.value, d = dark.value, root = document.documentElement;
+  root.dataset.look = p.theme;
+  root.dataset.mode = d ? 'dark' : 'light';
+  const set = (k: string, v: string | null) => (v == null ? root.style.removeProperty(k) : root.style.setProperty(k, v));
+  set('--accent', p.accent ? (d ? `color-mix(in oklab, ${p.accent} 62%, white)` : p.accent) : null);
+  set('--accent-text', p.accent ? (d ? `color-mix(in oklab, ${p.accent} 45%, white)` : p.accent) : null);
+  set('--radius', p.radius == null ? null : p.radius + 'px');
+  set('--density', DENSITY[p.density] == null ? null : String(DENSITY[p.density]));
+  set('--font-display', FONTS[p.font]);
+  const ph = photoFor(page.value);
+  set('--photo-s', ph ? `url("${ph.small}")` : null);
+  write(LS_KEY, p);
+  requestAnimationFrame(() => {
+    const meta = document.querySelector('meta[name="theme-color"]:not([media])') ?? (() => { const m = document.createElement('meta'); m.name = 'theme-color'; document.head.append(m); return m; })();
+    document.querySelectorAll('meta[name="theme-color"][media]').forEach(m => m.remove());
+    (meta as HTMLMetaElement).content = getComputedStyle(root).getPropertyValue(p.theme === 'bold' ? '--accent' : '--bg').trim() || '#000';
+  });
+});

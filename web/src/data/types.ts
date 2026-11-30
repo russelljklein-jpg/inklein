@@ -22,6 +22,9 @@ export interface Prefs {
   planning?: { windows?: ([number, number] | null)[]; dailyBudget?: number[] };
   tips?: Record<string, boolean>;
   dismissed?: Record<string, boolean>;
+  look?: Partial<import('../lib/look').LookPrefs>;
+  /** What each task row shows. */
+  show?: { priority?: boolean; time?: boolean; worth?: boolean };
 }
 
 export interface Course {
@@ -52,7 +55,7 @@ export interface Assignment {
   difficulty: Difficulty | null; difficulty_source: 'estimated' | 'student' | null;
   importance: Importance | null; importance_source: 'estimated' | 'student' | null;
   est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;
-  planned_on: string | null; status: Status; completed_at: string | null; submission_state: string | null; late: boolean | null;
+  planned_on: string | null; plan_order: number | null; status: Status; completed_at: string | null; submission_state: string | null; late: boolean | null;
   counts_for_grade: boolean; hidden: boolean; source_removed: boolean; created_at: string; updated_at: string;
   last_synced_at: string | null; source_updated_at: string | null;
 }

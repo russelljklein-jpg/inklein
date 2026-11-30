@@ -1,5 +1,6 @@
 import { render } from 'preact';
 import './styles/app.css';
+import './lib/look';
 import { App } from './app';
 import { backend, pinNow, reload, setBackend, user } from './data/store';
 import type { Backend } from './data/backend';
@@ -24,6 +25,7 @@ async function boot() {
   try {
     setBackend(await makeBackend());
   } catch (e) {
+    document.getElementById('splash')?.remove();
     root.innerHTML = `<div class="center"><p>${(e as Error).message}</p></div>`;
     return;
   }

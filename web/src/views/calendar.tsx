@@ -1,25 +1,21 @@
-/** Calendar: the week as a grid on desktop, an agenda on phones. Google events, deadlines and study sessions, each drawn differently. */
+/** Calendar: the week as a grid on desktop; on phones a date row and the chosen day as a timeline. Google events, deadlines and study sessions, each drawn differently. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addSession, connectGoogle, moveSession, planFor, pushPlanToCalendar, removeSession } from '../data/actions';
-import { assignments, events, now, profile, sessions, tz } from '../data/store';
+import { assignments, events, now, sessions, tz } from '../data/store';
 import type { Assignment } from '../data/types';
 import { calendarConn, courseColor, courseShort, courseById, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
-import { addDays, clock, dayLabel, localDate, mins, monthDay, weekdayShort } from '../lib/format';
+import { addDays, clock, dayLabel, localDate, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
 import { weekDays, weekStart, zonedTime, localMinutes } from '@core/dates';
-import { balanceWeek, suggestSessions, DEFAULT_PREFS, type PlanPrefs, type Suggestion } from '@core/plan';
+import { suggestSessions, type Suggestion } from '@core/plan';
+import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
 import { Callout, Modal, openMenu } from '../ui/kit';
 import { route, setQuery } from '../ui/router';
 import { openAssignment } from './assignment';
-import { Tip } from './tips';
+import { Balance, planPrefs } from './balance';
 
 const H0 = 7, H1 = 24;   // to midnight, so 11:59 PM deadlines show
 const useWide = () => { const [w, setW] = useState(matchMedia('(min-width: 960px)').matches); useEffect(() => { const m = matchMedia('(min-width: 960px)'); const f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return w; };
-
-export function planPrefs(): PlanPrefs {
-  const p = profile.value?.prefs?.planning ?? {};
-  return { ...DEFAULT_PREFS, tz: tz.value, windows: p.windows ?? DEFAULT_PREFS.windows, dailyBudget: p.dailyBudget ?? DEFAULT_PREFS.dailyBudget };
-}
 
 interface Block { id: string; kind: 'google' | 'session' | 'suggest'; start: number; end: number; title: string; color?: string; ref?: unknown; col?: number; cols?: number }
 
@@ -36,13 +32,16 @@ export function CalendarView() {
   const wide = useWide();
   const q = route.value.query;
   const t = today.value;
-  const start = weekStart(q.get('week') ?? t);
+  const sel = q.get('day') ?? t;
+  const start = weekStart(q.get('week') ?? sel);
   const days = weekDays(start);
+  const day = days.includes(sel) ? sel : days[0];
   const [sugs, setSugs] = useState<Suggestion[] | null>(null);
   const [unplaced, setUnplaced] = useState<{ taskId: string; minutes: number; reason: string }[]>([]);
-  const [newAt, setNewAt] = useState<{ start: number } | null>(null);
+  const [newAt, setNewAt] = useState<{ start: number; aid?: string } | null>(null);
   const cal = calendarConn.value;
   const live = liveAssignments.value;
+  const z = tz.value;
 
   const runSuggest = () => {
     const open = live.filter(a => a.status !== 'done' && dueMsOf(a) != null && dueMsOf(a)! > now.value && dueMsOf(a)! < now.value + 14 * 864e5);
@@ -55,47 +54,71 @@ export function CalendarView() {
     setSugs(r.sessions); setUnplaced(r.unplaced);
   };
   const accept = async (s: Suggestion) => { await addSession({ assignment_id: s.taskId, starts_at: new Date(s.start).toISOString(), ends_at: new Date(s.end).toISOString(), source: 'suggested' }); setSugs(x => x?.filter(y => y !== s) ?? null); };
+  const newAtDefault = () => setNewAt({ start: +zonedTime(day, Math.max(16 * 60, day === t ? Math.ceil(localMinutes(now.value, z) / 30) * 30 : 16 * 60), z) });
+
+  // Work due soon with no study time on the calendar yet: tap one to fit it in.
+  const scheduledIds = new Set(sessions.value.filter(s => +new Date(s.ends_at) > now.value).map(s => s.assignment_id));
+  const tray = live.filter(a => a.status !== 'done' && !scheduledIds.has(a.id) && dueDayOf(a) && dueDayOf(a)! >= day && dueDayOf(a)! <= addDays(day, 3))
+    .sort((a, b) => (dueMsOf(a) ?? 0) - (dueMsOf(b) ?? 0)).slice(0, 8);
 
   const nav = (
-    <div class="row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-      <div class="week-nav">
-        <button class="iconbtn" aria-label="Previous week" onClick={() => setQuery({ week: addDays(start, -7) })}><Icon name="back" /></button>
-        <span class="label">{monthDay(start)} – {monthDay(days[6])}</span>
-        <button class="iconbtn" aria-label="Next week" onClick={() => setQuery({ week: addDays(start, 7) })}><Icon name="chevron" /></button>
+    <div class="cal-nav">
+      <button class="iconbtn" aria-label="Previous week" onClick={() => setQuery({ week: addDays(start, -7), day: addDays(start, -7) })}><Icon name="back" /></button>
+      <span class="label">{monthDay(start)} – {monthDay(days[6])}</span>
+      <button class="iconbtn" aria-label="Next week" onClick={() => setQuery({ week: addDays(start, 7), day: addDays(start, 7) })}><Icon name="chevron" /></button>
+      <span class="grow" />
+      {start !== weekStart(t) && <button class="btn small" onClick={() => setQuery({ week: null, day: null })}>This week</button>}
+      <button class="btn small primary" onClick={newAtDefault}><Icon name="plus" />Plan time</button>
+    </div>
+  );
+  const side = (
+    <div class="stack">
+      <div class="card side-card">
+        <h3>Suggested times</h3>
+        <p class="small muted">Fits your open work into free time before each deadline, spread across days. Nothing is added until you say so.</p>
+        {sugs == null ? <button class="btn" onClick={runSuggest}><Icon name="clock" />Suggest times</button> : <>
+          <p class="small">{sugs.length ? `${sugs.length} sessions suggested. They're dashed on the calendar.` : 'Nothing to suggest right now.'}</p>
+          {unplaced.map(u => <p key={u.taskId} class="small" style={{ color: 'var(--warn)' }}>{assignments.value.find(a => a.id === u.taskId)?.title}: {u.reason}</p>)}
+          <div class="row">{sugs.length > 0 && <button class="btn primary small" onClick={async () => { for (const s of sugs) await accept(s); }}>Add all</button>}<button class="btn small ghost" onClick={() => setSugs(null)}>Clear</button></div>
+        </>}
       </div>
-      {start !== weekStart(t) && <button class="btn small ghost" onClick={() => setQuery({ week: null })}>This week</button>}
+      <div class="card side-card"><h3>Balance my week</h3><Balance days={days} /></div>
+      {cal?.status === 'connected' && <div class="card side-card"><h3>Google Calendar</h3><p class="small muted">Copies your study sessions to a separate “Kestrel study plan” calendar. Nothing else in your Google Calendar is touched.</p><button class="btn" onClick={pushPlanToCalendar}><Icon name="sync" />Update Google Calendar</button></div>}
     </div>
   );
 
   return (
     <div>
-      <div class="page-head">
-        <div class="grow"><h1>Calendar</h1></div>
-        <button class="btn" onClick={() => setNewAt({ start: +zonedTime(t, Math.max(16 * 60, Math.ceil(localMinutes(now.value, tz.value) / 30) * 30), tz.value) })}><Icon name="plus" />Plan a session</button>
-      </div>
-      <Tip id="calendar" title="Deadlines, plans and your schedule together">
-        Solid colored blocks are study sessions you planned. Gray blocks are from Google Calendar. A colored line marks a deadline. {wide ? 'Click an empty time to plan a session; drag a session to move it.' : 'Tap Plan a session to add one.'}
-      </Tip>
-      {(!cal || cal.status === 'disconnected') && <div style={{ marginBottom: 14 }}><Callout>Connect Google Calendar to see your other commitments here and copy study sessions to your phone's calendar. <button class="link" onClick={() => connectGoogle('calendar', '/calendar')}>Connect</button></Callout></div>}
-      {nav}
-      <div class="cal-layout">
-        <div>{wide ? <WeekGrid days={days} sugs={sugs} onAccept={accept} onDismiss={s => setSugs(x => x?.filter(y => y !== s) ?? null)} onNew={st => setNewAt({ start: st })} />
-          : <Agenda days={days} sugs={sugs} onAccept={accept} />}</div>
-        <div class="stack">
-          <div class="card side-card">
-            <h3>Suggested times</h3>
-            <p class="small muted">Fits your open work into free time before each deadline, spread across days. Nothing is added until you accept it.</p>
-            {sugs == null ? <button class="btn" onClick={runSuggest}><Icon name="sparkle" />Suggest times</button> : <>
-              <p class="small">{sugs.length ? `${sugs.length} sessions suggested. They're dashed on the calendar.` : 'Nothing to suggest right now.'}</p>
-              {unplaced.map(u => <p key={u.taskId} class="small" style={{ color: 'var(--warn)' }}>{assignments.value.find(a => a.id === u.taskId)?.title}: {u.reason}</p>)}
-              <div class="row">{sugs.length > 0 && <button class="btn primary small" onClick={async () => { for (const s of sugs) await accept(s); }}>Add all</button>}<button class="btn small ghost" onClick={() => setSugs(null)}>Clear</button></div>
-            </>}
+      <Hero page="calendar" title="Calendar" sub="What's due, and when you'll do it" />
+      <div class="page">
+        {(!cal || cal.status === 'disconnected') && <div style={{ marginTop: 16 }}><Callout>Connect Google Calendar to see your other plans here and copy study sessions to your phone's calendar. <button class="link" onClick={() => connectGoogle('calendar', '/calendar')}>Connect</button></Callout></div>}
+        {nav}
+        {wide ? (
+          <div class="cal-layout">
+            <WeekGrid days={days} sugs={sugs} onAccept={accept} onDismiss={s => setSugs(x => x?.filter(y => y !== s) ?? null)} onNew={st => setNewAt({ start: st })} />
+            {side}
           </div>
-          <Balance days={days} />
-          {cal?.status === 'connected' && <div class="card side-card"><h3>Google Calendar</h3><p class="small muted">Copies your study sessions to a separate “Kestrel study plan” calendar. Nothing else in your Google Calendar is touched.</p><button class="btn" onClick={pushPlanToCalendar}><Icon name="sync" />Update Google Calendar</button></div>}
-        </div>
+        ) : (
+          <div class="stagger">
+            <div class="daterow" role="group" aria-label="Day" style={{ '--i': 0 }}>
+              {days.map(d => {
+                const cols = [...new Set(live.filter(a => a.status !== 'done' && dueDayOf(a) === d).map(a => courseColor(a.course_id)))].slice(0, 4);
+                return <button key={d} class={d === t ? 'today' : ''} aria-pressed={d === day} aria-label={dayLabel(d, t, { long: true })} onClick={() => setQuery({ day: d === t ? null : d, week: weekStart(d) === weekStart(t) ? null : weekStart(d) })}>
+                  <span class="wd">{weekdayShort(d)[0]}</span><span class="dn">{+d.slice(8)}</span><span class="dots">{cols.map(c => <i key={c} style={{ '--c': c }} />)}</span></button>;
+              })}
+            </div>
+            <div class="dayhead" style={{ '--i': 1 }}><h2>{day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : weekdayLong(day)}</h2><p>{new Date(zonedTime(day, 720, z)).toLocaleDateString('en-US', { timeZone: z, weekday: 'long', month: 'short', day: 'numeric' })}</p></div>
+            {tray.length > 0 && <div class="tray" style={{ '--i': 2 }}>
+              <p>Not on your calendar yet. Tap one to fit it in.</p>
+              <div class="tray-row">{tray.map(a => <button key={a.id} class="pchip" style={{ '--c': courseColor(a.course_id) }} onClick={() => setNewAt({ start: +zonedTime(day, Math.max(16 * 60, day === t ? Math.ceil(localMinutes(now.value, z) / 30) * 30 : 16 * 60), z), aid: a.id })}>
+                <b>{a.title}</b><span>{courseShort(courseById.value.get(a.course_id ?? ''))}, due {dayLabel(dueDayOf(a)!, t).toLowerCase()}, {mins(a.est_minutes ?? 30)}</span></button>)}</div>
+            </div>}
+            <div style={{ '--i': 3 }}><WeekGrid days={[day]} sugs={sugs} onAccept={accept} onDismiss={s => setSugs(x => x?.filter(y => y !== s) ?? null)} onNew={st => setNewAt({ start: st })} /></div>
+            <div style={{ marginTop: 22, '--i': 4 }}>{side}</div>
+          </div>
+        )}
       </div>
-      {newAt && <NewSession start={newAt.start} onClose={() => setNewAt(null)} />}
+      {newAt && <NewSession start={newAt.start} aid={newAt.aid} onClose={() => setNewAt(null)} />}
     </div>
   );
 }
@@ -146,7 +169,7 @@ function WeekGrid({ days, sugs, onAccept, onDismiss, onNew }: { days: string[]; 
   const sessionOf = (b: Block) => b.ref as { id: string; assignment_id: string | null };
   const nowTop = days.includes(t) ? top(now.value, t) : null;
   return (
-    <div class="cal" style={{ '--hour': HOUR + 'px' }}>
+    <div class={'cal' + (days.length === 1 ? ' one' : '')} style={{ '--hour': HOUR + 'px', '--days': days.length }}>
       <div class="cal-dh" style={{ borderLeft: 0 }} />
       {days.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : '')}>{weekdayShort(d)}<b>{+d.slice(8)}</b></div>)}
       <div class="cal-ad-label">due / all day</div>
@@ -184,42 +207,10 @@ function WeekGrid({ days, sugs, onAccept, onDismiss, onNew }: { days: string[]; 
   );
 }
 
-function Agenda({ days, sugs, onAccept }: { days: string[]; sugs: Suggestion[] | null; onAccept: (s: Suggestion) => void }) {
-  const t = today.value, z = tz.value;
-  const [sel, setSel] = useState(days.includes(t) ? t : days[0]);
-  const live = liveAssignments.value;
-  const day = days.includes(sel) ? sel : days[0];
-  const dueAllDay = live.filter(a => a.due_date === day);
-  const allDay = events.value.filter(e => e.all_day && e.starts_on && e.starts_on <= day && (e.ends_on ?? e.starts_on) > day);
-  const timed: { at: number; node: preact.JSX.Element }[] = [];
-  for (const b of blocksFor(day, sugs)) {
-    if (b.kind === 'google') timed.push({ at: b.start, node: <div class="ag-item google"><time>{clock(b.start, z)}</time><span class="clip">{b.title}</span><span class="xs faint">{mins(Math.round((b.end - b.start) / 6e4))}</span></div> });
-    else if (b.kind === 'session') { const s = b.ref as { id: string; assignment_id: string | null }; timed.push({ at: b.start, node: <button class="ag-item session" style={{ '--c': b.color }} onClick={e => openMenu(e, [...(s.assignment_id ? [{ label: 'Open assignment', icon: 'chevron', run: () => (openAssignment.value = s.assignment_id) }] : []), { label: 'Remove session', icon: 'trash', danger: true, run: () => removeSession(s.id) }])}><time>{clock(b.start, z)}</time><span class="clip"><b>{b.title}</b></span><span class="xs faint">{mins(Math.round((b.end - b.start) / 6e4))}</span></button> }); }
-    else { const s = b.ref as Suggestion; timed.push({ at: b.start, node: <div class="ag-item suggest" style={{ '--c': b.color }}><time>{clock(b.start, z)}</time><span class="clip">{b.title}<br /><span class="xs faint">Suggested</span></span><button class="btn small" onClick={() => onAccept(s)}>Add</button></div> }); }
-  }
-  for (const a of live.filter(x => x.due_at && localDate(x.due_at, z) === day)) timed.push({ at: +new Date(a.due_at!), node: <button class="ag-item deadline-item" style={{ '--c': courseColor(a.course_id) }} onClick={() => (openAssignment.value = a.id)}><time>{clock(a.due_at!, z)}</time><span class="clip"><b>Due:</b> {a.title}</span><span class="xs faint">{courseShort(courseById.value.get(a.course_id ?? ''))}</span></button> });
-  timed.sort((a, b) => a.at - b.at);
-  return (
-    <div>
-      <div class="agenda-days" role="group" aria-label="Day">
-        {days.map(d => { const has = live.some(a => dueDayOf(a) === d) || sessions.value.some(s => localDate(s.starts_at, z) === d);
-          return <button key={d} aria-pressed={d === day} onClick={() => setSel(d)}>{weekdayShort(d)}<b>{+d.slice(8)}</b>{has ? <i /> : <span style={{ height: 5 }} />}</button>; })}
-      </div>
-      <h3 style={{ margin: '4px 2px 10px' }}>{dayLabel(day, t, { long: true })}</h3>
-      <div class="agenda">
-        {dueAllDay.map(a => <button key={a.id} class="ag-item deadline-item" style={{ '--c': courseColor(a.course_id) }} onClick={() => (openAssignment.value = a.id)}><time>All day</time><span class="clip"><b>Due:</b> {a.title}</span><span /></button>)}
-        {allDay.map(e => <div key={e.event_id} class="ag-item google"><time>All day</time><span class="clip">{e.title}</span><span /></div>)}
-        {timed.map((x, i) => <div key={i}>{x.node}</div>)}
-        {!timed.length && !dueAllDay.length && !allDay.length && <p class="small muted" style={{ padding: 8 }}>Nothing scheduled.</p>}
-      </div>
-    </div>
-  );
-}
-
-function NewSession({ start, onClose }: { start: number; onClose: () => void }) {
+function NewSession({ start, aid: preset, onClose }: { start: number; aid?: string; onClose: () => void }) {
   const z = tz.value;
   const open = liveAssignments.value.filter(a => a.status !== 'done').sort((a, b) => (dueMsOf(a) ?? Infinity) - (dueMsOf(b) ?? Infinity));
-  const [aid, setAid] = useState(open[0]?.id ?? '');
+  const [aid, setAid] = useState(preset ?? open[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [day, setDay] = useState(localDate(start, z));
   const [time, setTime] = useState(new Date(start).toLocaleTimeString('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit' }));
@@ -247,49 +238,5 @@ function NewSession({ start, onClose }: { start: number; onClose: () => void }) 
       </div>
       {a && a.due_at && <p class="hint">Due {dayLabel(dueDayOf(a)!, today.value)} at {clock(a.due_at, z)}. A session is your plan; it doesn't change the deadline.</p>}
     </Modal>
-  );
-}
-
-/** Balance my week: shows each day's load against your limit, and suggests specific moves you can accept one at a time. */
-function Balance({ days }: { days: string[] }) {
-  const [open, setOpen] = useState(false);
-  const t = today.value, prefs = planPrefs();
-  const live = liveAssignments.value.filter(a => dueDayOf(a) && dueDayOf(a)! >= days[0] && dueDayOf(a)! <= addDays(days[6], 7));
-  const items = live.map(a => ({ id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, minutes: a.est_minutes ?? 30, importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on }));
-  const r = balanceWeek(items, days, t, prefs);
-  const heavy = r.load.filter(l => l.level === 'heavy' && l.day >= t);
-  const max = Math.max(...r.load.map(l => Math.max(l.minutes, l.budget)), 60);
-  return (
-    <div class="card side-card">
-      <h3>Balance my week</h3>
-      <div class="loadbars">
-        {r.load.map((l, i) => (
-          <div key={l.day} class="loadbar" title={`${mins(l.minutes)} planned, limit ${mins(l.budget)}`}>
-            <span class={l.day === t ? 'b' : 'faint'} style={l.day === t ? { fontWeight: 700 } : undefined}>{weekdayShort(l.day)}</span>
-            <span class="track"><i class={l.level === 'heavy' ? 'heavy' : ''} style={{ width: `${(l.minutes / max) * 100}%` }} />
-              {open && r.after[i].minutes !== l.minutes && <i class="after" style={{ width: `${(r.after[i].minutes / max) * 100}%` }} />}
-              <span class="limit" style={{ left: `${(l.budget / max) * 100}%` }} /></span>
-            <span class="xs num muted" style={{ textAlign: 'right' }}>{mins(l.minutes)}</span>
-          </div>
-        ))}
-      </div>
-      <p class="xs faint">Work counts on the day you planned it, or the evening before it's due. The tick is your daily limit (Settings → Planning).</p>
-      {!heavy.length ? <p class="small">No day is over your limit. Nice and even.</p> : !open ? (
-        <button class="btn" onClick={() => setOpen(true)}><Icon name="scale" />{heavy.length} heavy day{heavy.length > 1 ? 's' : ''}: show suggestions</button>
-      ) : !r.moves.length ? <p class="small">Every lighter day is after the deadlines, so there's nothing safe to move. Consider starting earlier next week.</p> : (
-        <div class="stack" style={{ gap: 8 }}>
-          {r.moves.map(m => (
-            <div key={m.itemId} class="move">
-              <b>{m.title}</b>
-              <span>Work on it {weekdayShort(m.to)} instead of {weekdayShort(m.from)} ({mins(m.minutes)})</span>
-              <span class="xs muted">{m.reason}</span>
-              <div><button class="btn small" onClick={() => { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) planFor(a, m.to); }}>Move it</button></div>
-            </div>
-          ))}
-          <div class="row"><button class="btn primary small" onClick={() => { for (const m of r.moves) { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) planFor(a, m.to); } }}>Apply all</button><button class="btn ghost small" onClick={() => setOpen(false)}>Close</button></div>
-          <p class="xs faint">Only your plan changes. Deadlines stay where they are.</p>
-        </div>
-      )}
-    </div>
   );
 }

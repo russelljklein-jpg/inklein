@@ -1,0 +1,85 @@
+/**
+ * Drag a task by its handle (mouse, pen or finger) onto any day, in any position. A line shows where
+ * it will land and a tag names the day. Works on touch screens: the handle owns its gestures.
+ */
+export interface Drop { id: string; day: string; ids: string[] }
+export interface SortOpts {
+  /** null when the task may go on that day; otherwise the reason it can't (shown on the tag). */
+  check: (id: string, day: string) => string | null;
+  label: (day: string) => string;
+  onDrop: (d: Drop) => void;
+}
+
+export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
+  const down = (e: PointerEvent) => {
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-handle]');
+    if (!handle || !root.contains(handle) || e.button > 0) return;
+    const row = handle.closest<HTMLElement>('.task[data-id]');
+    if (!row) return;
+    e.preventDefault();
+    try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic events have no live pointer */ }
+    const id = row.dataset.id!;
+    const startY = e.clientY, startScroll = scrollY;
+    let y = e.clientY, moved = false, raf = 0, target: Drop | null = null, blocked: string | null = null;
+    const line = document.createElement('div'); line.className = 'drop-line'; line.style.opacity = '0';
+    const tag = document.createElement('div'); tag.className = 'drop-tag'; tag.style.opacity = '0';
+
+    const start = () => {
+      moved = true;
+      document.body.append(line, tag);
+      row.classList.add('lifted'); root.classList.add('dragging'); document.body.classList.add('dragging');
+      navigator.vibrate?.(10);
+    };
+    const place = () => {
+      const days = [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null);
+      if (!days.length) return;
+      let best = days[0], dist = Infinity;
+      for (const d of days) {
+        const r = d.getBoundingClientRect();
+        const dd = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        if (dd < dist) { dist = dd; best = d; }
+      }
+      const day = best.dataset.drop!;
+      const shut = best.classList.contains('shut');
+      const items = shut ? [] : [...best.querySelectorAll<HTMLElement>('.task[data-id]')].filter(n => n !== row && n.offsetParent !== null);
+      let k = items.findIndex(n => { const r = n.getBoundingClientRect(); return y < r.top + r.height / 2; });
+      if (k < 0) k = items.length;
+      const head = best.querySelector<HTMLElement>('.day-head')!.getBoundingClientRect();
+      const ref = items.length ? (k < items.length ? items[k].getBoundingClientRect().top - 4 : items[items.length - 1].getBoundingClientRect().bottom - 1) : head.bottom + 5;
+      const box = (items[0] ?? best).getBoundingClientRect();
+      blocked = opts.check(id, day);
+      line.style.cssText = `opacity:1;top:${ref + scrollY}px;left:${box.left + 6}px;width:${box.width - 12}px;${blocked ? 'background:var(--ink-3);box-shadow:none' : ''}`;
+      tag.textContent = blocked ?? opts.label(day);
+      tag.style.cssText = `opacity:1;top:${ref + scrollY}px;left:${Math.max(8, box.right - tag.offsetWidth - 10)}px;${blocked ? 'background:var(--ink-2)' : ''}`;
+      const ids = items.map(n => n.dataset.id!); ids.splice(k, 0, id);
+      target = { id, day, ids };
+    };
+    const tick = () => {
+      if (y < 90) scrollBy(0, -Math.ceil((90 - y) / 6));
+      else if (y > innerHeight - 150) scrollBy(0, Math.ceil((y - innerHeight + 150) / 6));
+      row.style.transform = `translateY(${y - startY + scrollY - startScroll}px) scale(1.02)`;
+      place();
+      raf = requestAnimationFrame(tick);
+    };
+    const move = (ev: PointerEvent) => {
+      y = ev.clientY;
+      if (!moved && Math.abs(y - startY) > 4) { start(); raf = requestAnimationFrame(tick); }
+    };
+    const up = () => {
+      cancelAnimationFrame(raf);
+      handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+      line.remove(); tag.remove();
+      root.classList.remove('dragging'); document.body.classList.remove('dragging');
+      if (!moved) return;
+      const from = row.style.transform;
+      // Drop first, while the row is still where the finger left it, so it glides from there to its new place.
+      if (target && !blocked) opts.onDrop(target);
+      row.classList.remove('lifted');
+      row.style.transform = '';
+      if (!target || blocked) row.animate([{ transform: from }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.25, 1.15, .4, 1)' });
+    };
+    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+  };
+  root.addEventListener('pointerdown', down);
+  return () => root.removeEventListener('pointerdown', down);
+}

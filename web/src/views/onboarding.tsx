@@ -13,7 +13,7 @@ export function SignIn() {
   return (
     <div class="center">
       <div class="signin">
-        <div class="brand"><Icon name="logo" />Kestrel</div>
+        <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
         <div class="stack" style={{ gap: 10 }}>
           <h1>Your assignments, grades and week in one place.</h1>
           <p class="muted">Kestrel pulls your work from Google Classroom, shows exactly how each grade is calculated, and helps you plan when to get things done.</p>
@@ -35,7 +35,7 @@ export function Onboarding() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="brand" style={{ padding: 0 }}><Icon name="logo" />Kestrel</div>
+        <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
         <div class="steps" aria-hidden="true">{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
         {step === 0 && <About next={() => set(1)} />}
         {step === 1 && <Classroom next={() => set(2)} skip={() => set(3)} />}

@@ -19,49 +19,90 @@ async def main():
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
 
+    DAY = lambda d: pg.locator(f'[data-drop="{d}"]')
     async def done_and_undo():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
-      card = pg.locator('.acard', has_text='Read Act III')
-      await card.locator('.check').click()
-      await expect(card).to_have_class(re.compile('done'))
+      row = pg.locator('.task', has_text='Read Act III')
+      await row.locator('.check').click()
+      await expect(row).to_have_class(re.compile('done'))
       await pg.locator('.toast button', has_text='Undo').click()
-      await expect(card).not_to_have_class(re.compile('done'))
+      await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
     async def plan_from_menu():
-      await pg.goto(BASE + '#/assignments'); await pg.wait_for_timeout(400)
-      card = pg.locator('.acard', has_text='Problem set 9')
-      before = await card.locator('.a-meta').inner_text()
-      await card.click(button='right')
-      await pg.locator('.menu button', has_text='Tomorrow').click()
-      await expect(card.locator('.badge', has_text='Plan: Tomorrow')).to_be_visible()
-      after = await card.locator('.a-meta').inner_text()
-      due = lambda t: re.search(r'\w{3} 11:59\S*\s*PM', t).group(0)
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(400)
+      row = pg.locator('.task', has_text='Problem set 9')
+      before = await row.locator('.t-meta').inner_text()
+      await row.click(button='right')
+      await pg.locator('.menu button', has_text='Tomorrow').click(); await pg.wait_for_timeout(300)
+      moved = DAY('2026-12-02').locator('.task', has_text='Problem set 9')
+      await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
+      after = await moved.locator('.t-meta').inner_text()
+      due = lambda t: re.search(r'(Fri|Thu|Sat) 11:59\S*\s*PM', t).group(0)
       assert due(before) == due(after), (before, after)   # the deadline didn't move
     await step('plan from the right-click menu without touching the deadline', plan_from_menu())
 
-    async def drag_in_week():
-      await pg.goto(BASE + '#/assignments?view=week'); await pg.wait_for_timeout(400)
-      src = pg.locator('.wcol').nth(5).locator('.acard', has_text='Essay draft')   # due Saturday
-      dst = pg.locator('.wcol').nth(2)                                               # Wednesday
-      await src.drag_to(dst)
-      await expect(pg.locator('.wcol').nth(2).locator('.plan-chip', has_text='Essay draft')).to_be_visible()
-      await expect(pg.locator('.wcol').nth(5).locator('.acard', has_text='Essay draft')).to_be_visible()   # still under its due day
-    await step('drag in week view plans work, deadline stays', drag_in_week())
+    async def drag(page, handle, target_y):
+      box = await handle.bounding_box()
+      await page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+      await page.mouse.down()
+      await page.mouse.move(box['x'] + box['width'] / 2, box['y'] + 20, steps=4)
+      await page.mouse.move(box['x'] + box['width'] / 2, target_y, steps=12)
+      await page.wait_for_timeout(250)
+      await page.mouse.up(); await page.wait_for_timeout(500)
+
+    async def drag_to_day():
+      await pg.set_viewport_size({'width': 1360, 'height': 2400})
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      src = pg.locator('.task', has_text='Essay draft')            # due Saturday, sits on Friday
+      hb = await DAY('2026-12-02').locator('.day-head').bounding_box()
+      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      moved = DAY('2026-12-02').locator('.task', has_text='Essay draft')
+      await expect(moved).to_be_visible()
+      await expect(moved.locator('.t-meta')).to_contain_text('Sat 11:59')      # deadline unchanged
+      await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
+      await expect(pg.locator('.toast', has_text='Moved to tomorrow')).to_be_visible()
+    await step('drag a task to another day; its deadline stays', drag_to_day())
+
+    async def drag_reorder():
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      today = DAY('2026-12-01')
+      first = await today.locator('.task .t-title').first.inner_text()
+      last = today.locator('.task:not(.done)').last
+      fb = await today.locator('.task').first.bounding_box()
+      await drag(pg, last.locator('[data-handle]'), fb['y'] + 4)
+      titles = await today.locator('.task .t-title').all_inner_texts()
+      assert titles[1] == first, titles
+      await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.set_viewport_size({'width': 1360, 'height': 900})
+    await step('drag to reorder within a day', drag_reorder())
+
+    async def drag_blocked():
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      src = pg.locator('.task', has_text='Read Act III')           # due today
+      hb = await DAY('2026-12-03').locator('.day-head').bounding_box()
+      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      await expect(DAY('2026-12-01').locator('.task', has_text='Read Act III')).to_be_visible()
+      assert await DAY('2026-12-03').locator('.task', has_text='Read Act III').count() == 0
+    await step("can't drag work past its due date", drag_blocked())
 
     async def detail_locked_due():
-      await pg.goto(BASE + '#/assignments'); await pg.wait_for_timeout(300)
-      await pg.locator('.acard', has_text='Unit 4 Test').locator('.a-main').click()
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
+      row = pg.locator('.task', has_text='Unit 4 Test')
+      await row.locator('.t-body').click()
+      await expect(row.locator('.t-why')).to_contain_text('priority')
+      await row.locator('.t-acts button', has_text='Details').click()
       panel = pg.locator('.panel')
       await expect(panel.get_by_text('Set by your teacher in Classroom')).to_be_visible()
+      await expect(panel.locator('.impact')).to_contain_text('of the class grade')
       await panel.locator('.seg[aria-label=Importance] button', has_text='Critical').click()
       await expect(panel.locator('.seg[aria-label=Importance] button[aria-pressed=true]')).to_have_text('Critical')
       await panel.locator('button[aria-label=Close]').click()
-    await step('assignment detail: imported deadline is locked, importance editable', detail_locked_due())
+    await step('row expands with priority reasons; detail shows impact; imported deadline locked', detail_locked_due())
 
     async def grade_entry():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(300)
-      await pg.locator('.gcard', has_text='Biology').click(); await pg.wait_for_timeout(300)
+      await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(1200)
       await expect(pg.locator('.grade-hero .pc')).to_have_text('86.5%')
       await pg.locator('tr', has_text='Unit 4 Test').click()
       panel = pg.locator('.panel')
@@ -109,23 +150,31 @@ async def main():
       await expect(pg.locator('.move').first).to_be_visible()
       title = await pg.locator('.move b').first.inner_text()
       await pg.locator('.move button', has_text='Move it').first.click(); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.toast', has_text='Planned for').first).to_be_visible()
       assert title, 'no move'
     await step('balance my week proposes and applies a move', balance())
 
     async def add_assignment():
-      await pg.goto(BASE + '#/assignments'); await pg.wait_for_timeout(300)
-      await pg.locator('.page-head button', has_text='Add').click()
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
+      await pg.locator('.fab').click()
       await pg.locator('.modal input[placeholder="Chapter 7 questions"]').fill('Poem analysis')
       await pg.locator('.modal input[type=date]').fill('2026-12-03')
       await pg.locator('.modal-foot button', has_text='Add').click()
-      await expect(pg.locator('.acard', has_text='Poem analysis')).to_be_visible()
+      await expect(DAY('2026-12-02').locator('.task', has_text='Poem analysis')).to_be_visible()   # sits the day before it's due
     await step('add an assignment', add_assignment())
 
-    async def dark_mode():
-      await pg.goto(BASE + '#/settings/display'); await pg.wait_for_timeout(300)
+    async def looks():
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(300)
+      await pg.locator('.theme-card', has_text='Glass').click(); await pg.wait_for_timeout(300)
+      assert await pg.evaluate('document.documentElement.dataset.look') == 'glass'
       await pg.locator('.seg button', has_text='Dark').click(); await pg.wait_for_timeout(300)
-      assert await pg.evaluate('document.documentElement.dataset.theme') == 'dark'
-    await step('switch to dark mode', dark_mode())
+      assert await pg.evaluate('document.documentElement.dataset.mode') == 'dark'
+      await pg.locator('.swatch[aria-label="#2f7d4f"]').first.click(); await pg.wait_for_timeout(200)
+      assert '2f7d4f' in await pg.evaluate("document.documentElement.style.getPropertyValue('--accent')")
+      await pg.reload(); await pg.wait_for_timeout(600)
+      assert await pg.evaluate('document.documentElement.dataset.look') == 'glass'   # saved
+      await pg.locator('.theme-card', has_text='Bold').click(); await pg.locator('.seg button', has_text='Light').click()
+    await step('pick a look, dark mode and accent; they stick after reload', looks())
 
     async def onboarding():
       o = await ctx.new_page()
@@ -135,18 +184,36 @@ async def main():
       await expect(o.get_by_text(re.compile(r'Found \d+ class'))).to_be_visible(timeout=8000)
       await o.locator('button', has_text='Continue').click()
       await o.locator('button', has_text='Skip').click(); await o.wait_for_timeout(500)
-      await expect(o.locator('h1', has_text='Good afternoon')).to_be_visible()
+      await expect(o.locator('.hero h1', has_text='Tuesday')).to_be_visible()
     await step('onboarding: about you, connect Classroom, see results, skip calendar', onboarding())
 
-    async def mobile_menu():
+    async def phone():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
-      mp = await m.new_page(); await mp.goto(BASE + '#/assignments'); await mp.wait_for_timeout(400)
-      await mp.locator('.acard', has_text='Problem set 9').locator('button[aria-label^="More"]').tap()
-      await expect(mp.locator('.menu.sheet')).to_be_visible()
-      await mp.locator('.menu button', has_text='Mark done').tap()
-      await expect(mp.locator('.toast')).to_contain_text('Done')
+      mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
+      row = mp.locator('.task', has_text='Problem set 9')
+      await row.locator('.t-body').tap()
+      await row.locator('.t-acts button', has_text='Do tomorrow').tap(); await mp.wait_for_timeout(400)
+      await expect(mp.locator('[data-drop="2026-12-02"] .task', has_text='Problem set 9')).to_be_visible()
       await m.close()
-    await step('phone: ⋯ opens the same actions as a bottom sheet', mobile_menu())
+    await step('phone: tap a task for quick actions', phone())
+
+    async def finger():
+      m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(600)
+      cdp = await m.new_cdp_session(mp)
+      src = mp.locator('.task', has_text='Lab report')
+      await src.scroll_into_view_if_needed()
+      hb = await src.locator('[data-handle]').bounding_box()
+      x, y0 = hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2
+      await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y0}]})
+      for k in range(1, 30):   # up to the top edge and hold: the list scrolls up to Today
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': max(40, y0 - 30 * k)}]})
+        await mp.wait_for_timeout(40)
+      await mp.wait_for_timeout(200)
+      await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await mp.wait_for_timeout(500)
+      await expect(mp.locator('[data-drop="2026-12-01"] .task', has_text='Lab report')).to_be_visible()
+      await m.close()
+    await step('phone: drag with a finger, the list scrolls along', finger())
 
     for n, r in results: print(('✓ ' if r == 'ok' else '✗ ') + n + ('' if r == 'ok' else '  ' + r))
     print('page errors:', errs[:5])

@@ -368,6 +368,32 @@ export function scoreNeeded(policy: Policy, items: Item[], target: number, next:
   return { status: 'achievable', earned, percent: r6((earned / next.possible) * 100), atZero, atFull };
 }
 
+/**
+ * Roughly what share (0-1) of the final grade one item is worth, once every listed item is graded.
+ * Uses every item that will count (graded or not yet), so it doesn't jump around as grades come in.
+ * Null when it can't be known: no policy, a manual grade, extra credit, or no point value.
+ */
+export function itemWorth(policy: Policy, items: Item[], id: string): number | null {
+  const it = items.find(i => i.id === id);
+  if (!it || it.extraCredit || it.state === 'exempt' || !it.possible || it.possible <= 0) return null;
+  const counts = (i: Item) => !i.extraCredit && i.state !== 'exempt' && (i.possible ?? 0) > 0;
+  const w = (i: Item) => (i.possible ?? 0) * (i.weight ?? 1);
+  if (policy.method === 'points') {
+    const total = items.filter(counts).reduce((a, i) => a + w(i), 0);
+    return total > 0 ? r6(w(it) / total) : null;
+  }
+  if (policy.method !== 'weighted') return null;
+  const cat = policy.categories.find(c => c.id === it.categoryId);
+  if (!cat || cat.isExtraCredit || !cat.weight) return null;
+  const totalWeight = policy.categories.filter(c => !c.isExtraCredit).reduce((a, c) => a + (c.weight ?? 0), 0);
+  if (totalWeight <= 0) return null;
+  const inCat = items.filter(i => i.categoryId === cat.id && counts(i));
+  const within = policy.categoryAverage === 'mean'
+    ? (it.weight ?? 1) / inCat.reduce((a, i) => a + (i.weight ?? 1), 0)
+    : w(it) / inCat.reduce((a, i) => a + w(i), 0);
+  return r6((cat.weight / totalWeight) * within);
+}
+
 /** How far the remaining ungraded work (with known point values) can move the grade. */
 export function range(policy: Policy, items: Item[], opts?: Parameters<typeof calculate>[2]): { low: number | null; high: number | null; remaining: number } {
   const open = items.filter(i => i.state === 'ungraded' && i.possible && !i.extraCredit);
