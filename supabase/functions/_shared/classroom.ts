@@ -1,0 +1,273 @@
+/**
+ * Google Classroom sync. Safe to run any number of times: every write is an upsert keyed by the
+ * Classroom id, so an interrupted run is recovered by simply running again.
+ *
+ *  - Lists are only trusted when every page arrived. A failed page fails that class, it never
+ *    makes assignments look deleted.
+ *  - An empty list of classes never archives the classes already here.
+ *  - Things the student set (plans, difficulty, their own grades, hidden items) are never overwritten.
+ *  - Every change to a deadline, title or grade is recorded in `changes`.
+ */
+import { logError, type Sql } from './db.ts';
+import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
+import { guessCategory } from './core/grades.ts';
+import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
+
+const API = 'https://classroom.googleapis.com/v1';
+export const COURSE_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#c026d3', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];
+
+export interface GCourse { id: string; name: string; section?: string; alternateLink?: string; courseState?: string }
+export interface GWork {
+  id: string; courseId: string; title: string; description?: string; alternateLink?: string; workType?: string; maxPoints?: number;
+  dueDate?: { year: number; month: number; day: number }; dueTime?: { hours?: number; minutes?: number };
+  materials?: GMaterial[]; updateTime?: string; creationTime?: string; topicId?: string;
+}
+export interface GMaterial {
+  driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } };
+  link?: { url: string; title?: string }; youtubeVideo?: { title?: string; alternateLink?: string }; form?: { title?: string; formUrl?: string };
+}
+export interface GSub { courseWorkId: string; state?: string; assignedGrade?: number; late?: boolean; updateTime?: string }
+
+/** Classroom deadlines are in UTC. No dueTime means a date-only deadline. An empty dueTime is midnight UTC. */
+export function dueOf(w: GWork): { due_at: string | null; due_date: string | null } {
+  if (!w.dueDate?.year) return { due_at: null, due_date: null };
+  const { year, month, day } = w.dueDate;
+  if (!w.dueTime) return { due_at: null, due_date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` };
+  return { due_at: new Date(Date.UTC(year, month - 1, day, w.dueTime.hours ?? 0, w.dueTime.minutes ?? 0)).toISOString(), due_date: null };
+}
+
+export function materialsOf(w: { materials?: GMaterial[] }) {
+  return (w.materials ?? []).map(m => {
+    if (m.driveFile?.driveFile) return { type: 'drive', title: m.driveFile.driveFile.title ?? 'Drive file', url: m.driveFile.driveFile.alternateLink ?? null, driveId: m.driveFile.driveFile.id };
+    if (m.link) return { type: 'link', title: m.link.title ?? m.link.url, url: m.link.url };
+    if (m.youtubeVideo) return { type: 'video', title: m.youtubeVideo.title ?? 'Video', url: m.youtubeVideo.alternateLink ?? null };
+    if (m.form) return { type: 'form', title: m.form.title ?? 'Form', url: m.form.formUrl ?? null };
+    return null;
+  }).filter(Boolean);
+}
+
+export function termOf(name: string): string | null {
+  const m = /\b(?:S|Sem(?:ester)?\s*)([12])\b/i.exec(name) ?? /\bQ([1-4])\b/.exec(name);
+  if (!m) return null;
+  return /Q/.test(m[0]) ? `Quarter ${m[1]}` : `Semester ${m[1]}`;
+}
+
+export interface SyncStats { courses: number; created: number; updated: number; removed: number; graded: number; regraded: number; errors: { course: string; message: string }[] }
+
+async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+  const q = [...items];
+  await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length) await fn(q.shift()!); }));
+}
+
+/** Run one Classroom sync for a user. Returns the finished sync_runs row's status. */
+export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' | 'scheduled' | 'connect', d: Deps): Promise<{ status: string; stats?: SyncStats; error?: string; runId?: string }> {
+  // Mark runs that died mid-way (function killed) so they don't block, then refuse to double-run.
+  await sql`update sync_runs set status = 'error', error = 'Interrupted before it finished', finished_at = now()
+    where user_id = ${userId} and service = 'classroom' and status = 'running' and started_at < now() - interval '10 minutes'`;
+  const [run] = await sql`insert into sync_runs (user_id, service, trigger)
+    select ${userId}, 'classroom', ${trigger} where not exists (
+      select 1 from sync_runs where user_id = ${userId} and service = 'classroom' and status = 'running')
+    returning id`;
+  if (!run) return { status: 'already_running' };
+
+  const stats: SyncStats = { courses: 0, created: 0, updated: 0, removed: 0, graded: 0, regraded: 0, errors: [] };
+  const finish = async (status: string, error?: string) => {
+    await sql`update sync_runs set status = ${status}, finished_at = now(), stats = ${sql.json(stats as never)}, error = ${error ?? null} where id = ${run.id}`;
+    if (status === 'ok' || status === 'partial')
+      await sql`update integrations set last_success_at = now(), updated_at = now(),
+        status = case when status in ('failing') then 'connected' else status end,
+        last_error = ${status === 'partial' ? stats.errors.map(e => `${e.course}: ${e.message}`).join('; ').slice(0, 500) : null}
+        where user_id = ${userId} and service = 'classroom'`;
+    return { status, stats, error, runId: run.id as string };
+  };
+
+  let token: string;
+  try { token = await accessToken(sql, userId, d); }
+  catch (e) { return finish('error', (e as Error).message); }
+
+  // 1. Classes.
+  let gcourses: GCourse[];
+  try {
+    gcourses = await allPages<GCourse>(`${API}/courses?studentId=me&courseStates=ACTIVE&pageSize=100`, 'courses', token, d);
+  } catch (e) {
+    const ge = e as GoogleError;
+    await sql`update integrations set status = ${ge.kind === 'admin_blocked' ? 'restricted' : ge.kind === 'auth' ? 'expired' : 'failing'},
+      last_error = ${ge.message}, last_error_at = now(), error_kind = ${ge.kind ?? 'api'}, updated_at = now()
+      where user_id = ${userId} and service = 'classroom'`;
+    await logError(sql, { category: 'sync', service: 'classroom', userId, message: `Listing classes failed: ${ge.message}`, context: { kind: ge.kind, status: ge.status } });
+    return finish('error', ge.message);
+  }
+
+  const [{ n: existingCount }] = await sql`select count(*)::int as n from courses where user_id = ${userId}`;
+  const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
+  const courseRows: { id: string; sourceId: string; isNew: boolean; name: string }[] = [];
+  let colorIdx = existingCount as number;
+  for (const c of gcourses) {
+    const [row] = await sql`insert into courses (user_id, source, source_id, name, section, link, color, term, last_seen_at, archived)
+      values (${userId}, 'classroom', ${c.id}, ${c.name}, ${c.section ?? null}, ${c.alternateLink ?? null}, ${COURSE_COLORS[colorIdx % COURSE_COLORS.length]}, ${termOf(c.name)}, now(), false)
+      on conflict (user_id, source, source_id) do update set name = excluded.name, section = excluded.section, link = excluded.link,
+        last_seen_at = now(), archived = false, term = coalesce(courses.term, excluded.term)
+      returning id, (xmax = 0) as inserted`;
+    if (row.inserted) colorIdx++;
+    await sql`insert into grading_policies (course_id, user_id) values (${row.id}, ${userId}) on conflict do nothing`;
+    courseRows.push({ id: row.id, sourceId: c.id, isNew: row.inserted, name: c.name });
+  }
+  if (gcourses.length) {
+    // Classes no longer active in Classroom are archived (kept, with their grades).
+    await sql`update courses set archived = true where user_id = ${userId} and source = 'classroom'
+      and not (source_id = any(${gcourses.map(c => c.id)})) and archived = false`;
+  } else if (existingCount > 0) {
+    stats.errors.push({ course: 'All classes', message: 'Classroom returned no active classes, so your existing classes were kept as they are.' });
+  }
+  stats.courses = courseRows.length;
+
+  // 2. Each class's work, submissions and grades.
+  await pool(courseRows, 3, async course => {
+    try {
+      await syncCourse(sql, userId, token, course, trigger === 'connect' || course.isNew, stats, d, tz);
+      await sql`update sync_runs set checkpoint = jsonb_set(checkpoint, '{done}', coalesce(checkpoint->'done', '[]'::jsonb) || ${sql.json([course.sourceId] as never)}) where id = ${run.id}`;
+    } catch (e) {
+      const ge = e as GoogleError;
+      stats.errors.push({ course: course.name, message: ge.message });
+      await logError(sql, { severity: 'warning', category: 'sync', service: 'classroom', userId, message: `Class sync failed: ${ge.message}`, context: { course: course.sourceId, kind: ge.kind, status: ge.status } });
+      if (ge.kind === 'auth') throw e;
+    }
+  }).catch(() => {});
+
+  if (stats.errors.length && stats.errors.length >= courseRows.length && courseRows.length) return finish('error', stats.errors[0].message);
+  return finish(stats.errors.length ? 'partial' : 'ok');
+}
+
+const OPEN_STATES = new Set(['NEW', 'CREATED', 'RECLAIMED_BY_STUDENT']);
+const DONE_STATES = new Set(['TURNED_IN', 'RETURNED']);
+
+async function syncCourse(sql: Sql, userId: string, token: string, course: { id: string; sourceId: string; name: string }, quiet: boolean, stats: SyncStats, d: Deps, tz: string) {
+  const [works, subs] = await Promise.all([
+    allPages<GWork>(`${API}/courses/${course.sourceId}/courseWork?courseWorkStates=PUBLISHED&pageSize=100`, 'courseWork', token, d),
+    allPages<GSub>(`${API}/courses/${course.sourceId}/courseWork/-/studentSubmissions?userId=me&pageSize=100`, 'studentSubmissions', token, d),
+  ]);
+  const subBy = new Map(subs.map(s => [s.courseWorkId, s]));
+  const existing = new Map((await sql`select id, source_id, title, due_at, due_date::text as due_date, status, submission_state, source_removed
+    from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => [r.source_id as string, r]));
+  const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
+  const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
+  const now = d.now();
+
+  for (const w of works) {
+    const due = dueOf(w), sub = subBy.get(w.id), mats = materialsOf(w);
+    const ex = existing.get(w.id);
+    const turnedIn = sub?.state ? DONE_STATES.has(sub.state) : false;
+    let assignmentId: string;
+    if (!ex) {
+      const k = guessKind(w.title, w.workType);
+      const catId = guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+      const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
+      const imp = guessImportance({ title: w.title, kind: k.kind, maxPoints: w.maxPoints, categoryWeight: cw });
+      const diff = guessDifficulty({ kind: k.kind, maxPoints: w.maxPoints });
+      const est = estimateMinutes({ title: w.title, courseId: course.id, kind: k.kind, difficulty: diff.value },
+        past.map(p => ({ title: p.title, courseId: p.course_id, kind: p.kind, estMinutes: p.est_minutes, actualMinutes: p.actual_minutes })));
+      const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, link, materials, work_type, kind,
+          due_at, due_date, max_points, category_id, category_source, difficulty, difficulty_source, importance, importance_source,
+          est_minutes, est_source, status, completed_at, submission_state, late, last_synced_at, source_updated_at)
+        values (${userId}, ${course.id}, 'classroom', ${w.id}, ${w.title.slice(0, 500)}, ${w.description ?? null}, ${w.alternateLink ?? null}, ${sql.json(mats as never)},
+          ${w.workType ?? null}, ${k.kind}, ${due.due_at}, ${due.due_date}, ${w.maxPoints ?? null}, ${catId}, ${catId ? 'auto' : null},
+          ${diff.value}, 'estimated', ${imp.value}, 'estimated', ${est.minutes}, 'estimated',
+          ${turnedIn ? 'done' : 'todo'}, ${turnedIn ? (sub?.updateTime ?? new Date(now).toISOString()) : null}, ${sub?.state ?? null}, ${sub?.late ?? null}, now(), ${w.updateTime ?? null})
+        on conflict (user_id, source, source_id) do nothing returning id`;
+      if (!row) continue;   // a parallel run added it a moment ago
+      assignmentId = row.id;
+      stats.created++;
+      await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'created', ${sql.json({ title: w.title, ...due } as never)}, 'sync')`;
+      if (!quiet) await notify(sql, userId, 'new_assignment', `New in ${course.name}: ${w.title}`, dueText(due, tz), `/assignments/${assignmentId}`, `new:${assignmentId}`);
+    } else {
+      assignmentId = ex.id;
+      const oldDue = { due_at: ex.due_at ? new Date(ex.due_at).toISOString() : null, due_date: (ex.due_date as string | null) ?? null };
+      const dueChanged = oldDue.due_at !== due.due_at || oldDue.due_date !== due.due_date;
+      const titleChanged = ex.title !== w.title.slice(0, 500);
+      const wasOpen = !ex.submission_state || OPEN_STATES.has(ex.submission_state);
+      const autoDone = turnedIn && wasOpen && ex.status !== 'done';
+      const reclaimed = sub?.state === 'RECLAIMED_BY_STUDENT' && ex.submission_state && DONE_STATES.has(ex.submission_state);
+      await sql`update assignments set title = ${w.title.slice(0, 500)}, description = ${w.description ?? null}, link = ${w.alternateLink ?? null},
+          materials = ${sql.json(mats as never)}, work_type = ${w.workType ?? null}, max_points = ${w.maxPoints ?? null},
+          due_at = ${due.due_at}, due_date = ${due.due_date}, submission_state = ${sub?.state ?? null}, late = ${sub?.late ?? null},
+          source_removed = false, last_synced_at = now(), source_updated_at = ${w.updateTime ?? null}
+          ${autoDone ? sql`, status = 'done', completed_at = ${sub?.updateTime ?? new Date(now).toISOString()}` : sql``}
+          ${reclaimed ? sql`, status = 'todo', completed_at = null` : sql``}
+        where id = ${assignmentId}`;
+      if (dueChanged || titleChanged || ex.source_removed) stats.updated++;
+      if (dueChanged) {
+        await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'due_changed', ${sql.json(oldDue as never)}, ${sql.json(due as never)}, 'sync')`;
+        if (!quiet) await notify(sql, userId, 'due_changed', `Deadline changed: ${w.title}`, `${course.name}. Was ${dueText(oldDue, tz)}, now ${dueText(due, tz)}.`, `/assignments/${assignmentId}`, `due:${assignmentId}:${due.due_at ?? due.due_date ?? 'none'}`);
+      }
+      if (titleChanged) await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'title_changed', ${sql.json({ title: ex.title } as never)}, ${sql.json({ title: w.title } as never)}, 'sync')`;
+      if (ex.source_removed) await sql`insert into changes (user_id, assignment_id, course_id, kind, source) values (${userId}, ${assignmentId}, ${course.id}, 'restored', 'sync')`;
+      if (autoDone) await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'turned_in', ${sql.json({ state: sub?.state } as never)}, 'sync')`;
+    }
+    await syncGrade(sql, userId, course, assignmentId, w, sub, due, quiet, stats, now);
+  }
+
+  // Work that disappeared from a complete list: marked removed, never deleted.
+  const seen = new Set(works.map(w => w.id));
+  for (const [sid, ex] of existing) {
+    if (seen.has(sid) || ex.source_removed) continue;
+    await sql`update assignments set source_removed = true, last_synced_at = now() where id = ${ex.id}`;
+    await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${ex.id}, ${course.id}, 'removed', ${sql.json({ title: ex.title } as never)}, 'sync')`;
+    stats.removed++;
+  }
+}
+
+async function syncGrade(sql: Sql, userId: string, course: { id: string; name: string }, assignmentId: string, w: GWork, sub: GSub | undefined,
+  due: { due_at: string | null; due_date: string | null }, quiet: boolean, stats: SyncStats, now: number) {
+  const [g] = await sql`select id, state, points_earned, points_possible, source, classroom_earned, classroom_possible from grades where assignment_id = ${assignmentId}`;
+  const max = w.maxPoints ?? null;
+  const num = (x: unknown) => (x == null ? null : Number(x));
+  if (sub?.assignedGrade != null && max != null) {
+    const earned = sub.assignedGrade;
+    if (!g) {
+      await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, classroom_earned, classroom_possible, graded_at)
+        values (${userId}, ${course.id}, ${assignmentId}, 'graded', ${earned}, ${max}, 'classroom', ${earned}, ${max}, ${sub.updateTime ?? new Date(now).toISOString()})`;
+      stats.graded++;
+      await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'graded', ${sql.json({ earned, possible: max } as never)}, 'sync')`;
+      if (!quiet) await notify(sql, userId, 'graded', `Graded: ${w.title}`, `${course.name}: ${earned}/${max}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
+    } else if (g.source === 'student') {
+      // The student's own entry wins. Keep what Classroom says beside it.
+      if (num(g.classroom_earned) !== earned || num(g.classroom_possible) !== max)
+        await sql`update grades set classroom_earned = ${earned}, classroom_possible = ${max} where id = ${g.id}`;
+    } else if (g.state !== 'graded' || num(g.points_earned) !== earned || num(g.points_possible) !== max) {
+      const first = g.state !== 'graded';
+      await sql`update grades set state = 'graded', points_earned = ${earned}, points_possible = ${max}, classroom_earned = ${earned}, classroom_possible = ${max},
+        graded_at = ${first ? (sub.updateTime ?? new Date(now).toISOString()) : sql`graded_at`} where id = ${g.id}`;
+      if (first) stats.graded++; else stats.regraded++;
+      await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${assignmentId}, ${course.id}, ${first ? 'graded' : 'regraded'},
+        ${sql.json({ earned: num(g.points_earned), possible: num(g.points_possible), state: g.state } as never)}, ${sql.json({ earned, possible: max } as never)}, 'sync')`;
+      if (!quiet) await notify(sql, userId, 'graded', `${first ? 'Graded' : 'Grade changed'}: ${w.title}`, `${course.name}: ${earned}/${max}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
+    }
+    return;
+  }
+  if (!max) return;   // not a graded assignment
+  // No grade from Classroom. Past due and not turned in is "missing", the same as Classroom shows it. Missing is not zero.
+  const dueMs = due.due_at ? +new Date(due.due_at) : due.due_date ? +new Date(due.due_date + 'T23:59:59Z') : null;
+  const missing = dueMs != null && dueMs < now && (!sub?.state || OPEN_STATES.has(sub.state));
+  const state = missing ? 'missing' : 'ungraded';
+  if (!g) {
+    await sql`insert into grades (user_id, course_id, assignment_id, state, points_possible, source, classroom_possible)
+      values (${userId}, ${course.id}, ${assignmentId}, ${state}, ${max}, 'classroom', ${max})`;
+  } else if (g.source === 'classroom' && (g.state !== state || num(g.points_possible) !== max)) {
+    await sql`update grades set state = ${state}, points_earned = null, points_possible = ${max}, classroom_earned = null, classroom_possible = ${max} where id = ${g.id}`;
+    if (g.state === 'graded') await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${assignmentId}, ${course.id}, 'grade_removed', ${sql.json({ earned: num(g.points_earned), possible: num(g.points_possible) } as never)}, 'sync')`;
+  }
+}
+
+export async function notify(sql: Sql, userId: string, kind: string, title: string, body: string | null, url: string | null, dedupeKey: string) {
+  const [p] = await sql`select prefs from profiles where id = ${userId}`;
+  const off = (p?.prefs?.notifications ?? {}) as Record<string, boolean>;
+  if (off[kind] === false) return;
+  await sql`insert into notifications (user_id, kind, title, body, url, dedupe_key) values (${userId}, ${kind}, ${title.slice(0, 200)}, ${body}, ${url}, ${dedupeKey})
+    on conflict (user_id, dedupe_key) do nothing`;
+}
+
+function dueText(d: { due_at: string | null; due_date: string | null }, tz: string): string {
+  if (d.due_at) return 'due ' + new Date(d.due_at).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  if (d.due_date) return 'due ' + new Date(d.due_date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  return 'no due date';
+}

@@ -1,0 +1,42 @@
+import { render } from 'preact';
+import './styles/app.css';
+import { App } from './app';
+import { backend, pinNow, reload, setBackend, user } from './data/store';
+import type { Backend } from './data/backend';
+
+async function makeBackend(): Promise<Backend> {
+  // The mock backend is only compiled into test builds (VITE_MOCK=1); production builds drop this branch.
+  if (import.meta.env.VITE_MOCK === '1') {
+    const q = new URLSearchParams(location.search);
+    const n = q.get('now') ? Date.parse(q.get('now')!) : Date.now();
+    if (q.get('now')) pinNow(n);
+    const { mockBackend } = await import('./data/mock');
+    return mockBackend({ now: n, empty: q.has('empty'), signedIn: !q.has('signedout') });
+  }
+  const url = import.meta.env.VITE_SUPABASE_URL as string, key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+  if (!url || !key) throw new Error('This build is missing its Supabase settings (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY).');
+  const { supabaseBackend } = await import('./data/supabase');
+  return supabaseBackend(url, key);
+}
+
+async function boot() {
+  const root = document.getElementById('app')!;
+  try {
+    setBackend(await makeBackend());
+  } catch (e) {
+    root.innerHTML = `<div class="center"><p>${(e as Error).message}</p></div>`;
+    return;
+  }
+  addEventListener('error', e => backend.reportError(String(e.message), { src: e.filename, line: e.lineno }));
+  addEventListener('unhandledrejection', e => backend.reportError(String((e.reason as Error)?.message ?? e.reason)));
+  backend.onAuthChange(u => { const was = user.value?.id; user.value = u; if (u && u.id !== was) reload(); });
+  const u = await backend.currentUser();
+  user.value = u;
+  if (u) await reload();
+  // Pick up background sync results while the app is open.
+  let last = Date.now();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user.value && Date.now() - last > 120_000) { last = Date.now(); reload(); } });
+  setInterval(() => { if (document.visibilityState === 'visible' && user.value) { last = Date.now(); reload(); } }, 5 * 60_000);
+  render(<App />, root);
+}
+boot();

@@ -1,0 +1,151 @@
+// Database rules, run against a real Postgres with our migrations (start it with `npm run test:db`).
+// These prove the privacy and integrity guarantees at the database level, not in the UI.
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'kestrel', onnotice: () => {} });
+const A = '00000000-0000-0000-0000-00000000000a';
+const B = '00000000-0000-0000-0000-00000000000b';
+
+/** Run queries as a signed-in student, the way PostgREST does. */
+async function as<T>(uid: string, fn: (q: postgres.TransactionSql) => Promise<T>): Promise<T> {
+  return sql.begin(async q => {
+    await q`select set_config('request.jwt.claims', ${JSON.stringify({ sub: uid, role: 'authenticated' })}, true)`;
+    await q`set local role authenticated`;
+    return fn(q);
+  }) as Promise<T>;
+}
+const fails = async (p: Promise<unknown>) => { let err: unknown = null; try { await p; } catch (e) { err = e; } expect(err).not.toBeNull(); return err as Error; };
+
+let courseA = '', assignA = '', classroomAssign = '';
+
+beforeAll(async () => {
+  await sql`truncate auth.users cascade`;
+  await sql`insert into auth.users (id, email, raw_user_meta_data) values (${A}, 'a@example.com', '{"full_name":"Ava"}'), (${B}, 'b@example.com', '{}')`;
+  // Sync (service role) adds an imported class and assignment for A.
+  const [c] = await sql`insert into courses (user_id, source, source_id, name) values (${A}, 'classroom', 'c1', 'Biology') returning id`;
+  courseA = c.id;
+  const [a] = await sql`insert into assignments (user_id, course_id, source, source_id, title, due_at) values (${A}, ${courseA}, 'classroom', 'w1', 'Lab report', '2026-12-04T04:59:00Z') returning id`;
+  classroomAssign = a.id;
+});
+afterAll(() => sql.end());
+
+describe('profiles', () => {
+  it('are created on sign-up from the Google name', async () => {
+    const [p] = await sql`select display_name, role, status from profiles where id = ${A}`;
+    expect(p).toEqual({ display_name: 'Ava', role: 'student', status: 'active' });
+  });
+  it('students cannot make themselves admin', async () => {
+    await fails(as(A, q => q`update profiles set role = 'admin' where id = ${A}`));
+    await as(A, q => q`update profiles set display_name = 'Ava K' where id = ${A}`);
+    const [p] = await sql`select display_name, role from profiles where id = ${A}`;
+    expect(p).toEqual({ display_name: 'Ava K', role: 'student' });
+  });
+  it("can't read someone else's profile", async () => {
+    expect(await as(B, q => q`select * from profiles where id = ${A}`)).toHaveLength(0);
+  });
+});
+
+describe('privacy between students', () => {
+  it('owner can add and read their own work', async () => {
+    const r = await as(A, async q => {
+      const [x] = await q`insert into assignments (user_id, course_id, source, title, due_date) values (${A}, ${courseA}, 'manual', 'Read ch. 4', '2026-12-03') returning id`;
+      await q`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible) values (${A}, ${courseA}, ${x.id}, 'graded', 9, 10)`;
+      return x.id as string;
+    });
+    assignA = r;
+    expect(await as(A, q => q`select id from assignments`)).toHaveLength(2);
+  });
+  it("another student sees none of it and can't change it", async () => {
+    expect(await as(B, q => q`select * from assignments`)).toHaveLength(0);
+    expect(await as(B, q => q`select * from grades`)).toHaveLength(0);
+    expect(await as(B, q => q`select * from courses`)).toHaveLength(0);
+    expect(await as(B, q => q`select * from grade_history`)).toHaveLength(0);
+    const upd = await as(B, q => q`update assignments set status = 'done' where id = ${assignA} returning id`);
+    expect(upd).toHaveLength(0);
+    const del = await as(B, q => q`delete from grades returning id`);
+    expect(del).toHaveLength(0);
+  });
+  it("can't insert rows for another user or point at their class", async () => {
+    await fails(as(B, q => q`insert into assignments (user_id, source, title) values (${A}, 'manual', 'x')`));
+    await fails(as(B, q => q`insert into assignments (user_id, course_id, source, title) values (${B}, ${courseA}, 'manual', 'x')`));
+  });
+  it('server-only tables are closed to students', async () => {
+    await sql`insert into google_tokens (user_id, refresh_token_enc) values (${A}, 'enc') on conflict do nothing`;
+    await fails(as(A, q => q`select * from google_tokens`));
+    await fails(as(A, q => q`select * from audit_logs`));
+    await fails(as(A, q => q`insert into integrations (user_id, service, status) values (${A}, 'classroom', 'connected')`));
+  });
+  it('a disabled account loses access', async () => {
+    await sql`update profiles set status = 'disabled' where id = ${A}`;
+    expect(await as(A, q => q`select * from assignments`)).toHaveLength(0);
+    await sql`update profiles set status = 'active' where id = ${A}`;
+    expect(await as(A, q => q`select * from assignments`)).toHaveLength(2);
+  });
+});
+
+describe('official deadlines vs plans', () => {
+  it('students can plan imported work without touching the deadline', async () => {
+    await as(A, q => q`update assignments set planned_on = '2026-12-02', difficulty = 'challenging', difficulty_source = 'student' where id = ${classroomAssign}`);
+    const [a] = await sql`select planned_on::text, due_at from assignments where id = ${classroomAssign}`;
+    expect(a.planned_on).toBe('2026-12-02');
+    expect(new Date(a.due_at).toISOString()).toBe('2026-12-04T04:59:00.000Z');
+  });
+  it("students can't change an imported deadline or title", async () => {
+    await fails(as(A, q => q`update assignments set due_at = '2026-12-10T00:00:00Z' where id = ${classroomAssign}`));
+    await fails(as(A, q => q`update assignments set title = 'x' where id = ${classroomAssign}`));
+    await fails(as(A, q => q`update assignments set source = 'manual' where id = ${classroomAssign}`));
+  });
+  it("students can't fake imported rows", async () => {
+    await fails(as(A, q => q`insert into assignments (user_id, course_id, source, source_id, title) values (${A}, ${courseA}, 'classroom', 'w9', 'fake')`));
+  });
+  it('a manual assignment deadline is the student\'s to edit', async () => {
+    await as(A, q => q`update assignments set due_date = '2026-12-05' where id = ${assignA}`);
+    const [a] = await sql`select due_date::text from assignments where id = ${assignA}`;
+    expect(a.due_date).toBe('2026-12-05');
+  });
+  it('a deadline is a moment or a day, never both', async () => {
+    await fails(as(A, q => q`update assignments set due_at = now() where id = ${assignA}`));
+  });
+});
+
+describe('grades', () => {
+  it('keep missing, exempt, ungraded and zero apart', async () => {
+    await as(A, async q => {
+      for (const [t, st, e, p] of [['Quiz 1', 'missing', null, 10], ['Quiz 2', 'exempt', null, 10], ['Quiz 3', 'ungraded', null, null], ['Quiz 4', 'graded', 0, 10]] as const) {
+        const [x] = await q`insert into assignments (user_id, course_id, source, title) values (${A}, ${courseA}, 'manual', ${t}) returning id`;
+        await q`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible) values (${A}, ${courseA}, ${x.id}, ${st}, ${e}, ${p})`;
+      }
+    });
+    const rows = await sql`select a.title, g.state, g.points_earned from grades g join assignments a on a.id = g.assignment_id where a.title like 'Quiz %' order by a.title`;
+    expect(rows.map(r => [r.state, r.points_earned === null ? null : Number(r.points_earned)])).toEqual([['missing', null], ['exempt', null], ['ungraded', null], ['graded', 0]]);
+  });
+  it('a graded state needs a score', async () => {
+    const [x] = await sql`select id from assignments where title = 'Quiz 3'`;
+    await fails(as(A, q => q`update grades set state = 'graded' where assignment_id = ${x.id}`));
+  });
+  it('every change is recorded with who made it', async () => {
+    const [g] = await sql`select id from grades where assignment_id = ${assignA}`;
+    await as(A, q => q`update grades set points_earned = 10 where id = ${g.id}`);
+    const h = await sql`select change, actor, old->>'points_earned' as was, new->>'points_earned' as now from grade_history where grade_id = ${g.id} order by id`;
+    expect(h.map(r => [r.change, r.actor, r.was, r.now])).toEqual([['created', 'student', null, '9'], ['updated', 'student', '9', '10']]);
+  });
+  it('a student edit takes over from Classroom, keeping what Classroom said', async () => {
+    const [g] = await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, classroom_earned, classroom_possible)
+                          values (${A}, ${courseA}, ${classroomAssign}, 'graded', 18, 20, 'classroom', 18, 20) returning id`;
+    await as(A, q => q`update grades set points_earned = 19 where id = ${g.id}`);
+    const [r] = await sql`select source, points_earned, classroom_earned from grades where id = ${g.id}`;
+    expect([r.source, Number(r.points_earned), Number(r.classroom_earned)]).toEqual(['student', 19, 18]);
+    await fails(as(A, q => q`update grades set classroom_earned = 20 where id = ${g.id}`));
+  });
+});
+
+describe('deleting an account', () => {
+  it('removes every row the student owned', async () => {
+    await sql`delete from auth.users where id = ${A}`;
+    for (const t of ['profiles', 'courses', 'assignments', 'grades', 'grade_history', 'google_tokens']) {
+      const [{ n }] = await sql`select count(*)::int as n from ${sql(t)} where ${sql(t === 'profiles' ? 'id' : 'user_id')} = ${A}`;
+      expect([t, n]).toEqual([t, 0]);
+    }
+  });
+});

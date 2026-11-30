@@ -1,0 +1,94 @@
+/** Rows as they come from the database (see supabase/migrations). */
+
+export type Source = 'classroom' | 'syllabus' | 'manual';
+export type Kind = 'assignment' | 'test' | 'quiz' | 'project' | 'essay' | 'reading' | 'lab' | 'other';
+export type Difficulty = 'easy' | 'moderate' | 'challenging';
+export type Importance = 'normal' | 'high' | 'critical';
+export type Status = 'todo' | 'in_progress' | 'done';
+export type GradeState = 'graded' | 'missing' | 'exempt' | 'ungraded';
+export type Service = 'classroom' | 'calendar' | 'drive';
+export type IntegrationStatus = 'connected' | 'awaiting' | 'expired' | 'restricted' | 'failing' | 'disconnected';
+
+export interface Profile {
+  id: string; email: string | null; display_name: string | null; avatar_url: string | null; timezone: string;
+  grad_year: number | null; school_name: string | null; role: 'student' | 'admin'; status: 'active' | 'disabled';
+  prefs: Prefs; onboarding: Record<string, unknown>; tutorial_done_at: string | null; created_at: string; last_active_at: string | null;
+}
+
+export interface Prefs {
+  theme?: 'auto' | 'light' | 'dark';
+  dashboard?: { grades?: boolean; updates?: boolean; week?: boolean };
+  notifications?: Record<string, boolean>;
+  planning?: { windows?: ([number, number] | null)[]; dailyBudget?: number[] };
+  tips?: Record<string, boolean>;
+  dismissed?: Record<string, boolean>;
+}
+
+export interface Course {
+  id: string; user_id: string; source: 'classroom' | 'manual'; source_id: string | null; name: string; nickname: string | null;
+  section: string | null; teacher: string | null; link: string | null; color: string; term: string | null;
+  hidden: boolean; archived: boolean; created_at: string; updated_at: string; last_seen_at: string | null;
+}
+
+export interface Policy {
+  course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'manual'; category_average: 'points' | 'mean';
+  missing_policy: 'unknown' | 'zero' | 'exclude'; scale: { letter: string; min: number; gpa?: number | null }[]; round_to: number | null;
+  manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted'; confidence: number | null;
+  document_url: string | null; notes: string | null; updated_at: string;
+}
+
+export interface Category {
+  id: string; user_id: string; course_id: string; name: string; weight: number | null; drop_lowest: number;
+  is_extra_credit: boolean; match_terms: string[]; sort: number;
+}
+
+export interface Period { id: string; user_id: string; name: string; starts_on: string; ends_on: string }
+
+export interface Assignment {
+  id: string; user_id: string; course_id: string | null; source: Source; source_id: string | null; title: string;
+  description: string | null; link: string | null; materials: { type: string; title: string; url: string | null }[];
+  work_type: string | null; kind: Kind; due_at: string | null; due_date: string | null; max_points: number | null;
+  category_id: string | null; category_source: 'auto' | 'student' | null;
+  difficulty: Difficulty | null; difficulty_source: 'estimated' | 'student' | null;
+  importance: Importance | null; importance_source: 'estimated' | 'student' | null;
+  est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;
+  planned_on: string | null; status: Status; completed_at: string | null; submission_state: string | null; late: boolean | null;
+  counts_for_grade: boolean; hidden: boolean; source_removed: boolean; created_at: string; updated_at: string;
+  last_synced_at: string | null; source_updated_at: string | null;
+}
+
+export interface Grade {
+  id: string; user_id: string; course_id: string; assignment_id: string; state: GradeState;
+  points_earned: number | null; points_possible: number | null; letter: string | null; weight: number; extra_credit: boolean;
+  source: 'classroom' | 'student'; classroom_earned: number | null; classroom_possible: number | null; graded_at: string | null;
+  note: string | null; created_at: string; updated_at: string;
+}
+
+export interface GradeHistory { id: number; course_id: string | null; assignment_id: string | null; change: string; old: Partial<Grade> | null; new: Partial<Grade> | null; actor: string; at: string }
+
+export interface Session {
+  id: string; user_id: string; assignment_id: string | null; title: string | null; starts_at: string; ends_at: string;
+  source: 'student' | 'suggested' | 'balance'; gcal_event_id: string | null; gcal_synced_at: string | null; created_at: string; updated_at: string;
+}
+
+export interface CalendarRow { calendar_id: string; summary: string | null; color: string | null; is_primary: boolean; is_app: boolean; included: boolean; kind: 'personal' | 'school' }
+export interface CalEvent { calendar_id: string; event_id: string; title: string | null; starts_at: string | null; ends_at: string | null; all_day: boolean; starts_on: string | null; ends_on: string | null; location: string | null; html_link: string | null }
+
+export interface Integration {
+  service: Service; status: IntegrationStatus; scopes: string[]; google_email: string | null; connected_at: string | null;
+  last_success_at: string | null; last_error_at: string | null; last_error: string | null; error_kind: string | null; updated_at: string;
+}
+
+export interface SyncRun { id: string; service: string; trigger: string; status: 'running' | 'ok' | 'partial' | 'error'; started_at: string; finished_at: string | null; stats: Record<string, unknown>; error: string | null }
+export interface Change { id: number; assignment_id: string | null; course_id: string | null; kind: string; old: Record<string, unknown> | null; new: Record<string, unknown> | null; source: string; at: string }
+export interface Notification { id: string; kind: string; title: string; body: string | null; url: string | null; created_at: string; read_at: string | null }
+
+export interface Snapshot {
+  profile: Profile;
+  courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
+  assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[];
+  settings: Record<string, unknown>;
+}
+
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications';

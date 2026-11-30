@@ -1,0 +1,120 @@
+/** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
+import { computed } from '@preact/signals';
+import { calculate, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
+import { dueDay, dueMs } from '@core/dates';
+import { assignments, categories, courses, grades, integrations, now, periods, policies, profile, runs, tz } from '../data/store';
+import type { Assignment, Course, Grade, Period, Policy } from '../data/types';
+import { localDate } from './format';
+
+export const today = computed(() => localDate(now.value, tz.value));
+
+export const courseById = computed(() => new Map(courses.value.map(c => [c.id, c])));
+export const visibleCourses = computed(() => courses.value.filter(c => !c.hidden && !c.archived).sort((a, b) => courseName(a).localeCompare(courseName(b))));
+export const courseName = (c: Course | null | undefined) => (c ? c.nickname || c.name : 'No class');
+/** A short label for chips: the nickname, or the name without trailing term markers. */
+export const courseShort = (c: Course | null | undefined) => {
+  if (!c) return 'Personal';
+  const n = c.nickname || c.name.replace(/\s*[-–(].*$/, '').replace(/\s+(S[12]|Semester\s*[12])$/i, '');
+  return n.length > 18 ? n.slice(0, 17) + '…' : n;
+};
+export const courseColor = (id: string | null) => (id ? courseById.value.get(id)?.color : null) ?? '#64748b';
+
+export const dueDayOf = (a: Assignment) => dueDay(a, tz.value);
+export const dueMsOf = (a: Assignment) => dueMs(a, tz.value);
+
+/** Work the student sees: not hidden, not in a hidden class, not removed from the source. */
+export const liveAssignments = computed(() => {
+  const hiddenCourses = new Set(courses.value.filter(c => c.hidden).map(c => c.id));
+  return assignments.value.filter(a => !a.hidden && !a.source_removed && !(a.course_id && hiddenCourses.has(a.course_id)));
+});
+
+export const isOverdue = (a: Assignment) => a.status !== 'done' && (dueMsOf(a) ?? Infinity) < now.value;
+
+export const gradeByAssignment = computed(() => new Map(grades.value.map(g => [g.assignment_id, g])));
+
+// ---------------------------------------------------------------------------
+// Grades
+// ---------------------------------------------------------------------------
+
+export function enginePolicy(p: Policy | undefined, courseId: string): EnginePolicy {
+  return {
+    method: p?.method ?? 'unset', categoryAverage: p?.category_average ?? 'points', missingPolicy: p?.missing_policy ?? 'unknown',
+    scale: p?.scale?.length ? p.scale : DEFAULT_SCALE, roundTo: p?.round_to ?? null,
+    manualPercent: p?.manual_percent ?? null, manualLetter: p?.manual_letter ?? null,
+    categories: categories.value.filter(c => c.course_id === courseId).sort((a, b) => a.sort - b.sort)
+      .map(c => ({ id: c.id, name: c.name, weight: c.weight == null ? null : Number(c.weight), dropLowest: c.drop_lowest, isExtraCredit: c.is_extra_credit })),
+  };
+}
+
+export function itemFor(a: Assignment, g: Grade | undefined): Item {
+  const due = a.due_at ?? a.due_date ?? null;
+  if (!g) return { id: a.id, title: a.title, categoryId: a.category_id, date: due, state: 'ungraded', earned: null, possible: a.max_points ?? null };
+  return {
+    id: a.id, title: a.title, categoryId: a.category_id, date: due ?? g.graded_at, gradedAt: g.graded_at ?? due, state: g.state,
+    earned: g.points_earned == null ? null : Number(g.points_earned), possible: g.points_possible == null ? (a.max_points ?? null) : Number(g.points_possible),
+    letter: g.letter, weight: Number(g.weight ?? 1), extraCredit: g.extra_credit,
+  };
+}
+
+export function itemsFor(courseId: string): Item[] {
+  const gm = gradeByAssignment.value;
+  return assignments.value.filter(a => a.course_id === courseId && a.counts_for_grade && !a.hidden && (gm.has(a.id) || a.max_points))
+    .sort((a, b) => (a.due_at ?? a.due_date ?? '').localeCompare(b.due_at ?? b.due_date ?? ''))
+    .map(a => itemFor(a, gm.get(a.id)));
+}
+
+export const currentPeriod = computed<Period | null>(() => periods.value.find(p => p.starts_on <= today.value && p.ends_on >= today.value) ?? null);
+
+export interface CourseGrade { course: Course; policy: Policy | undefined; engine: EnginePolicy; items: Item[]; result: Result; hasGrades: boolean }
+
+/** Every class's grade, from the one engine. */
+export const courseGrades = computed<Map<string, CourseGrade>>(() => {
+  const out = new Map<string, CourseGrade>();
+  const per = currentPeriod.value;
+  for (const c of courses.value) {
+    const p = policies.value.find(x => x.course_id === c.id);
+    const engine = enginePolicy(p, c.id);
+    const items = itemsFor(c.id);
+    const result = calculate(engine, items, per ? { period: { start: per.starts_on, end: per.ends_on } } : {});
+    out.set(c.id, { course: c, policy: p, engine, items, result, hasGrades: items.some(i => i.state === 'graded') });
+  }
+  return out;
+});
+
+export function courseTimeline(courseId: string) {
+  const g = courseGrades.value.get(courseId);
+  return g ? timeline(g.engine, g.items) : [];
+}
+export function courseRange(courseId: string) {
+  const g = courseGrades.value.get(courseId);
+  return g ? range(g.engine, g.items) : null;
+}
+
+/** What a class is missing, so the student can fill it in where it matters. */
+export function missingInfo(courseId: string): { key: string; text: string }[] {
+  const g = courseGrades.value.get(courseId);
+  if (!g) return [];
+  const out: { key: string; text: string }[] = [];
+  const work = assignments.value.filter(a => a.course_id === courseId);
+  if (!g.policy || g.policy.method === 'unset') out.push({ key: 'policy', text: 'No grading policy yet. Set up how this class is graded so the grade is exact.' });
+  else if (g.policy.method === 'weighted' && !g.engine.categories.length) out.push({ key: 'categories', text: 'Weighted grading with no categories. Add the categories and their weights.' });
+  if (g.course.source === 'classroom' && !work.length) out.push({ key: 'work', text: 'Classroom has no assignments for this class. Your teacher may post work somewhere else. Add assignments yourself.' });
+  else if (g.course.source === 'classroom' && work.length && !g.hasGrades && g.policy?.method !== 'manual') out.push({ key: 'grades', text: 'No grades in Classroom yet. If your teacher grades elsewhere, enter grades yourself.' });
+  if (g.policy?.method !== 'manual' && g.policy?.missing_policy === 'unknown' && g.items.some(i => i.state === 'missing')) out.push({ key: 'missing', text: 'Does missing work count as zero in this class? Set it in the grading policy.' });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Sync status
+// ---------------------------------------------------------------------------
+export const classroom = computed(() => integrations.value.find(i => i.service === 'classroom'));
+export const calendarConn = computed(() => integrations.value.find(i => i.service === 'calendar'));
+export const lastSync = computed(() => classroom.value?.last_success_at ?? null);
+export const syncProblem = computed(() => {
+  const c = classroom.value;
+  if (!c || c.status === 'disconnected') return null;
+  if (['expired', 'restricted', 'failing'].includes(c.status)) return c;
+  if (runs.value[0]?.status === 'error') return { ...c, last_error: runs.value[0].error };
+  return null;
+});
+export const displayName = computed(() => profile.value?.display_name?.split(' ')[0] ?? '');

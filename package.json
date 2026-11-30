@@ -1,0 +1,26 @@
+{
+  "name": "kestrel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "preview": "vite preview --config web/vite.config.ts",
+    "test": "vitest run",
+    "test:db": "bash scripts/test-db.sh",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.11",
+    "postgres": "^3.4.10",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.11.4",
+    "@supabase/supabase-js": "^2.120.0",
+    "preact": "^10.29.8"
+  }
+}

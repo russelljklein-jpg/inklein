@@ -1,0 +1,94 @@
+# Setting up Kestrel
+
+About 30 minutes. Everything here is free and needs no credit card. You'll create three things: a Google Cloud project (sign-in and Google APIs), a Supabase project (database and server functions), and the GitHub settings that deploy both.
+
+Throughout, replace:
+- `REF` with your Supabase project ref (the `xxxx` in `https://xxxx.supabase.co`)
+- `APP_URL` with `https://russelljklein-jpg.github.io/kestrel/`
+
+## 1. Supabase project
+
+1. Go to https://supabase.com and sign in with GitHub.
+2. **New project** → name `kestrel`, choose a strong database password (save it in your password manager; you'll need it in step 4), region closest to you, Free plan.
+3. When it's ready: **Project Settings → API** (or **Connect**). Note the **Project URL** and the **anon / publishable key**. Both are public values that ship in the web app.
+
+## 2. Google Cloud project
+
+Use your personal Google account at https://console.cloud.google.com (school accounts often can't create projects).
+
+1. **Create a project** named `Kestrel`. No billing account is needed.
+2. **APIs & Services → Library**: enable **Google Classroom API**, **Google Calendar API** and **Google Drive API**.
+3. **Google Auth Platform → Branding**: app name `Kestrel`, your support email, home page `APP_URL`. Under authorized domains add `supabase.co`.
+4. **Audience**: user type **External**. While you're the only user you can stay in **Testing** and add yourself (and your school address) as test users. Before anyone relies on background sync, click **Publish app** so it's **In production**: in Testing, Google expires sync access every 7 days. An unverified app in production shows a one-time "Google hasn't verified this app" screen and is capped at 100 users, which matches how this is meant to be used for now.
+5. **Data access → Add or remove scopes**: add
+   - `.../auth/classroom.courses.readonly`, `.../auth/classroom.coursework.me.readonly`, `.../auth/classroom.courseworkmaterials.readonly`, `.../auth/classroom.topics.readonly`, `.../auth/classroom.announcements.readonly`
+   - `.../auth/calendar.readonly`, `.../auth/calendar.app.created`
+   - `.../auth/drive.readonly`
+6. **Clients → Create client → Web application** named `Kestrel web`.
+   - Authorized JavaScript origins: `https://russelljklein-jpg.github.io`
+   - Authorized redirect URIs:
+     - `https://REF.supabase.co/auth/v1/callback` (sign-in)
+     - `https://REF.supabase.co/functions/v1/google/callback` (connecting Classroom, Calendar, Drive)
+7. Copy the **Client ID** and **Client secret**. The secret is private: it only goes into Supabase and GitHub secrets below.
+
+## 3. Supabase auth settings
+
+1. **Authentication → Sign In / Providers → Google**: enable, paste the Client ID and Client secret, save.
+2. **Authentication → URL Configuration**: Site URL `APP_URL`. Redirect URLs: add `APP_URL` and `http://localhost:5173/kestrel/`.
+3. **Account (top right) → Access Tokens → Generate new token** named `github-deploy`. Copy it; it's shown once.
+
+## 4. GitHub settings (repository `kestrel`)
+
+**Settings → Pages**: Source **GitHub Actions**.
+
+**Settings → Secrets and variables → Actions**
+
+Secrets (private):
+
+| Name | Value |
+|---|---|
+| `SUPABASE_ACCESS_TOKEN` | the token from 3.3 |
+| `SUPABASE_DB_PASSWORD` | the database password from 1.2 |
+| `GOOGLE_CLIENT_SECRET` | the client secret from 2.7 |
+| `TOKEN_ENCRYPTION_KEY` | optional: any long random string. If unset, a key is derived from the project's service key. Don't change it later or connected accounts must reconnect. |
+
+Variables (public):
+
+| Name | Value |
+|---|---|
+| `SUPABASE_PROJECT_REF` | `REF` |
+| `VITE_SUPABASE_URL` | `https://REF.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | the anon / publishable key from 1.3 |
+| `GOOGLE_CLIENT_ID` | the client ID from 2.7 |
+| `APP_URL` | `APP_URL` |
+
+## 5. Deploy
+
+**Actions → Deploy → Run workflow**. It applies the database migrations, sets the function secrets, deploys the edge functions and publishes the site. Every push to `main` deploys again.
+
+Background sync schedules itself the first time a function runs (every 15 minutes it syncs accounts not synced in the last hour).
+
+## 6. Test the connection
+
+1. Open `APP_URL`, **Continue with Google**, sign in.
+2. Onboarding → **Connect Classroom**. Allow every box. You come back to a summary of the classes and assignments found.
+3. **Settings → Connections** shows each service's status and last sync. **Sync history** shows each run.
+4. If anything fails, Supabase **Edge Functions → Logs** and the `error_logs` table show why (never tokens or document contents).
+
+## 7. Make yourself the admin (for the admin dashboard, stage 3)
+
+Supabase **SQL Editor**:
+
+```sql
+update profiles set role = 'admin' where email = 'you@gmail.com';
+```
+
+## School accounts (Packer)
+
+Google Workspace for Education admins decide which apps students can use. Until Packer's admin allows this app, Packer accounts see "Access blocked". Send IT:
+
+> Please allow the OAuth app "Kestrel" for student accounts: Admin console → Security → Access and data control → API controls → App access control → Configure new app → search by OAuth client ID `GOOGLE_CLIENT_ID`. It reads a student's own Classroom courses, coursework, materials and grades (read-only), reads calendars they choose, and writes only to one calendar it creates. Access can be revoked at any time.
+
+## Going public later (more than 100 users, no warning screen)
+
+Google verification is required for Classroom and Calendar scopes (sensitive): a privacy policy and home page on a domain you own, a demo video, and review time. `drive.readonly` is a restricted scope and also needs a paid third-party security assessment; to avoid that, switch syllabus reading to the Drive file picker (`drive.file`, not sensitive) before submitting.

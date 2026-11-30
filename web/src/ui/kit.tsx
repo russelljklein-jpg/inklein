@@ -1,0 +1,145 @@
+/** Small shared pieces: panels, modals, menus, toasts, toggles. */
+import { signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
+import { dismissToast, toasts } from '../data/store';
+import { Icon } from './icons';
+
+export function Panel({ title, sub, onClose, children, actions }: { title: ComponentChildren; sub?: ComponentChildren; onClose: () => void; children: ComponentChildren; actions?: ComponentChildren }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !menu.value) onClose(); };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <>
+      <div class="scrim" onClick={onClose} />
+      <div class="panel" role="dialog" aria-modal="false" aria-label={typeof title === 'string' ? title : 'Details'}>
+        <div class="panel-head">
+          <div class="grow">{typeof title === 'string' ? <h2>{title}</h2> : title}{sub && <div class="small muted" style={{ marginTop: 3 }}>{sub}</div>}</div>
+          {actions}
+          <button class="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <div class="panel-body">{children}</div>
+      </div>
+    </>
+  );
+}
+
+export function Modal({ title, onClose, children, foot }: { title: string; onClose: () => void; children: ComponentChildren; foot?: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', k);
+    ref.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+    return () => removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div class="modal-wrap" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div class="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+        <div class="modal-head"><h2 class="grow">{title}</h2><button class="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
+        <div class="modal-body">{children}</div>
+        {foot && <div class="modal-foot">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Menu: right-click on desktop, the ⋯ button or long-press on touch. Same items either way.
+// ---------------------------------------------------------------------------
+export interface MenuItem { label: string; icon?: string; run?: () => void; href?: string; danger?: boolean; on?: boolean; sep?: boolean; heading?: boolean; external?: boolean }
+export const menu = signal<{ x: number; y: number; items: MenuItem[]; sheet: boolean } | null>(null);
+
+export function openMenu(e: { clientX: number; clientY: number; preventDefault?: () => void }, items: MenuItem[], sheet = matchMedia('(max-width: 959px)').matches) {
+  e.preventDefault?.();
+  menu.value = { x: e.clientX, y: e.clientY, items, sheet };
+}
+
+export function MenuHost() {
+  const ref = useRef<HTMLDivElement>(null);
+  const m = menu.value;
+  useEffect(() => {
+    if (!m) return;
+    const el = ref.current!;
+    if (!m.sheet) {
+      const r = el.getBoundingClientRect();
+      el.style.left = Math.min(m.x, innerWidth - r.width - 8) + 'px';
+      el.style.top = Math.min(m.y, innerHeight - r.height - 8) + 'px';
+    }
+    el.querySelector<HTMLElement>('button, a')?.focus();
+    const close = (e: Event) => { if (!el.contains(e.target as Node)) menu.value = null; };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') menu.value = null;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const all = [...el.querySelectorAll<HTMLElement>('button, a')]; const i = all.indexOf(document.activeElement as HTMLElement);
+        all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus(); e.preventDefault();
+      }
+    };
+    setTimeout(() => { addEventListener('mousedown', close); addEventListener('touchstart', close); addEventListener('scroll', close, true); }, 0);
+    addEventListener('keydown', key);
+    return () => { removeEventListener('mousedown', close); removeEventListener('touchstart', close); removeEventListener('scroll', close, true); removeEventListener('keydown', key); };
+  }, [m]);
+  if (!m) return null;
+  return (
+    <>
+      {m.sheet && <div class="scrim" style={{ zIndex: 69 }} onClick={() => (menu.value = null)} />}
+      <div class={'menu' + (m.sheet ? ' sheet' : '')} ref={ref} role="menu" style={{ left: m.x, top: m.y }}>
+        {m.items.map((it, i) => it.sep ? <hr key={i} /> : it.heading ? <div key={i} class="mlabel">{it.label}</div> : it.href ? (
+          <a key={i} role="menuitem" href={it.href} target={it.external ? '_blank' : undefined} rel="noopener" onClick={() => (menu.value = null)}>{it.icon && <Icon name={it.icon} />}{it.label}</a>
+        ) : (
+          <button key={i} role="menuitem" class={(it.danger ? 'danger ' : '') + (it.on ? 'on' : '')} onClick={() => { menu.value = null; it.run?.(); }}>{it.icon && <Icon name={it.icon} />}{it.label}</button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Long-press opens the menu on touch screens. */
+export function useLongPress(fn: (e: { clientX: number; clientY: number }) => void) {
+  const t = useRef<number | undefined>(undefined);
+  return {
+    onTouchStart: (e: TouchEvent) => { const p = e.touches[0]; t.current = window.setTimeout(() => { fn({ clientX: p.clientX, clientY: p.clientY }); navigator.vibrate?.(8); }, 480); },
+    onTouchEnd: () => clearTimeout(t.current), onTouchMove: () => clearTimeout(t.current),
+  };
+}
+
+export function Toasts() {
+  return (
+    <div class="toasts" aria-live="polite">
+      {toasts.value.map(t => (
+        <div key={t.id} class={'toast' + (t.tone === 'error' ? ' error' : '')} role={t.tone === 'error' ? 'alert' : 'status'}>
+          <span class="grow">{t.text}</span>
+          {t.action && <button onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}
+          <button aria-label="Dismiss" onClick={() => dismissToast(t.id)}><Icon name="close" class="sr-hide" /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button class="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
+}
+
+export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div class="seg" role="group" aria-label={label}>
+      {options.map(([v, l]) => <button key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}
+    </div>
+  );
+}
+
+export function Check({ on, onChange, color, label }: { on: boolean; onChange: (v: boolean) => void; color?: string; label: string }) {
+  return (
+    <button class="check" role="checkbox" aria-checked={on} aria-label={label} style={color ? { '--c': color } : undefined}
+      onClick={e => { e.stopPropagation(); onChange(!on); }}><Icon name="check" /></button>
+  );
+}
+
+export function Callout({ tone, icon, children }: { tone?: 'warn' | 'bad'; icon?: string; children: ComponentChildren }) {
+  return <div class={'callout' + (tone ? ' ' + tone : '')}><Icon name={icon ?? (tone ? 'alert' : 'info')} /><div class="grow">{children}</div></div>;
+}
+
+export function Empty({ title, children, action }: { title: string; children?: ComponentChildren; action?: ComponentChildren }) {
+  return <div class="empty"><h3>{title}</h3>{children && <p class="small">{children}</p>}{action}</div>;
+}

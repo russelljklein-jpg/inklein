@@ -1,0 +1,86 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { BackendError, friendly, type AuthUser, type Backend } from './backend';
+import type { Snapshot, Table } from './types';
+
+const PAGE = 1000;
+
+export function supabaseBackend(url: string, anonKey: string): Backend {
+  const sb: SupabaseClient = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' } });
+  let uid: string | null = null;
+  const toUser = (u: { id: string; email?: string | null; user_metadata?: Record<string, string> } | null | undefined): AuthUser | null =>
+    u ? { id: u.id, email: u.email ?? null, name: u.user_metadata?.full_name ?? u.user_metadata?.name ?? null } : null;
+
+  /** Every row, past the 1000-row page limit. */
+  // deno-lint-ignore no-explicit-any
+  async function all<T>(table: string, build: (q: any) => any = q => q): Promise<T[]> {
+    const out: T[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const q = build(sb.from(table).select('*')).range(from, from + PAGE - 1);
+      const { data, error } = await q;
+      if (error) throw new BackendError(friendly(error), error.code);
+      out.push(...(data as T[]));
+      if (!data || data.length < PAGE) return out;
+    }
+  }
+
+  const b: Backend = {
+    kind: 'supabase',
+    async currentUser() { const { data } = await sb.auth.getUser(); const u = toUser(data.user); uid = u?.id ?? null; return u; },
+    onAuthChange(cb) { sb.auth.onAuthStateChange((_e, s) => { const u = toUser(s?.user); uid = u?.id ?? null; cb(u); }); },
+    async signInWithGoogle() {
+      const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+      if (error) throw new BackendError(friendly(error));
+    },
+    async signOut() { await sb.auth.signOut(); uid = null; },
+
+    async load(): Promise<Snapshot> {
+      if (!uid) await b.currentUser();
+      const since = new Date(Date.now() - 60 * 864e5).toISOString();
+      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings] = await Promise.all([
+        sb.from('profiles').select('*').eq('id', uid!).single().then(r => { if (r.error) throw new BackendError(friendly(r.error)); return r.data; }),
+        all('courses'), all('grading_policies'), all('grading_categories'), all('grading_periods'),
+        all('assignments'), all('grades'), all('grade_history', q => q.order('at')),
+        all('study_sessions', q => q.gte('ends_at', since)),
+        all('calendars'), all('calendar_events'), all('integrations'),
+        sb.from('sync_runs').select('*').order('started_at', { ascending: false }).limit(20).then(r => r.data ?? []),
+        sb.from('changes').select('*').order('at', { ascending: false }).limit(200).then(r => r.data ?? []),
+        sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(60).then(r => r.data ?? []),
+        sb.from('app_settings').select('key, value').then(r => Object.fromEntries((r.data ?? []).map(x => [x.key, x.value]))),
+      ]);
+      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings } as Snapshot;
+    },
+    async insert(table, row) {
+      const { data, error } = await sb.from(table).insert({ ...row, user_id: uid }).select().single();
+      if (error) throw new BackendError(friendly(error), error.code);
+      return data;
+    },
+    async update(table, match, patch) {
+      let q = sb.from(table).update(patch as never);
+      for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
+      const { data, error } = await q.select().single();
+      if (error) throw new BackendError(friendly(error), error.code);
+      return data;
+    },
+    async remove(table: Table, match) {
+      let q = sb.from(table).delete();
+      for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
+      const { error } = await q;
+      if (error) throw new BackendError(friendly(error), error.code);
+    },
+    async fn(name, path, body, method = 'POST') {
+      const { data: s } = await sb.auth.getSession();
+      const r = await fetch(`${url}/functions/v1/${name}${path}`, {
+        method, headers: { authorization: `Bearer ${s.session?.access_token ?? ''}`, apikey: anonKey, 'content-type': 'application/json' },
+        body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+      }).catch(() => { throw new BackendError('Couldn\'t reach the server. Check your connection.'); });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new BackendError(j.error ?? `Request failed (${r.status})`);
+      return j;
+    },
+    track(name, props = {}) { if (uid) sb.from('app_events').insert({ user_id: uid, name, props }).then(() => {}); },
+    reportError(message, context = {}) {
+      if (uid) sb.from('error_logs').insert({ user_id: uid, severity: 'error', category: 'frontend', message: message.slice(0, 2000), context }).then(() => {});
+    },
+  };
+  return b;
+}

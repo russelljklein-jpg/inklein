@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141316" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Assignments, grades and your week, in one place.">
+  <link rel="icon" href="/kestrel/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/kestrel/manifest.webmanifest">
+  <link rel="preload" href="/kestrel/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <title>Kestrel</title>
+  <script>
+    // Avoid a flash of the wrong theme before the app starts.
+    document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
