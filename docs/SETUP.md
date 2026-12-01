@@ -1,9 +1,22 @@
 # Setting up Kestrel
 
-About 30 minutes. Everything here is free and needs no credit card. You'll create three things: a Google Cloud project (sign-in and Google APIs), a Supabase project (database and server functions), and the GitHub settings that deploy both.
+Everything here is free and needs no credit card.
+
+**Already done:** GitHub repo `russelljklein-jpg/kestrel`, GitHub Pages (currently showing the sample-data demo at https://russelljklein-jpg.github.io/kestrel/), Supabase account, organization `Russell` and project `kestrel` (ref `mwvicjrdzhkijrihoysq`).
+
+**Left to do (about 15 minutes, the parts only the account owner can do):**
+
+1. **Supabase → Project Settings → Integrations → GitHub → Connect GitHub.** Pick `russelljklein-jpg/kestrel`, working directory `.`, branch `main`, turn on **Deploy to production**. From then on every push to `main` applies the database migrations and deploys the server functions. No tokens or database password needed.
+2. **Google Cloud** with your personal Google account: step 2 below.
+3. **Supabase → Authentication → Sign In / Providers → Google:** enable, paste the Client ID and Client secret. **Authentication → URL Configuration:** Site URL `https://russelljklein-jpg.github.io/kestrel/`, add the same as a redirect URL.
+4. **Supabase → Edge Functions → Secrets:** add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` = `https://russelljklein-jpg.github.io/kestrel/` (and later `GEMINI_API_KEY`, step 8).
+5. **GitHub → repo Settings → Secrets and variables → Actions → Variables:** `VITE_SUPABASE_URL` = `https://mwvicjrdzhkijrihoysq.supabase.co`, `VITE_SUPABASE_ANON_KEY` = the publishable key from Supabase → Project Settings → API Keys, `GOOGLE_CLIENT_ID`. Then **Actions → Deploy → Run workflow**. The site switches from the demo to the real app.
+6. Sign in at the site, then make yourself admin (step 7).
+
+The sections below are the full reference (they also cover the older GitHub Actions deploy, which needs `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`; skip those if you used the Supabase GitHub integration).
 
 Throughout, replace:
-- `REF` with your Supabase project ref (the `xxxx` in `https://xxxx.supabase.co`)
+- `REF` with `mwvicjrdzhkijrihoysq`
 - `APP_URL` with `https://russelljklein-jpg.github.io/kestrel/`
 
 ## 1. Supabase project
