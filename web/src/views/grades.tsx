@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, applyTemplate, deleteCategory, saveCategory, saveGrade, savePolicy, updateCourse } from '../data/actions';
 import { assignments, categories, history, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment, gpa } from '../lib/derive';
+import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment, gpaYears } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -25,7 +25,11 @@ export function Grades({ courseId }: { courseId?: string }) {
   return (
     <div ref={root}>
       <Hero page="grades" title="Grades" sub={`${rows.length} ${rows.length === 1 ? 'class' : 'classes'}${per ? `, ${per.name}` : ''}`}>
-        {gpa.value && profile.value?.prefs.showGpa !== false && <div class="gpa"><b class="num" data-count>{gpa.value.value.toFixed(2)}</b><span>GPA, unweighted, {gpa.value.classes} {gpa.value.classes === 1 ? 'class' : 'classes'}</span></div>}
+        {gpaYears.value && profile.value?.prefs.showGpa !== false && <div class="gpa">
+          {gpaYears.value.current && <div class="gpa-stat"><b class="num" data-count>{gpaYears.value.current.value.toFixed(2)}</b><span>{gpaYears.value.current.label} GPA<small>{gpaYears.value.current.classes} {gpaYears.value.current.classes === 1 ? 'class' : 'classes'}</small></span></div>}
+          <div class="gpa-stat"><b class="num">{gpaYears.value.cumulative.toFixed(2)}</b><span>Cumulative<small>all of high school</small></span></div>
+          {gpaYears.value.years.length > 1 && <div class="gpa-by">{gpaYears.value.years.map(y => <span key={y.label} class={y.current ? 'on' : ''}><i>{y.label}</i>{y.gpa.toFixed(2)}</span>)}</div>}
+        </div>}
       </Hero>
       <div class="page">
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
@@ -99,7 +103,6 @@ function ClassGrade({ courseId }: { courseId: string }) {
       </div>
 
       <Categories r={r} st={st} color={courseColor(c.id)} />
-      <WhatIf courseId={courseId} />
 
       <section class="section">
         <div class="section-head"><h2>Every grade</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
@@ -129,6 +132,8 @@ function ClassGrade({ courseId }: { courseId: string }) {
         )}
       </section>
 
+      <WhatIf courseId={courseId} />
+
       <details class="calc">
         <summary><Icon name="chevron" />Show the math</summary>
         <Breakdown r={r} />
@@ -154,15 +159,18 @@ function standing(percent: number, scale: ScaleRow[]): St | null {
 }
 
 function Standing({ st, percent }: { st: St; percent: number }) {
-  const pos = Math.max(0, Math.min(1, (percent - st.floor) / Math.max(0.01, st.ceil - st.floor)));
+  const pos = Math.max(4, Math.min(96, ((percent - st.floor) / Math.max(0.01, st.ceil - st.floor)) * 100));
   return (
     <div class="standing">
-      <div class="st-track"><i style={{ width: `${pos * 100}%` }} /><b style={{ left: `${pos * 100}%` }} /></div>
-      <div class="st-ends">
-        <span>{st.down ? <>{st.down.letter} below <b>{fmt(st.floor)}</b></> : <>{st.cur.letter} from <b>{fmt(st.floor)}</b></>}</span>
-        <span class="r">{st.up ? <>{st.up.letter} at <b>{fmt(st.ceil)}</b></> : <b>100</b>}</span>
+      <div class="st-rail">
+        <span class="st-fill" style={{ width: `${pos}%` }} />
+        <span class="st-you" style={{ left: `${pos}%` }}><b class="num">{fmt(percent, 1)}</b></span>
       </div>
-      <p class="small">{percent - st.floor < 0.01 ? <>Right at the {st.cur.letter} cutoff</> : <><b>{fmt(percent - st.floor, 1)}</b> above the {st.cur.letter} cutoff</>}{st.up && <>, <b>{fmt(st.ceil - percent, 1)}</b> to {st.up.letter}</>}.</p>
+      <div class="st-ends">
+        <span><b class="num">{fmt(st.floor)}</b> {st.cur.letter}{st.down && <> cutoff</>}</span>
+        <span class="r">{st.up ? <><b class="num">{fmt(st.ceil)}</b> {st.up.letter}</> : <><b class="num">100</b> top</>}</span>
+      </div>
+      <p class="small">{percent - st.floor < 0.05 ? <>Right at the {st.cur.letter} cutoff</> : <>You're <b>{fmt(percent - st.floor, 1)}</b> into {st.cur.letter}</>}{st.up && <>, <b>{fmt(st.ceil - percent, 1)}</b> to go for {st.up.letter}</>}.</p>
     </div>
   );
 }
@@ -234,52 +242,51 @@ export function Breakdown({ r }: { r: Result }) {
   );
 }
 
-/** Try scores on work that isn't graded yet: slide or type. Nothing is saved; your real grade doesn't change. */
+/** Try a score on one piece of work that isn't graded yet. One at a time; nothing is saved. */
 function WhatIf({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId)!;
-  const [vals, setVals] = useState<Record<string, number>>({});
-  const [extra, setExtra] = useState<{ cat: string; poss: number; score: number }[]>([]);
-  if (g.engine.method === 'manual') return null;
   const pending = g.result.items.filter(i => i.state === 'ungraded' && (i.possible ?? 0) > 0);
   const cats = g.engine.categories.filter(c => !c.isExtraCredit);
-  const items: Item[] = [
-    ...g.items.map(i => (vals[i.id] != null ? { ...i, state: 'graded' as const, earned: vals[i.id], hypothetical: true } : i)),
-    ...extra.map((e, k) => ({ id: 'x' + k, title: 'Made-up', categoryId: e.cat || null, date: null, state: 'graded' as const, earned: e.score, possible: e.poss, hypothetical: true })),
-  ];
-  const tried = Object.keys(vals).length + extra.length;
-  const sim = tried ? calculate(g.engine, items) : null;
+  if (g.engine.method === 'manual' || (!pending.length && !cats.length)) return null;
+  const firstPick = pending[0]?.id ?? (cats.length ? 'made:' + (cats.find(c => /test|summative|major/i.test(c.name))?.id ?? cats[0].id) : '');
+  const [pick, setPick] = useState(firstPick);
+  const [score, setScore] = useState<number | null>(null);
+  const [poss, setPoss] = useState(100);
+  const made = pick.startsWith('made:');
+  const madeCat = made ? pick.slice(5) : '';
+  const it = made ? null : pending.find(p => p.id === pick);
+  const max = made ? poss : (it?.possible ?? 100);
+  const choose = (v: string) => { setPick(v); setScore(null); };
+
+  const items: Item[] = score == null ? g.items
+    : made ? [...g.items, { id: 'x', title: 'Made-up', categoryId: madeCat || null, date: null, state: 'graded', earned: score, possible: poss, hypothetical: true }]
+    : g.items.map(i => (i.id === pick ? { ...i, state: 'graded' as const, earned: score, hypothetical: true } : i));
+  const sim = score != null ? calculate(g.engine, items) : null;
   const keep = g.result.letter ? g.engine.scale.find(s => s.letter === g.result.letter) : null;
-  if (!pending.length && !cats.length) return null;
+  const need = keep && it ? scoreNeeded(g.engine, g.items.filter(x => x.id !== it.id), keep.min, { categoryId: it.categoryId, possible: max }) : null;
+  const set = (n: number | null) => setScore(n == null || Number.isNaN(n) ? null : Math.max(0, Math.min(max * 1.5, n)));
+
   return (
     <section class="section whatif">
-      <div class="section-head"><h2>What if</h2>{tried > 0 && <button class="link" onClick={() => { setVals({}); setExtra([]); }}>Reset</button>}</div>
+      <div class="section-head"><h2>What if</h2></div>
       <div class="card pad stack">
-        <div class={'wi-result' + (sim ? ' on' : '')}>
-          {sim ? <>Grade would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{g.result.percent != null && sim.percent != null && <span class={sim.percent >= g.result.percent ? 'trend up' : 'trend down'}> {sim.percent >= g.result.percent ? '▲' : '▼'} {Math.abs(sim.percent - g.result.percent).toFixed(2)}</span>}</> : 'Slide or type a score below.'}
+        <label class="field"><span>Try a score on</span>
+          <select class="input" value={pick} onChange={e => choose((e.target as HTMLSelectElement).value)}>
+            {pending.length > 0 && <optgroup label="Not graded yet">{pending.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</optgroup>}
+            {cats.length > 0 && <optgroup label="Something hypothetical">{cats.map(c => <option key={c.id} value={'made:' + c.id}>A made-up {c.name.toLowerCase().replace(/s$/, '')}</option>)}</optgroup>}
+          </select>
+        </label>
+        {made && <label class="field" style={{ maxWidth: 160 }}><span>Out of</span><input class="input num" type="number" min={1} step="any" value={poss} aria-label="Points possible" onInput={e => { setPoss(Math.max(1, Number((e.target as HTMLInputElement).value) || 1)); setScore(null); }} /></label>}
+        <div class="wi">
+          <div class="wi-top"><span class="grow">{it?.title ?? `Made-up ${cats.find(c => c.id === madeCat)?.name.toLowerCase().replace(/s$/, '') ?? 'score'}`}</span>
+            <input class="input num wi-in" type="number" min={0} step="any" value={score ?? ''} placeholder="–" aria-label="Score" onInput={e => { const x = (e.target as HTMLInputElement).value; set(x === '' ? null : Number(x)); }} />
+            <span class="faint num">/ {num(max)}</span></div>
+          <input type="range" class={'range' + (score == null ? ' unset' : '')} min={0} max={max} step={max > 20 ? 1 : 0.5} value={score ?? max} aria-label="Slide a score" onInput={e => set(Number((e.target as HTMLInputElement).value))} />
+          {need && keep && <small class="faint">{need.status === 'already' ? `Your ${keep.letter} is safe whatever you get.` : need.status === 'impossible' ? `This alone can't hold your ${keep.letter}.` : `${fmt(need.earned)}/${num(max)} or better keeps your ${keep.letter}.`}</small>}
         </div>
-        {pending.map(it => {
-          const v = vals[it.id], poss = it.possible!;
-          const need = keep ? scoreNeeded(g.engine, g.items.filter(x => x.id !== it.id), keep.min, { categoryId: it.categoryId, possible: poss }) : null;
-          const set = (n: number | null) => { const nv = { ...vals }; if (n == null || Number.isNaN(n)) delete nv[it.id]; else nv[it.id] = Math.max(0, Math.min(poss * 1.5, n)); setVals(nv); };
-          return (
-            <div key={it.id} class="wi">
-              <div class="wi-top"><span class="grow">{it.title}</span>
-                <input class="input num wi-in" type="number" min={0} step="any" value={v ?? ''} placeholder="–" aria-label={`Score on ${it.title}`} onInput={e => { const x = (e.target as HTMLInputElement).value; set(x === '' ? null : Number(x)); }} />
-                <span class="faint num">/ {num(poss)}</span></div>
-              <input type="range" class={'range' + (v == null ? ' unset' : '')} min={0} max={poss} step={poss > 20 ? 1 : 0.5} value={v ?? poss} aria-label={`Slide score on ${it.title}`} onInput={e => set(Number((e.target as HTMLInputElement).value))} />
-              {need && keep && <small class="faint">{need.status === 'already' ? `Your ${keep.letter} is safe whatever you get.` : need.status === 'impossible' ? `This alone can't hold your ${keep.letter}.` : `${fmt(need.earned)}/${num(poss)} or better keeps your ${keep.letter}.`}</small>}
-            </div>
-          );
-        })}
-        {extra.map((e, k) => (
-          <div key={'x' + k} class="wi">
-            <div class="wi-top"><span class="grow">Made-up {cats.find(c => c.id === e.cat)?.name.toLowerCase().replace(/s$/, '') ?? 'assignment'}</span>
-              <input class="input num wi-in" type="number" min={0} step="any" value={e.score} aria-label="Made-up score" onInput={ev => setExtra(extra.map((x, j) => (j === k ? { ...x, score: Number((ev.target as HTMLInputElement).value) || 0 } : x)))} />
-              <span class="faint num">/ {e.poss}</span><button class="iconbtn" aria-label="Remove" onClick={() => setExtra(extra.filter((_, j) => j !== k))}><Icon name="close" /></button></div>
-            <input type="range" class="range" min={0} max={e.poss} step={1} value={e.score} aria-label="Slide made-up score" onInput={ev => setExtra(extra.map((x, j) => (j === k ? { ...x, score: Number((ev.target as HTMLInputElement).value) } : x)))} />
-          </div>
-        ))}
-        <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => setExtra([...extra, { cat: cats.find(c => /test|summative|major/i.test(c.name))?.id ?? cats[0]?.id ?? '', poss: 100, score: 85 }])}><Icon name="plus" />Try a made-up {cats.find(c => /test|summative|major/i.test(c.name))?.name.toLowerCase().replace(/s$/, '') ?? 'assignment'}</button>
+        <div class={'wi-result' + (sim ? ' on' : '')}>
+          {sim ? <>Grade would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{g.result.percent != null && sim.percent != null && <span class={sim.percent >= g.result.percent ? 'trend up' : 'trend down'}> {sim.percent >= g.result.percent ? '▲' : '▼'} {Math.abs(sim.percent - g.result.percent).toFixed(2)}</span>}</> : 'Slide or type a score to see the grade.'}
+        </div>
       </div>
     </section>
   );

@@ -127,3 +127,20 @@ export const gpa = computed<{ value: number; classes: number } | null>(() => {
   const pts = visibleCourses.value.map(c => courseGrades.value.get(c.id)?.result.gpa).filter((x): x is number => x != null);
   return pts.length ? { value: Math.round((pts.reduce((a, b) => a + b, 0) / pts.length) * 100) / 100, classes: pts.length } : null;
 });
+
+const YEAR_NAME: Record<number, string> = { 9: 'Freshman', 10: 'Sophomore', 11: 'Junior', 12: 'Senior' };
+function currentYearLabel(): string {
+  const gy = profile.value?.grad_year;
+  if (!gy) return 'This year';
+  const d = new Date(now.value), end = d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear();
+  return YEAR_NAME[12 - (gy - end)] ?? 'This year';
+}
+
+/** This year's GPA, the years before it, and the cumulative average across all of high school. */
+export const gpaYears = computed<{ current: { label: string; value: number; classes: number } | null; cumulative: number; years: { label: string; gpa: number; current?: boolean }[] } | null>(() => {
+  const cur = gpa.value, label = currentYearLabel();
+  const hist = profile.value?.prefs.gpaHistory ?? [];
+  const years = [...hist, ...(cur ? [{ label, gpa: cur.value, current: true }] : [])];
+  if (!years.length) return null;
+  return { current: cur ? { label, value: cur.value, classes: cur.classes } : null, cumulative: Math.round((years.reduce((a, y) => a + y.gpa, 0) / years.length) * 100) / 100, years };
+});

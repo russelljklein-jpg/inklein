@@ -182,5 +182,6 @@ function mockPrefs(): Prefs {
   const q = new URLSearchParams(location.search);
   if (q.has('agreed')) p.agreed = { version: 1, at: new Date().toISOString() };
   if (q.has('notips')) p.tips = { ...(p.tips ?? {}), off: true };
+  if (!p.gpaHistory) p.gpaHistory = [{ label: 'Freshman', gpa: 3.58 }, { label: 'Sophomore', gpa: 3.71 }];
   return p;
 }

@@ -121,6 +121,13 @@ function blocksFor(day: string): Block[] {
   return lanes(bs);
 }
 
+/** The local minute-of-day an assignment is due, or null when it's end-of-day / all-day (those sit in the Due row). */
+function dueClockMin(a: Assignment, z: string): number | null {
+  if (!a.due_at) return null;
+  const m = localMinutes(+new Date(a.due_at), z);
+  return m <= 1 || m >= 1439 ? null : m;
+}
+
 /** A deadline as a checkable chip. Checking it marks the work done everywhere. */
 function DueChip({ a }: { a: Assignment }) {
   const done = a.status === 'done';
@@ -130,6 +137,17 @@ function DueChip({ a }: { a: Assignment }) {
       <button class="mini-check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Not done' : 'Done'}: ${a.title}`} onClick={() => setDone(a, !done)}><Icon name="check" /></button>
       <button class="dc-t" onClick={() => (openAssignment.value = a.id)} title={`${a.title}${t ? ', due ' + t : ''}`}>{a.title}{t && !/^11:59/.test(t) && <small> {t}</small>}</button>
     </span>
+  );
+}
+
+/** A timed deadline, pinned on the grid at its due time. Checkable, like the Due row chips. */
+function DueMark({ a, top: y, z }: { a: Assignment; top: number; z: string }) {
+  const done = a.status === 'done';
+  return (
+    <div class={'due-mark' + (done ? ' done' : '')} style={{ top: y, '--c': courseColor(a.course_id) }} onClick={e => e.stopPropagation()}>
+      <button class="mini-check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Not done' : 'Done'}: ${a.title}`} onClick={() => setDone(a, !done)}><Icon name="check" /></button>
+      <button class="dm-t" onClick={() => (openAssignment.value = a.id)} title={`${a.title}, due ${clock(a.due_at!, z)}`}>{a.title}<small> due {clock(a.due_at!, z)}</small></button>
+    </div>
   );
 }
 
@@ -181,7 +199,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
       <div class="cal-ad-label">Due</div>
       <div class="cal-allday">
         {days.map(d => {
-          const due = live.filter(a => dueDayOf(a) === d).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
+          const due = live.filter(a => dueDayOf(a) === d && dueClockMin(a, z) == null).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
           return (
             <div key={d} class={d === t ? 'today' : ''}>
               {due.map(a => <DueChip key={a.id} a={a} />)}
@@ -206,6 +224,11 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
               return <div key={b.id} class={'ev ' + (b.kind === 'event' ? 'own' : 'session')} style={style} onPointerDown={e => onDown(e, b, 'move')} onPointerMove={onMove} onPointerUp={e => onUp(e, b)}>
                 <b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}–{clock(b.end, z)}</small>}
                 <span class="rs" aria-label="Drag to change the end time" onPointerDown={e => onDown(e, b, 'size')} /></div>;
+            })}
+            {live.filter(a => dueDayOf(a) === day && dueClockMin(a, z) != null).map(a => {
+              const y = top(dueMsOf(a)!, day);
+              if (y < -8 || y > (H1 - H0) * HOUR) return null;
+              return <DueMark key={a.id} a={a} top={y} z={z} />;
             })}
             {day === t && nowTop != null && nowTop > 0 && <div class="now-line" style={{ top: nowTop }} />}
           </div>

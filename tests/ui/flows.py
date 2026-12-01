@@ -127,8 +127,9 @@ async def main():
     await step('edit category weights and missing-work policy', policy_weights())
 
     async def what_if():
-      before = await pg.locator('.grade-hero .pc').inner_text()
-      wi = pg.locator('.wi', has_text='Lab report: osmosis')     # Unit 4 Test was graded 95 above: 88.5%
+      before = await pg.locator('.grade-hero .pc').inner_text()     # Unit 4 Test was graded 95 above: 88.5%
+      await pg.locator('.whatif select').select_option(label='Lab report: osmosis')   # pick one item at a time
+      wi = pg.locator('.wi')
       await wi.locator('input[type=number]').fill('20'); await pg.wait_for_timeout(200)
       # Labs: (18+20)/40 = 95 → 43.5 + 27 + .2*95 = 89.5
       await expect(pg.locator('.wi-result')).to_contain_text('89.5%')
@@ -136,9 +137,9 @@ async def main():
       await expect(wi.locator('input[type=number]')).to_have_value('10')
       await expect(pg.locator('.wi-result')).to_contain_text('84.5%')
       assert await pg.locator('.grade-hero .pc').inner_text() == before   # actual grade untouched
-      await expect(pg.locator('.standing')).to_contain_text('A- at 90')   # 88.5%: B+, next is A-
+      await expect(pg.locator('.st-ends')).to_contain_text('A-')   # 88.5%: B+, next cutoff A- at 90
       await expect(pg.locator('tr', has_text='Unit 4 Test').locator('a.row-open')).to_have_attribute('href', re.compile('^https://classroom'))
-    await step('what-if: type or slide, never changes the real grade; cutoffs; Classroom links', what_if())
+    await step('what-if: one at a time, never changes the real grade; cutoffs; Classroom links', what_if())
 
     async def paste():
       await pg.locator('.class-hero button[aria-label="More for this class"]').click()
