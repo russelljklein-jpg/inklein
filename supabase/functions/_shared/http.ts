@@ -1,6 +1,6 @@
 /** Request plumbing shared by the edge functions: CORS, JSON, the signed-in user, and error capture. */
 import { connect, logError, type Sql } from './db.ts';
-import { env } from './env.ts';
+import { env, optEnv } from './env.ts';
 
 export const CORS = {
   // Requests carry a bearer token, never cookies, so any origin is safe; the token decides access.
@@ -20,7 +20,8 @@ export interface User { id: string; email: string | null; role: 'student' | 'adm
 export async function requireUser(req: Request, sql: Sql, fetchImpl: typeof fetch = fetch): Promise<User> {
   const auth = req.headers.get('authorization') ?? '';
   if (!/^Bearer\s+\S+/.test(auth)) throw new HttpError(401, 'Sign in first.');
-  const r = await fetchImpl(`${env('SUPABASE_URL')}/auth/v1/user`, { headers: { authorization: auth, apikey: env('SUPABASE_ANON_KEY') } });
+  const apikey = optEnv('SUPABASE_ANON_KEY') ?? req.headers.get('apikey') ?? '';
+  const r = await fetchImpl(`${env('SUPABASE_URL')}/auth/v1/user`, { headers: { authorization: auth, apikey } });
   if (!r.ok) throw new HttpError(401, 'Your session ended. Sign in again.');
   const u = await r.json();
   const [p] = await sql`select role, status from profiles where id = ${u.id}`;

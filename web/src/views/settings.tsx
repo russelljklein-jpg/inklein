@@ -1,3 +1,4 @@
+import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
 import { useRef, useState } from 'preact/hooks';
 import { addCourse, connectGoogle, deletePeriod, disconnectGoogle, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
@@ -117,7 +118,7 @@ function Conn({ s, i }: { s: Service; i?: Integration }) {
 
 function AdminHelp() {
   const [open, setOpen] = useState(false);
-  const cid = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string) || '(the app\'s Google client ID)';
+  const cid = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string) || LIVE.googleClientId;
   return (
     <div style={{ marginTop: 8 }}>
       <button class="link" onClick={() => setOpen(!open)}>What to send your school's IT</button>

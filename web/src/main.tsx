@@ -1,3 +1,4 @@
+import { LIVE } from './config';
 import { render } from 'preact';
 import './styles/app.css';
 import './lib/look';
@@ -14,7 +15,7 @@ async function makeBackend(): Promise<Backend> {
     const { mockBackend } = await import('./data/mock');
     return mockBackend({ now: n, empty: q.has('empty'), signedIn: !q.has('signedout') });
   }
-  const url = import.meta.env.VITE_SUPABASE_URL as string, key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+  const url = (import.meta.env.VITE_SUPABASE_URL as string) || LIVE.supabaseUrl, key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string) || LIVE.supabaseKey;
   if (!url || !key) throw new Error('This build is missing its Supabase settings (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY).');
   const { supabaseBackend } = await import('./data/supabase');
   return supabaseBackend(url, key);
