@@ -95,7 +95,6 @@ function Conn({ s, i }: { s: Service; i?: Integration }) {
   const info = SERVICE_INFO[s], st = i?.status ?? 'disconnected';
   const [busy, setBusy] = useState(false);
   const live = st === 'connected' || st === 'failing';
-  const drive = s === 'drive';
   return (
     <div class="card conn">
       <span class="ci"><Icon name={info.icon} /></span>
@@ -106,9 +105,8 @@ function Conn({ s, i }: { s: Service; i?: Integration }) {
         {i?.last_error && st !== 'connected' && <p class="small" style={{ marginTop: 6, color: 'var(--warn)' }}>{i.last_error}</p>}
         {st === 'restricted' && <AdminHelp />}
         <div class="conn-actions">
-          {!live && <button class="btn primary" disabled={drive} onClick={() => connectGoogle(s)}><Icon name="google" />{st === 'expired' || st === 'restricted' ? 'Reconnect' : 'Connect'}</button>}
-          {drive && !live && <span class="small muted" style={{ alignSelf: 'center' }}>Used for reading syllabi, coming in the next update.</span>}
-          {live && s !== 'drive' && <button class="btn" disabled={busy} onClick={async () => { setBusy(true); await syncNow([s]); setBusy(false); }}><Icon name="sync" />{busy ? 'Syncing…' : 'Sync now'}</button>}
+          {!live && <button class="btn primary" onClick={() => connectGoogle(s)}><Icon name="google" />{st === 'expired' || st === 'restricted' ? 'Reconnect' : 'Connect'}</button>}
+          {live && <button class="btn" disabled={busy} onClick={async () => { setBusy(true); await syncNow([s]); setBusy(false); }}><Icon name="sync" />{busy ? 'Syncing…' : 'Sync now'}</button>}
           {live && <button class="btn ghost danger" onClick={async () => (await askConfirm(`Disconnect ${info.name}?`, { body: 'What was already imported stays until you delete it.', ok: 'Disconnect', danger: true })) && disconnectGoogle(s)}>Disconnect</button>}
         </div>
       </div>
