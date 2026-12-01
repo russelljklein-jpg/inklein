@@ -1,8 +1,9 @@
-node_modules/
-dist/
-shots/
+!.env.example
 .env
 .env.*
-!.env.example
-supabase/.temp/
+demo-dist
+dist/
+node_modules/
+shots/
 supabase/.branches/
+supabase/.temp/

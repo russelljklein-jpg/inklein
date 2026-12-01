@@ -45,16 +45,22 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - name: Build
+      - name: Build the app and the demo
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
-          # Until Supabase is connected (docs/SETUP.md), publish the sample-data demo instead.
-          if [ -z "$VITE_SUPABASE_URL" ]; then echo "::notice::No Supabase settings yet: publishing the demo with sample data"; export VITE_MOCK=1; fi
-          npm run build
+          # The demo (sample data, no sign-in) always lives at /kestrel/demo/.
+          VITE_MOCK=1 npx vite build --config web/vite.config.ts --base /kestrel/demo/ --outDir "$PWD/demo-dist" --emptyOutDir
+          if [ -n "$VITE_SUPABASE_URL" ]; then
+            npm run build
+          else
+            echo "::notice::No Supabase settings yet: the main address shows the demo too"
+            VITE_MOCK=1 npm run build
+          fi
           cp dist/index.html dist/404.html
+          mkdir -p dist/demo && cp -r demo-dist/. dist/demo/ && cp dist/demo/index.html dist/demo/404.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
