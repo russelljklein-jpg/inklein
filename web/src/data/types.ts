@@ -39,10 +39,12 @@ export interface Course {
 }
 
 export interface Policy {
-  course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'standards' | 'manual'; category_average: 'points' | 'mean';
+  course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'standards' | 'skills' | 'manual'; category_average: 'points' | 'mean';
   missing_policy: 'unknown' | 'zero' | 'exclude'; scale: { letter: string; min: number; gpa?: number | null }[]; round_to: number | null;
   manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted'; confidence: number | null;
   document_url: string | null; notes: string | null; updated_at: string;
+  /** Department standards system, when method is 'skills'. */
+  skill_system?: 'bio' | 'language' | null;
 }
 
 export interface Category {
@@ -95,11 +97,14 @@ export interface Snapshot {
   profile: Profile;
   courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
-  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[];
   settings: Record<string, unknown>;
   /** Mock only: syllabus and sheet reads (the real app gets these from the docs function). */
   docReads?: Record<string, unknown>[];
 }
 
-export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads';
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores';
 export interface Folder { id: string; user_id: string; name: string; course_id: string | null; created_at: string; updated_at: string }
+
+/** One score on one standard (e.g. Lab 3, Investigation: 3) in a department standards-based class. */
+export interface SkillScoreRow { id: string; user_id: string; course_id: string; assignment_id: string | null; title: string; standard: string; level: string; scored_on: string | null; created_at: string }

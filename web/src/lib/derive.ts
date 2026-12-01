@@ -1,8 +1,9 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
 import { calculate, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
+import { SKILL_SYSTEMS, skillGrade, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
-import { assignments, categories, courses, grades, integrations, now, periods, policies, profile, runs, tz } from '../data/store';
+import { assignments, categories, courses, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
 import type { Assignment, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
 import { dark } from './look';
@@ -68,9 +69,15 @@ export function itemsFor(courseId: string): Item[] {
 
 export const currentPeriod = computed<Period | null>(() => periods.value.find(p => p.starts_on <= today.value && p.ends_on >= today.value) ?? null);
 
-export interface CourseGrade { course: Course; policy: Policy | undefined; engine: EnginePolicy; items: Item[]; result: Result; hasGrades: boolean }
+export interface CourseGrade { course: Course; policy: Policy | undefined; engine: EnginePolicy; items: Item[]; result: Result; hasGrades: boolean; skills?: { system: SkillSystem; result: SkillResult } }
 
 /** Every class's grade, from the one engine. */
+/** Standard scores for one class, as the skills engine wants them. */
+export function skillScoresFor(courseId: string): SkillScore[] {
+  return skillScores.value.filter(x => x.course_id === courseId)
+    .map(x => ({ id: x.id, standard: x.standard, level: x.level, title: x.title, date: x.scored_on ?? x.created_at.slice(0, 10), assignmentId: x.assignment_id }));
+}
+
 export const courseGrades = computed<Map<string, CourseGrade>>(() => {
   const out = new Map<string, CourseGrade>();
   const per = currentPeriod.value;
@@ -78,6 +85,14 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
     const p = policies.value.find(x => x.course_id === c.id);
     const engine = enginePolicy(p, c.id);
     const items = itemsFor(c.id);
+    if (p?.method === 'skills' && p.skill_system && SKILL_SYSTEMS[p.skill_system]) {
+      const system = SKILL_SYSTEMS[p.skill_system];
+      const sk = skillGrade(system, skillScoresFor(c.id), engine.scale);
+      const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
+      const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
+      out.set(c.id, { course: c, policy: p, engine: eng, items, result, hasGrades: sk.standards.some(s => s.scores.length > 0), skills: { system, result: sk } });
+      continue;
+    }
     const result = calculate(engine, items, per ? { period: { start: per.starts_on, end: per.ends_on } } : {});
     out.set(c.id, { course: c, policy: p, engine, items, result, hasGrades: items.some(i => i.state === 'graded') });
   }
@@ -86,7 +101,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
 
 export function courseTimeline(courseId: string) {
   const g = courseGrades.value.get(courseId);
-  return g ? timeline(g.engine, g.items) : [];
+  return g && !g.skills ? timeline(g.engine, g.items) : [];
 }
 export function courseRange(courseId: string) {
   const g = courseGrades.value.get(courseId);

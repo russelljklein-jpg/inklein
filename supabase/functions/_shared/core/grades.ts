@@ -12,7 +12,7 @@
  */
 
 export type GradeState = 'graded' | 'missing' | 'exempt' | 'ungraded';
-export type Method = 'unset' | 'weighted' | 'points' | 'standards' | 'manual';
+export type Method = 'unset' | 'weighted' | 'points' | 'standards' | 'skills' | 'manual';
 
 export interface ScaleRow { letter: string; min: number; gpa?: number | null }
 
@@ -331,6 +331,9 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
         : `Each assignment's percentage counts equally (times its weight). Their average is ${fmtPct(avg, 2)}.`);
       if (all.some(x => x.v.ec)) explanation.push('Extra credit points are added to what you earned without adding to the points possible.');
     } else explanation.push('Nothing has been graded yet.');
+  } else if (p.method === 'skills') {
+    // Department standards: the letter and percentage come from core/skills (passed in as manualPercent/manualLetter).
+    percent = p.manualPercent ?? null;
   } else if (p.method === 'manual') {
     if (p.manualPercent != null) { percent = p.manualPercent; explanation.push(`You entered this grade yourself: ${fmtPct(percent, 2)}.`); }
     else if (p.manualLetter) {
@@ -340,7 +343,7 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
   }
 
   let row = letterFor(percent, p.scale, p.roundTo);
-  if (p.method === 'manual' && p.manualLetter && p.manualPercent == null)   // the letter you entered is the letter, even at a range edge
+  if ((p.method === 'skills' && p.manualLetter) || (p.method === 'manual' && p.manualLetter && p.manualPercent == null))   // a letter set by a rule or by you is the letter, even at a range edge
     row = sortedScale(p.scale).find(s => s.letter.toLowerCase() === p.manualLetter!.toLowerCase()) ?? row;
   if (p.roundTo != null && percent != null && Number(percent.toFixed(p.roundTo)) !== Number(percent.toFixed(6)))
     notes.add(`The percentage is rounded to ${p.roundTo === 0 ? 'a whole number' : p.roundTo + ' decimal places'} before the letter is chosen.`);

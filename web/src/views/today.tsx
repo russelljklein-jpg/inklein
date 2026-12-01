@@ -301,7 +301,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
       </button>
       {!done ? <Stats r={r} /> : <span />}
       {!done && <span class="handle" data-handle role="button" aria-label={`Drag ${a.title} to another day`} title="Drag to move"><i /><i /><i /></span>}
-      <span class="t-hover">
+      <span class={'t-hover' + (a.link ? ' has-link' : '')}>
         {a.link && <a class="hbtn" href={a.link} target="_blank" rel="noopener" title="Open in Classroom" onClick={e => e.stopPropagation()}><Icon name="external" />Classroom</a>}
         <button class="hbtn" aria-label={`More for ${a.title}`} onClick={e => { e.stopPropagation(); openMenu(e, assignmentMenu(a)); }}><Icon name="more" /></button>
       </span>

@@ -409,3 +409,51 @@ button.gb-link:hover { color: var(--accent-text); }
 .err-row b { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
 .maint { display: flex; align-items: center; gap: 8px; justify-content: center; padding: 8px 14px; font-size: 13px; font-weight: 600; background: color-mix(in oklab, var(--warn) 18%, var(--surface-solid, var(--surface))); color: var(--ink); }
 .maint svg { width: 15px; height: 15px; color: var(--warn); }
+
+/* Department standards */
+.dept-now { display: grid; gap: 6px; }
+.dept-now p, .dept-stds + * { margin: 0; }
+.dept-stds { display: flex; flex-wrap: wrap; gap: 6px; }
+.dept-stds span { padding: 4px 10px; border-radius: 6px; background: var(--surface-2); font-size: 13px; font-weight: 600; }
+.sk-sum { display: grid; gap: 8px; min-width: 0; padding-top: 14px; }
+.sk-sum p { margin: 0; color: var(--ink-2); }
+.sk-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.sk-lv { display: grid; justify-items: center; gap: 1px; padding: 7px 4px 6px; border-radius: 6px; background: var(--surface-2); min-width: 0; }
+.sk-lv b { font-size: 19px; line-height: 1.1; }
+.sk-lv small { font-size: 11px; color: var(--ink-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-lv.none b { color: var(--ink-3); }
+.stds { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-items: start; }
+.std { padding: 14px 16px; display: grid; gap: 10px; border-left: 4px solid var(--c, var(--accent)); }
+.std-head { display: flex; align-items: center; gap: 10px; }
+.std-head .grow { display: grid; gap: 1px; min-width: 0; }
+.std-head small { color: var(--ink-3); font-size: 12px; }
+.std-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.std-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; min-height: 36px; }
+.std-list li .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.std-list li small { color: var(--ink-3); font-size: 12px; }
+.std-list li.excluded { color: var(--ink-3); text-decoration: line-through; }
+.std-list .iconbtn.sm { width: 28px; height: 28px; color: var(--ink-3); }
+.std-list .iconbtn.sm svg { width: 15px; height: 15px; }
+.lv { flex: none; display: inline-grid; place-items: center; min-width: 26px; height: 24px; padding: 0 7px; border-radius: 5px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--surface-2); color: var(--ink-2); }
+.lv.big { min-width: 44px; height: 34px; font-size: 18px; border-radius: 7px; }
+.lv.top { background: var(--good-soft); color: var(--good); }
+.lv.ok { background: color-mix(in oklab, var(--good) 8%, var(--surface-2)); color: color-mix(in oklab, var(--good) 70%, var(--ink)); }
+.lv.mid { background: color-mix(in oklab, var(--warn) 14%, var(--surface)); color: var(--warn); }
+.lv.low { background: color-mix(in oklab, var(--bad) 12%, var(--surface)); color: var(--bad); }
+.lv-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lv-pick .seg button { min-width: 40px; }
+@media (max-width: 560px) { .sk-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Calendar scrolls with the page, like the rest of the app. Day headers stick under the top bar. */
+:root { --bar: calc(env(safe-area-inset-top) + 58px); }
+.cal { overflow: hidden; overflow: clip; }
+.cal-scroll, .cal.one .cal-scroll { max-height: none; overflow: visible; overscroll-behavior: auto; }
+.cal-dh { top: var(--bar); }
+.cal-dh:first-child { position: sticky; z-index: 3; }
+@media (max-width: 959px) {
+  .daterow { position: sticky; top: var(--bar); z-index: 6; margin: 4px calc(-1 * var(--page-x)) 0; padding: 2px calc(var(--page-x) - 4px) 4px;
+    background: color-mix(in oklab, var(--bg) 88%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px); }
+  .cal.one { margin: 0 calc(-1 * var(--page-x)); border-radius: 0; box-shadow: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .cal.one .cal-col:first-of-type { border-left-color: var(--line); }
+}
+.cal-dh { z-index: 12; }

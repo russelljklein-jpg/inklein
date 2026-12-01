@@ -189,8 +189,15 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
     else { d.el.style.height = ''; moveSession(b.id, new Date(d.start).toISOString(), new Date(Math.max(d.start + 15 * 6e4, d.end + q)).toISOString()); }
   };
   const nowTop = days.includes(t) ? top(now.value, t) : null;
-  // Open scrolled to the morning or to now, not to 6 AM.
-  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = Math.max(0, ((nowTop ?? (8 - H0) * HOUR) - 120)); }, [days[0]]);
+  // The page scrolls, not a box inside it. On open, bring now (or 8 AM) into view if it's below the fold.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const el = scroller.current; if (!el) return;
+      const y = el.getBoundingClientRect().top + scrollY + (nowTop ?? (8 - H0) * HOUR);
+      if (y > scrollY + innerHeight - 90) scrollTo({ top: y - innerHeight * 0.4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }, 380);
+    return () => clearTimeout(id);
+  }, []);
   const googleMenu = (e: MouseEvent, ev: CalEvent) => openMenu(e, [{ heading: true, label: 'From Google Calendar' }, ...(ev.html_link ? [{ label: 'Edit in Google Calendar', icon: 'external', href: ev.html_link, external: true }] : [])]);
   return (
     <div class={'cal' + (days.length === 1 ? ' one' : '')} style={{ '--hour': HOUR + 'px', '--days': days.length }}>

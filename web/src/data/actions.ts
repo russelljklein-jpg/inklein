@@ -2,8 +2,8 @@
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
  * message if the server refuses. Reversible changes offer Undo.
  */
-import { assignments, backend, categories, courses, drop, grades, integrations, notifications, policies, profile, put, reload, sessions, toast, calendars, periods } from './store';
-import type { Assignment, Category, Course, Grade, Period, Policy, Prefs, Profile, Session } from './types';
+import { assignments, backend, categories, courses, drop, grades, integrations, notifications, policies, profile, put, reload, sessions, skillScores, toast, calendars, periods } from './store';
+import type { Assignment, Category, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow } from './types';
 import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
 import type { Proposal } from '@core/syllabus';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
@@ -290,4 +290,32 @@ export async function applyProposal(courseId: string, p: Proposal, src: { readId
   backend.update('doc_reads', { id: src.readId }, { status: 'applied' }).catch(() => {});
   backend.track('syllabus.applied');
   toast('Grading set up from the syllabus');
+}
+
+/** Grade a class with a department's standards (Bio or World Language). */
+export async function useDeptSystem(courseId: string, system: 'bio' | 'language') {
+  await savePolicy(courseId, { method: 'skills', skill_system: system });
+  backend.track('policy.dept', { system });
+  toast(system === 'bio' ? 'Set up with the Biology department system' : 'Set up with the World Language department system');
+}
+
+/** Record one assessment's scores on each standard. */
+export async function addSkillScores(courseId: string, s: { title: string; assignmentId: string | null; date: string | null; levels: Record<string, string> }) {
+  try {
+    const made: SkillScoreRow[] = [];
+    for (const [standard, level] of Object.entries(s.levels)) {
+      if (!level) continue;
+      made.push(await backend.insert<SkillScoreRow>('skill_scores', { course_id: courseId, assignment_id: s.assignmentId, title: s.title, standard, level, scored_on: s.date }));
+    }
+    skillScores.value = [...skillScores.value, ...made];
+    backend.track('skills.added', { n: made.length });
+    toast(`Saved ${made.length} score${made.length === 1 ? '' : 's'}`);
+  } catch (e) { fail(e); }
+}
+
+export async function deleteSkillScore(id: string) {
+  const before = skillScores.value;
+  skillScores.value = before.filter(x => x.id !== id);
+  try { await backend.remove('skill_scores', { id }); }
+  catch (e) { skillScores.value = before; fail(e); }
 }

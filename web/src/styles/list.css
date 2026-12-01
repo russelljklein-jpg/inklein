@@ -221,3 +221,12 @@ html[data-look="glass"] .selectbar { bottom: calc(var(--tabbar-h) + env(safe-are
 .f-parts .task { margin-left: 8px; box-shadow: inset 0 0 0 1px var(--line); }
 .sync-ico { display: inline-grid; }
 .fade-in { animation: fade .3s var(--ease); }
+/* Phones and tablets can't hover: the Classroom link sits under the row instead. */
+@media (hover: none), (pointer: coarse) {
+  .t-hover { display: none; }
+  .t-hover.has-link { display: flex; position: static; grid-column: 2 / 4; grid-row: 2; transform: none; opacity: 1; pointer-events: auto; padding: 2px 0 0; margin-left: -4px; background: none; }
+  .t-hover.has-link .hbtn { height: 30px; padding: 0 6px; gap: 4px; background: none; color: var(--accent-text); font-size: 13px; font-weight: 650; }
+  .t-hover.has-link .hbtn svg { width: 14px; height: 14px; }
+  .t-hover.has-link .hbtn:not(a) { display: none; }
+  .task.done .t-hover, .dragging .t-hover { display: none; }
+}

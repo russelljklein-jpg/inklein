@@ -12,6 +12,9 @@ import { dueShort, TaskRow } from './today';
 export const WIDGETS: [string, string][] = [['today', 'Today\'s list'], ['week', 'This week'], ['soon', 'Big things coming'], ['grades', 'Grades'], ['schedule', 'Today\'s schedule'], ['updates', 'Updates']];
 export const DEFAULT_WIDGETS = ['today', 'week', 'soon', 'grades'];
 
+const bigSoon = (t: string) => rows.value.filter(r => r.a.status !== 'done' && r.due && r.due >= t && r.due <= addDays(t, 14) && (r.a.kind === 'test' || r.a.kind === 'project' || r.a.kind === 'essay' || (r.worth ?? 0) >= 0.08))
+  .sort((x, y) => (x.dueMs ?? 0) - (y.dueMs ?? 0)).slice(0, 6);
+
 export function Dashboard() {
   const t = today.value;
   const list = profile.value?.prefs?.dashboard?.widgets ?? DEFAULT_WIDGETS;
@@ -35,8 +38,7 @@ export function Dashboard() {
       );
     },
     soon: () => {
-      const big = rows.value.filter(r => r.a.status !== 'done' && r.due && r.due >= t && r.due <= addDays(t, 14) && (r.a.kind === 'test' || r.a.kind === 'project' || r.a.kind === 'essay' || (r.worth ?? 0) >= 0.08))
-        .sort((x, y) => (x.dueMs ?? 0) - (y.dueMs ?? 0)).slice(0, 6);
+      const big = bigSoon(t);
       return (
         <section class="card widget">
           <div class="w-head"><h3>Big things coming</h3></div>
@@ -72,10 +74,20 @@ export function Dashboard() {
       </section>
     ),
   };
+  // Two independent columns so a tall panel never leaves a hole beside it. Each panel goes to the shorter column.
+  const keys = list.filter(k => W[k]);
+  // Rough heights in pixels: header plus rows.
+  const est: Record<string, number> = {
+    today: 64 + Math.max(1, Math.min(plan.today.length, 6)) * 82 + (plan.today.length > 6 ? 40 : 0), week: 150,
+    soon: 64 + Math.max(1, Math.min(bigSoon(t).length, 6)) * 62, grades: 64 + visibleCourses.value.length * 44,
+    schedule: 64 + 3 * 40, updates: 64 + Math.max(1, Math.min(notifications.value.length, 5)) * 40,
+  };
+  const cols: string[][] = [[], []], h = [0, 0];
+  for (const k of keys) { const c = h[0] <= h[1] ? 0 : 1; cols[c].push(k); h[c] += est[k] ?? 3; }
   return (
     <div>
       <Hero page="today" title="Home" sub={`${weekdayLong(t)}, ${monthDay(t)}`} />
-      <div class="page"><div class="dash stagger">{list.filter(k => W[k]).map((k, i) => <div key={k} style={{ '--i': i }} class={k === 'today' ? 'span2' : ''}>{W[k]()}</div>)}</div></div>
+      <div class="page"><div class="dash stagger">{cols.map((col, ci) => <div key={ci} class="dash-col">{col.map(k => <div key={k} class="dash-w" style={{ '--i': keys.indexOf(k), order: keys.indexOf(k) }}>{W[k]()}</div>)}</div>)}</div></div>
     </div>
   );
 }

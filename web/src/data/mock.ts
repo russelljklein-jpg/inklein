@@ -19,9 +19,10 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   const snap: Snapshot = seed(NOW, U, !!opts.empty);
   const tableOf: Record<Table, keyof Snapshot> = {
     profiles: 'profile', courses: 'courses', grading_policies: 'policies', grading_categories: 'categories', grading_periods: 'periods',
-    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads',
+    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads', skill_scores: 'skillScores',
   };
   if (!snap.docReads) snap.docReads = [];
+  if (!snap.skillScores) snap.skillScores = [];
   const list = (t: Table) => snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
   const delay = () => new Promise(r => setTimeout(r, 30));
@@ -153,6 +154,19 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(spa, 'Tarea: verbos irregulares', { at: at(-3) }, { ...mine, category_id: form.id, status: 'done' }, { points_earned: 10, points_possible: 10, source: 'student' });
     work(spa, 'Practice dialogue', { date: dateOnly(5) }, { ...mine, category_id: form.id, est_minutes: 20 }, { state: 'ungraded', points_possible: 10, source: 'student' });
     work(spa, 'Vocab quiz: la comida', { date: dateOnly(2) }, { ...mine, kind: 'quiz', category_id: form.id, est_minutes: 25 }, { state: 'ungraded', points_possible: 10, source: 'student' });
+    const chem = course('Chemistry', '#c2571a', { teacher: 'Mr. Adeyemi' });
+    policy(chem, { method: 'skills', skill_system: 'bio' });
+    const sc: NonNullable<Snapshot['skillScores']> = [];
+    const scored = (title: string, days: number, levels: Record<string, string>, more: Partial<Assignment> = {}) => {
+      const w = work(chem, title, { at: at(days) }, { kind: 'lab', status: 'done', counts_for_grade: false, ...more });
+      for (const [standard, level] of Object.entries(levels)) sc.push({ id: id(), user_id: uid, course_id: chem.id, assignment_id: w.id, title, standard, level, scored_on: dateOnly(days), created_at: iso(now) });
+    };
+    scored('Lab: density of metals', -26, { Collaboration: '4', Investigation: '3', 'Data Analysis': '3' });
+    scored('Problem set: moles', -19, { 'Problem Solving': '3' }, { kind: 'assignment' });
+    scored('Lab: reaction rates', -12, { Collaboration: '4', Investigation: '4', 'Data Analysis': '2' });
+    scored('Quiz: stoichiometry', -5, { 'Problem Solving': '4', 'Data Analysis': '3' }, { kind: 'quiz' });
+    work(chem, 'Lab: titration', { at: at(4) }, { kind: 'lab', est_minutes: 50, counts_for_grade: false });
+    s.skillScores = sc;
     s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
     s.integrations = [
       { service: 'classroom', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 40 * D), last_success_at: iso(now - 25 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },

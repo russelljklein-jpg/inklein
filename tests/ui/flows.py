@@ -239,6 +239,47 @@ async def main():
       await expect(pg.locator('.maint')).to_have_count(0)
     await step('admin: accounts, settings, maintenance banner', admin())
 
+    async def dept_standards():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(500)
+      await pg.get_by_role('button', name="How it's graded").click()
+      await pg.get_by_role('radio', name='Summative and formative').click()
+      await expect(pg.get_by_role('heading', name='Use the Biology department system?')).to_be_visible()
+      await expect(pg.locator('.dept-stds')).to_contain_text('Data Analysis')
+      await pg.get_by_role('button', name='Use it').click(); await pg.wait_for_timeout(300)
+      await pg.get_by_role('button', name='Done').click(); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.std')).to_have_count(4)
+      await pg.locator('.section-head').get_by_role('button', name='Add scores').click()
+      await pg.locator('.modal select').first.select_option(label='Unit 3 Test')
+      await pg.get_by_role('group', name='Collaboration').get_by_role('button', name='4').click()
+      await pg.get_by_role('group', name='Investigation').get_by_role('button', name='3').click()
+      await pg.get_by_role('button', name=re.compile(r'^Save 2')).click(); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.std', has_text='Collaboration').locator('.std-list')).to_contain_text('Unit 3 Test')
+      await expect(pg.locator('.std', has_text='Investigation').locator('.lv.big')).to_have_text('3')
+      await expect(pg.locator('h2', has_text='Every grade')).to_have_count(0)
+      # Chemistry already uses it: four standards, each with what falls under it.
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(500)
+      await expect(pg.locator('.std', has_text='Data Analysis').locator('.std-list li')).to_have_count(3)
+      await expect(pg.locator('.big-grade .letter')).to_have_text('A')
+      # Spanish (summative/formative) lists the work under each kind.
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(500)
+      await expect(pg.locator('.std', has_text='Summative')).to_contain_text('Unidad 3: examen')
+    await step('department standards: recommended popup, add scores, standards cards', dept_standards())
+
+    async def phone_link_and_calendar():
+      m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
+      link = mp.locator('.task', has_text='Read Act III').locator('a', has_text='Classroom')
+      await expect(link).to_be_visible()
+      await mp.goto(BASE + '#/calendar'); await mp.wait_for_timeout(1200)
+      assert await mp.evaluate('scrollY') > 100, 'calendar should open scrolled to now'
+      inner = await mp.evaluate("getComputedStyle(document.querySelector('.cal-scroll')).overflowY")
+      assert inner == 'visible', 'calendar should scroll with the page, got ' + inner
+      await m.close()
+    await step('phone: Classroom link without hover; calendar scrolls with the page', phone_link_and_calendar())
+
     async def onboarding():
       o = await ctx.new_page()
       await o.goto(BASE + '&empty#/'); await o.wait_for_timeout(500)

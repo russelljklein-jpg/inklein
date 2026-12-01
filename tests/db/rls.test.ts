@@ -115,6 +115,22 @@ describe('folders', () => {
   });
 });
 
+describe('department standards scores', () => {
+  it('a student records their own standard scores, and nobody else can see or add to them', async () => {
+    await as(A, q => q`insert into grading_policies (course_id, user_id, method, skill_system) values (${courseA}, ${A}, 'skills', 'bio')
+      on conflict (course_id) do update set method = 'skills', skill_system = 'bio'`);
+    const [row] = await as(A, q => q`insert into skill_scores (user_id, course_id, assignment_id, title, standard, level, scored_on)
+      values (${A}, ${courseA}, ${assignA}, 'Lab 3', 'Investigation', '3', '2026-11-10') returning id`);
+    expect(row.id).toBeTruthy();
+    expect(await as(B, q => q`select id from skill_scores`)).toHaveLength(0);
+    await fails(as(B, q => q`insert into skill_scores (user_id, course_id, title, standard, level) values (${B}, ${courseA}, 'x', 'Investigation', '4')`));
+    await fails(as(A, q => q`insert into grading_policies (course_id, user_id, method, skill_system) values (${courseA}, ${A}, 'skills', 'chemistry')
+      on conflict (course_id) do update set skill_system = 'chemistry'`));
+    await sql`delete from skill_scores where id = ${row.id}`;
+    await sql`update grading_policies set method = 'unset', skill_system = null where course_id = ${courseA}`;
+  });
+});
+
 describe('official deadlines vs plans', () => {
   it('students can plan imported work without touching the deadline', async () => {
     await as(A, q => q`update assignments set planned_on = '2026-12-02', plan_order = 20, difficulty = 'challenging', difficulty_source = 'student' where id = ${classroomAssign}`);

@@ -36,7 +36,7 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
     async load(): Promise<Snapshot> {
       if (!uid) await b.currentUser();
       const since = new Date(Date.now() - 60 * 864e5).toISOString();
-      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders] = await Promise.all([
+      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores] = await Promise.all([
         sb.from('profiles').select('*').eq('id', uid!).single().then(r => { if (r.error) throw new BackendError(friendly(r.error)); return r.data; }),
         all('courses'), all('grading_policies'), all('grading_categories'), all('grading_periods'),
         all('assignments'), all('grades'), all('grade_history', q => q.order('at')),
@@ -47,8 +47,9 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
         sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(60).then(r => r.data ?? []),
         sb.from('app_settings').select('key, value').then(r => Object.fromEntries((r.data ?? []).map(x => [x.key, x.value]))),
         all('folders'),
+        all('skill_scores'),
       ]);
-      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders } as Snapshot;
+      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores } as Snapshot;
     },
     async insert(table, row) {
       const { data, error } = await sb.from(table).insert({ ...row, user_id: uid }).select().single();
