@@ -39,6 +39,8 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
+    # Waits quietly until the Supabase variables are set (docs/SETUP.md), instead of failing every push.
+    if: ${{ vars.VITE_SUPABASE_URL != '' }}
     environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +53,6 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
-          test -n "$VITE_SUPABASE_URL" || { echo "::error::Set the VITE_SUPABASE_URL repository variable (docs/SETUP.md)"; exit 1; }
           npm run build
           cp dist/index.html dist/404.html
       - uses: actions/configure-pages@v5

@@ -354,3 +354,58 @@ html[data-look="bold"] .gbtn { border-radius: var(--r-sm); }
 .gpa-by span.on { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
 .gpa-by i { font-size: 10.5px; font-weight: 600; font-style: normal; opacity: .75; }
 @media (max-width: 560px) { .gpa-by { margin-left: 0; width: 100%; } }
+
+/* ---------- calendar: crisp, square, Google-Calendar-like ---------- */
+.cal { border-radius: min(var(--r-sm), 8px); }
+html[data-look="glass"] .cal { border-radius: 10px; }
+.cal-col { background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(color-mix(in oklab, var(--line) 45%, transparent) 1px, transparent 1px);
+  background-size: 100% var(--hour), 100% var(--hour); background-position: 0 0, 0 calc(var(--hour) / 2); }
+.cal-col.today { background-color: color-mix(in oklab, var(--accent) 3%, transparent); }
+.cal-allday > div.today { background: color-mix(in oklab, var(--accent) 3%, transparent); }
+.cal-ad-label { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; font-weight: 700; }
+/* every chip and block: straight left stripe, small square-ish corners */
+.due-chip, .ad-chip, .due-mark, .ev.session, .ev.own, .ev.google { border-radius: 0 3px 3px 0; box-shadow: none; border-left: 3px solid var(--c); }
+.ev.google { border-left-color: var(--ink-3); }
+.ev.own { border-left-color: var(--ink-2); }
+.ad-chip.event { border-left-color: var(--ink-3); }
+.ad-chip.ghost { border: 1.5px dashed var(--c); border-radius: 3px; }
+.ad-chip.leaving { border-left-color: var(--line-2); }
+.due-mark { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.ev.session:active { box-shadow: 0 8px 20px rgba(0, 0, 0, .18); }
+.ev.suggest { border-radius: 3px; }
+html[data-look="bold"] .ev, html[data-look="bold"] .due-chip, html[data-look="bold"] .ad-chip { border-radius: 0 3px 3px 0; }
+.ev { padding: 3px 6px; left: 1px; right: 2px; }
+.mini-check, .due-mark .mini-check { border-radius: 3px; }
+.due-chip { padding: 2px 6px 2px 4px; }
+.cal.one .due-chip { padding: 5px 8px 5px 6px; }
+.cal-dh { font-size: 11.5px; letter-spacing: .02em; }
+.cal-dh.today b { display: grid; place-items: center; width: 30px; height: 30px; margin: 2px auto 0; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 18px; }
+/* tools: compact on phones */
+.tool { border-radius: min(var(--r-sm), 10px); }
+@media (max-width: 959px) {
+  .tools { gap: 6px; }
+  .tool { padding: 10px; gap: 7px; min-height: 48px; }
+  .tool b { font-size: 13px; line-height: 1.2; }
+  .tool small { display: none; }
+  .tool svg { width: 18px; height: 18px; }
+}
+.wi-made { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.wi-made .grow { flex: 1 1 180px; }
+.gb-row { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+button.gb-link:hover { color: var(--accent-text); }
+
+/* admin */
+.admin-head { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 14px; }
+.admin-head h1 { font: var(--display-weight) var(--t-2xl)/1 var(--font-display); letter-spacing: var(--display-tracking); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.stats > div { display: grid; gap: 2px; padding: 14px 16px; border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
+.stats b { font: var(--display-weight) 28px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.stats span { font-size: 13px; font-weight: 600; }
+.stats small { font-size: 11.5px; color: var(--ink-3); }
+.stats > div.warn { box-shadow: var(--shadow), inset 0 0 0 1px var(--line), inset 3px 0 0 var(--warn); }
+.admin-tabs { margin: 18px 0 12px; }
+.admin .card.pad.stack { margin-bottom: 10px; }
+.err-row { display: flex; align-items: center; gap: 12px; }
+.err-row b { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.maint { display: flex; align-items: center; gap: 8px; justify-content: center; padding: 8px 14px; font-size: 13px; font-weight: 600; background: color-mix(in oklab, var(--warn) 18%, var(--surface-solid, var(--surface))); color: var(--ink); }
+.maint svg { width: 15px; height: 15px; color: var(--warn); }

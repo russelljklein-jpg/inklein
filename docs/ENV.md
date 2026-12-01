@@ -18,7 +18,8 @@
 | `GOOGLE_CLIENT_SECRET` | deploy workflow | OAuth client secret. Private. |
 | `APP_URL` | deploy workflow | Where the app lives, for redirects after connecting Google. |
 | `TOKEN_ENCRYPTION_KEY` | optional | Key material for encrypting Google tokens. Defaults to a key derived from the service key. |
-| `GEMINI_API_KEY` | optional, stage 2 | Free-tier Gemini key for reading syllabi. Only course documents are sent. |
+| `GEMINI_API_KEY` | optional | Free Gemini key for reading syllabi. Only the one course document the student picks is sent (contact details stripped from text). |
+| `GEMINI_MODEL` | optional | Model to use. Defaults to `gemini-flash-latest`, falling back to `gemini-2.5-flash`. |
 
 ## App settings (database, `app_settings`)
 

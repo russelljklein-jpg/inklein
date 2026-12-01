@@ -16,3 +16,11 @@ import_map = "./functions/import_map.json"
 [functions.account]
 verify_jwt = false
 import_map = "./functions/import_map.json"
+
+[functions.docs]
+verify_jwt = false          # checks the user itself
+import_map = "./functions/import_map.json"
+
+[functions.admin]
+verify_jwt = false          # checks the user and that they're an admin
+import_map = "./functions/import_map.json"

@@ -19,3 +19,26 @@ describe('parseGrades', () => {
     expect(parseGrades('Room 204\t2026\t3')).toEqual([]);
   });
 });
+
+import { parseSheet, parseCsv, googleFileOf, SheetError } from '../../supabase/functions/_shared/core/paste';
+
+describe('parseSheet', () => {
+  it('reads one row per assignment', () => {
+    const r = parseSheet('Assignment,Score,Out of\n"Quiz 3, retake",18,20\nLab report,45/50,\nParticipation,,\n');
+    expect(r.map(x => [x.title, x.earned, x.possible])).toEqual([['Quiz 3, retake', 18, 20], ['Lab report', 45, 50]]);
+  });
+  it('reads one column per assignment with a single row of scores and an Out of row', () => {
+    const r = parseSheet('Name,Quiz 1,Quiz 2,Lab 1,Test 1\nOut of,10,10,20,100\nAlex Rivera,9,8,18,88\n');
+    expect(r.map(x => [x.title, x.earned, x.possible])).toEqual([['Quiz 1', 9, 10], ['Quiz 2', 8, 10], ['Lab 1', 18, 20], ['Test 1', 88, 100]]);
+  });
+  it('refuses a whole-class gradebook', () => {
+    expect(() => parseSheet('Name,Quiz 1,Quiz 2,Lab 1\nAlex,9,8,18\nSam,7,10,15\n')).toThrow(SheetError);
+  });
+  it('handles quoted CSV', () => {
+    expect(parseCsv('a,"b ""c""",d\n"e\nf",g')).toEqual([['a', 'b "c"', 'd'], ['e\nf', 'g']]);
+  });
+  it('finds Google file ids in links', () => {
+    expect(googleFileOf('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=42')).toEqual({ id: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', gid: '42', kind: 'sheet' });
+    expect(googleFileOf('https://school.gradebook.example/student')).toBeNull();
+  });
+});

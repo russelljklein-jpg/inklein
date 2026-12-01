@@ -10,7 +10,8 @@ import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
-import { parseGrades } from '../lib/paste';
+import { googleFileOf, parseGrades } from '../lib/paste';
+import { GradebookCheck, SyllabusReader, syllabusOn } from './docs';
 import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
 import { href } from '../ui/router';
@@ -66,6 +67,8 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const [policyOpen, setPolicyOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [checking, setChecking] = useState(false);
   if (!c || !g) return <Empty title="Class not found" />;
   const r = g.result;
   const miss = missingInfo(courseId);
@@ -76,7 +79,9 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const moreMenu = (e: MouseEvent) => openMenu(e, [
     ...(gb ? [{ label: 'Open teacher\'s gradebook', icon: 'external', href: gb, external: true }] : []),
     { label: gb ? 'Change gradebook link' : 'Link teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null }); } },
+    ...(gb && googleFileOf(gb) ? [{ label: 'Check teacher\'s sheet', icon: 'sync', run: () => setChecking(true) }] : []),
     { label: 'Paste grades', icon: 'doc', run: () => setPasting(true) },
+    ...(syllabusOn() ? [{ label: 'Read the syllabus', icon: 'scale', run: () => setReading(true) }] : []),
     ...(c.link ? [{ label: 'Open class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
   return (
@@ -88,9 +93,9 @@ function ClassGrade({ courseId }: { courseId: string }) {
         <button class="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />Add grade</button>
         <button class="iconbtn" aria-label="More for this class" onClick={moreMenu}><Icon name="more" /></button>
       </div>
-      {gb && <a class="gb-link" href={gb} target="_blank" rel="noopener"><Icon name="external" />Teacher's gradebook</a>}
+      {gb && <div class="gb-row"><a class="gb-link" href={gb} target="_blank" rel="noopener"><Icon name="external" />Teacher's gradebook</a>{googleFileOf(gb) && <button class="gb-link" onClick={() => setChecking(true)}><Icon name="sync" />Check it for new grades</button>}</div>}
 
-      {miss.map(m => <div key={m.key} style={{ marginTop: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button></>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button> or <button class="link" onClick={() => setPasting(true)}>paste them</button></>}</Callout></div>)}
+      {miss.map(m => <div key={m.key} style={{ marginTop: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button>{syllabusOn() && m.key !== 'missing' && <> or <button class="link" onClick={() => setReading(true)}>read the syllabus</button></>}</>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button> or <button class="link" onClick={() => setPasting(true)}>paste them</button></>}</Callout></div>)}
 
       <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
         <div class={'big-grade' + (r.percent == null ? ' none' : '')}>
@@ -143,6 +148,8 @@ function ClassGrade({ courseId }: { courseId: string }) {
       {policyOpen && <PolicyEditor courseId={courseId} onClose={() => setPolicyOpen(false)} />}
       {adding && <AddGrade courseId={courseId} onClose={() => setAdding(false)} />}
       {pasting && <PasteGrades courseId={courseId} onClose={() => setPasting(false)} />}
+      {reading && <SyllabusReader courseId={courseId} onClose={() => setReading(false)} />}
+      {checking && <GradebookCheck courseId={courseId} onClose={() => setChecking(false)} />}
     </div>
   );
 }
@@ -242,43 +249,55 @@ export function Breakdown({ r }: { r: Result }) {
   );
 }
 
-/** Try a score on one piece of work that isn't graded yet. One at a time; nothing is saved. */
+/** Try a score on one thing at a time: a real assignment that isn't graded yet, or one you make up. Nothing is saved. */
 function WhatIf({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId)!;
   const pending = g.result.items.filter(i => i.state === 'ungraded' && (i.possible ?? 0) > 0);
   const cats = g.engine.categories.filter(c => !c.isExtraCredit);
-  if (g.engine.method === 'manual' || (!pending.length && !cats.length)) return null;
-  const firstPick = pending[0]?.id ?? (cats.length ? 'made:' + (cats.find(c => /test|summative|major/i.test(c.name))?.id ?? cats[0].id) : '');
-  const [pick, setPick] = useState(firstPick);
-  const [score, setScore] = useState<number | null>(null);
+  const usesCats = g.engine.method === 'weighted' || g.engine.method === 'standards';
+  const mainCat = cats.find(c => /test|summative|major/i.test(c.name))?.id ?? cats[0]?.id ?? '';
+  const [mode, setMode] = useState<'real' | 'made'>(pending.length ? 'real' : 'made');
+  const [pick, setPick] = useState(pending[0]?.id ?? '');
+  const [cat, setCat] = useState(mainCat);
   const [poss, setPoss] = useState(100);
-  const made = pick.startsWith('made:');
-  const madeCat = made ? pick.slice(5) : '';
-  const it = made ? null : pending.find(p => p.id === pick);
-  const max = made ? poss : (it?.possible ?? 100);
-  const choose = (v: string) => { setPick(v); setScore(null); };
+  const [score, setScore] = useState<number | null>(null);
+  if (g.engine.method === 'manual') return null;
 
+  const made = mode === 'made';
+  const it = made ? null : pending.find(p => p.id === pick) ?? null;
+  const max = made ? poss : (it?.possible ?? 100);
   const items: Item[] = score == null ? g.items
-    : made ? [...g.items, { id: 'x', title: 'Made-up', categoryId: madeCat || null, date: null, state: 'graded', earned: score, possible: poss, hypothetical: true }]
+    : made ? [...g.items, { id: 'x', title: 'Made-up', categoryId: (usesCats ? cat : null) || null, date: null, state: 'graded', earned: score, possible: poss, hypothetical: true }]
     : g.items.map(i => (i.id === pick ? { ...i, state: 'graded' as const, earned: score, hypothetical: true } : i));
   const sim = score != null ? calculate(g.engine, items) : null;
   const keep = g.result.letter ? g.engine.scale.find(s => s.letter === g.result.letter) : null;
-  const need = keep && it ? scoreNeeded(g.engine, g.items.filter(x => x.id !== it.id), keep.min, { categoryId: it.categoryId, possible: max }) : null;
+  const need = keep && (it || made) ? scoreNeeded(g.engine, it ? g.items.filter(x => x.id !== it.id) : g.items, keep.min, { categoryId: it ? it.categoryId : (usesCats ? cat : null) || null, possible: max }) : null;
   const set = (n: number | null) => setScore(n == null || Number.isNaN(n) ? null : Math.max(0, Math.min(max * 1.5, n)));
+  const catName = (id: string) => cats.find(c => c.id === id)?.name ?? '';
 
   return (
     <section class="section whatif">
       <div class="section-head"><h2>What if</h2></div>
       <div class="card pad stack">
-        <label class="field"><span>Try a score on</span>
-          <select class="input" value={pick} onChange={e => choose((e.target as HTMLSelectElement).value)}>
-            {pending.length > 0 && <optgroup label="Not graded yet">{pending.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</optgroup>}
-            {cats.length > 0 && <optgroup label="Something hypothetical">{cats.map(c => <option key={c.id} value={'made:' + c.id}>A made-up {c.name.toLowerCase().replace(/s$/, '')}</option>)}</optgroup>}
-          </select>
-        </label>
-        {made && <label class="field" style={{ maxWidth: 160 }}><span>Out of</span><input class="input num" type="number" min={1} step="any" value={poss} aria-label="Points possible" onInput={e => { setPoss(Math.max(1, Number((e.target as HTMLInputElement).value) || 1)); setScore(null); }} /></label>}
+        {pending.length > 0 && <Seg label="What to try" value={mode} onChange={v => { setMode(v); setScore(null); }} options={[['real', 'A real assignment'], ['made', 'Make one up']]} />}
+        {!made ? (
+          <label class="field"><span>Assignment</span>
+            <select class="input" value={pick} onChange={e => { setPick((e.target as HTMLSelectElement).value); setScore(null); }}>
+              {pending.map(p => <option key={p.id} value={p.id}>{p.title}{p.possible ? ` (${num(p.possible)} pts)` : ''}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div class="wi-made">
+            {usesCats && cats.length > 0 && <label class="field grow"><span>Category</span>
+              <select class="input" value={cat} onChange={e => { setCat((e.target as HTMLSelectElement).value); setScore(null); }}>
+                {cats.map(c => <option key={c.id} value={c.id}>{c.name}{g.engine.method === 'standards' ? ` (counts ${fmt(c.multiplier ?? 1)}×)` : c.weight != null ? ` (${fmt(c.weight)}%)` : ''}</option>)}
+              </select></label>}
+            <label class="field" style={{ width: 120 }}><span>Worth (points)</span>
+              <input class="input num" type="number" min={1} step="any" value={poss} aria-label="Points the made-up assignment is worth" onInput={e => { setPoss(Math.max(1, Number((e.target as HTMLInputElement).value) || 1)); setScore(null); }} /></label>
+          </div>
+        )}
         <div class="wi">
-          <div class="wi-top"><span class="grow">{it?.title ?? `Made-up ${cats.find(c => c.id === madeCat)?.name.toLowerCase().replace(/s$/, '') ?? 'score'}`}</span>
+          <div class="wi-top"><span class="grow">{it ? 'Score' : `Score on a made-up ${usesCats ? catName(cat).toLowerCase().replace(/s$/, '') || 'assignment' : 'assignment'}`}</span>
             <input class="input num wi-in" type="number" min={0} step="any" value={score ?? ''} placeholder="–" aria-label="Score" onInput={e => { const x = (e.target as HTMLInputElement).value; set(x === '' ? null : Number(x)); }} />
             <span class="faint num">/ {num(max)}</span></div>
           <input type="range" class={'range' + (score == null ? ' unset' : '')} min={0} max={max} step={max > 20 ? 1 : 0.5} value={score ?? max} aria-label="Slide a score" onInput={e => set(Number((e.target as HTMLInputElement).value))} />

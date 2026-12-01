@@ -36,8 +36,8 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.class-hero .iconbtn', title: 'Teacher\'s own gradebook', text: 'Link a Google Sheet or website, or paste grades copied from it.' },
   ],
   insights: [
-    { sel: '.helps', title: 'What would help most', text: 'The few things that would move your grades the most right now.' },
     { sel: '.gchart', title: 'Grades over time', text: 'Drag along the chart to see each class on that day.' },
+    { sel: '.helps', title: 'What would help most', text: 'The few things that would move your grades the most right now.' },
   ],
 };
 

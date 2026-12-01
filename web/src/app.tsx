@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, tz } from './data/store';
+import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz } from './data/store';
 import { markRead } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
@@ -18,8 +18,11 @@ import { Insights } from './views/insights';
 import { Onboarding, SignIn, Terms, needsTerms } from './views/onboarding';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
+import { Admin } from './views/admin';
 import { Today, addMenu } from './views/today';
 import { TourHost, hasTour, setTipsOff, startTour, tipsOff, useAutoTour } from './views/tour';
+
+const maint = () => { const m = settings.value.maintenance as { on?: boolean; message?: string } | undefined; return m?.on ? (m.message || 'Kestrel is being updated. Syncing may pause for a bit.') : ''; };
 
 export function App() {
   useEffect(() => { if (loaded.value || user.value === null || loadError.value) hideSplash(); }, [loaded.value, user.value, loadError.value]);
@@ -95,6 +98,7 @@ function Shell() {
     case 'grades': view = <Grades courseId={r.parts[1]} />; break;
     case 'insights': view = <Insights />; break;
     case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
+    case 'admin': view = profile.value?.role === 'admin' ? <Admin /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
   const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
@@ -109,7 +113,7 @@ function Shell() {
   return (
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
-      <header class={'appbar' + (scrolled ? ' scrolled' : '') + (r.parts[0] === 'grades' && r.parts[1] ? ' solid' : '')}>
+      <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
         <a class="mark" href="#/" aria-label="Kestrel, go to Today"><Icon name="logo" /><span>Kestrel</span></a>
         <span class="where" aria-hidden="true">{title}</span>
         <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>
@@ -117,8 +121,9 @@ function Shell() {
         <button class="iconbtn" aria-label={`Updates${unread ? `, ${unread} unread` : ''}`} onClick={() => setBell(!bell)}><Icon name="bell" />{unread > 0 && <span class="pip" />}</button>
         <a href={href('/settings')} aria-label="Your settings and look" style={{ color: 'inherit' }}><span class="avatar">{initials}</span></a>
       </header>
+      {maint() && <div class="maint" role="status"><Icon name="alert" />{maint()}</div>}
       <main class={'main' + (entering ? ' enter' : '')} key={key} id="main">{view}</main>
-      {page.value !== 'settings' && !selecting.value && <button class="fab" aria-label="Add a task or folder" onClick={addMenu}><Icon name="plus" /></button>}
+      {page.value !== 'settings' && r.parts[0] !== 'admin' && !selecting.value && <button class="fab" aria-label="Add a task or folder" onClick={addMenu}><Icon name="plus" /></button>}
       <nav class="tabbar" aria-label="Sections">
         <div class="tabs-in" style={{ '--i': Math.max(0, idx), '--n': TABS.length }}>
           <span class="tab-ind" aria-hidden="true" style={idx < 0 ? { opacity: 0 } : undefined} />

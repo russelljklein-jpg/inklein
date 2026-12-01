@@ -15,5 +15,5 @@ Docs: [setup](docs/SETUP.md) · [architecture](docs/ARCHITECTURE.md) · [setting
 | Area | State |
 |---|---|
 | Student app, database, auth, Classroom and Calendar sync, grade engine | Built and tested. Live once the setup in docs/SETUP.md is done. |
-| Syllabus and document reading (Drive, PDF, Word, Gemini) | Next stage. |
-| Admin dashboard | Stage after that. |
+| Syllabus reading (Drive → Gemini, reviewed before use) and teacher Google Sheet checks | Built and tested. Syllabus reading needs a free Gemini key and is off until an admin turns it on. |
+| Admin dashboard | Built and tested. |

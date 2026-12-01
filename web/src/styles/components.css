@@ -231,3 +231,16 @@ html[data-look="bold"] .w-head h3 { font-size: 24px; }
 .wk-d { display: grid; justify-items: center; gap: 6px; padding: 8px 2px; border-radius: var(--r-sm); color: var(--ink); font-size: 12px; }
 .wk-d:hover { background: var(--surface-2); text-decoration: none; }
 .wk-d span { color: var(--ink-3); font-size: 11px; }
+
+/* reading course documents */
+.doc-msg { display: grid; gap: 10px; justify-items: start; padding: 12px 14px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 14px; }
+.doc-msg p { margin: 0; }
+.conf { justify-self: start; display: inline-flex; padding: 3px 10px; border-radius: 99px; font-size: 12.5px; font-weight: 700; background: color-mix(in oklab, var(--good) 16%, transparent); color: var(--good); }
+.conf.low { background: color-mix(in oklab, var(--warn) 18%, transparent); color: var(--warn); }
+.prop { display: grid; gap: 2px; padding: 4px 0; }
+.prop .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.prop .kv:last-child { border-bottom: 0; }
+.quotes { display: grid; gap: 4px; }
+.quotes q { font-size: 12.5px; color: var(--ink-2); font-style: italic; padding-left: 10px; box-shadow: inset 2px 0 0 var(--line-2); }
+.pick.same { opacity: .6; }
+.pick .badge { flex: none; }

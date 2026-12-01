@@ -4,7 +4,8 @@
  */
 import { assignments, backend, categories, courses, drop, grades, integrations, notifications, policies, profile, put, reload, sessions, toast, calendars, periods } from './store';
 import type { Assignment, Category, Course, Grade, Period, Policy, Prefs, Profile, Session } from './types';
-import { TEMPLATES, guessCategory } from '@core/grades';
+import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
+import type { Proposal } from '@core/syllabus';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
 import { dayLabel } from '../lib/format';
 import { today } from '../lib/derive';
@@ -263,3 +264,30 @@ export async function markRead(ids: string[]) {
 }
 
 export const integrationFor = (s: string) => integrations.value.find(i => i.service === s);
+
+/** Set up a class's grading from what was read in its syllabus. Replaces its categories, then sorts existing work into them. */
+export async function applyProposal(courseId: string, p: Proposal, src: { readId: string; url: string | null }) {
+  const method = p.method === 'unknown' ? 'weighted' : p.method;
+  for (const c of categories.value.filter(x => x.course_id === courseId)) await deleteCategory(c.id);
+  const made: Category[] = [];
+  for (const [i, c] of p.categories.entries()) {
+    const terms = c.terms.length ? c.terms : [c.name.toLowerCase().replace(/s$/, '')];
+    const row = await saveCategory({ course_id: courseId, name: c.name, weight: method === 'weighted' ? c.weight : null, multiplier: c.multiplier ?? 1,
+      drop_lowest: c.dropLowest, is_extra_credit: c.extraCredit, match_terms: terms, sort: i });
+    if (row) made.push(row);
+  }
+  const scale = p.scale?.map(s => ({ ...s, gpa: DEFAULT_SCALE.find(d => d.letter === s.letter)?.gpa ?? null }));
+  await savePolicy(courseId, {
+    method, source: 'extracted', confidence: p.confidence, document_url: src.url, notes: p.notes.join('\n') || null,
+    ...(scale ? { scale } : {}), ...(p.missing !== 'unknown' ? { missing_policy: p.missing } : {}), ...(method === 'standards' ? { category_average: 'mean' as const } : {}),
+  });
+  if (made.length) {
+    for (const a of assignments.value.filter(x => x.course_id === courseId && x.counts_for_grade)) {
+      const cid = guessCategory(a.title, made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms })));
+      if (cid && a.category_id !== cid) await updateAssignment(a.id, { category_id: cid, category_source: 'auto' });
+    }
+  }
+  backend.update('doc_reads', { id: src.readId }, { status: 'applied' }).catch(() => {});
+  backend.track('syllabus.applied');
+  toast('Grading set up from the syllabus');
+}

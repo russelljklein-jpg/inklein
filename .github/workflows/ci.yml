@@ -17,7 +17,7 @@ jobs:
         with: { deno-version: v2.x }
       - name: Type check edge functions (Deno)
         working-directory: supabase/functions
-        run: deno check --import-map=import_map.json google/index.ts sync/index.ts calendar/index.ts account/index.ts
+        run: deno check --import-map=import_map.json google/index.ts sync/index.ts calendar/index.ts account/index.ts docs/index.ts admin/index.ts
       - name: Start Postgres with the migrations
         run: |
           sudo apt-get install -y postgresql-16 >/dev/null 2>&1 || true

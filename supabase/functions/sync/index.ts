@@ -6,6 +6,7 @@ import { defaultDeps } from '../_shared/google.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { logError } from '../_shared/db.ts';
+import { checkGradebooks } from '../_shared/docs.ts';
 
 const windowOf = () => [new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5)] as const;
 
@@ -31,7 +32,19 @@ serve('sync', async (req, sql, path) => {
         await logError(sql, { category: 'job', service: r.service, userId: r.user_id, message: (e as Error).message });
       }
     }
-    return json({ ran: done.length, due: due.length });
+    // Teachers' linked Google Sheets: at most every 6 hours per class, with whatever time is left.
+    let sheets = 0;
+    if (Date.now() - started < 80_000) {
+      const owners = await sql`select distinct c.user_id from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
+        join profiles p on p.id = c.user_id and p.status = 'active'
+        where c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived
+          and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - interval '6 hours') limit 10`;
+      for (const o of owners) {
+        if (Date.now() - started > 100_000) break;
+        try { sheets += await checkGradebooks(sql, o.user_id, d); } catch (e) { await logError(sql, { category: 'job', service: 'drive', userId: o.user_id, message: (e as Error).message }); }
+      }
+    }
+    return json({ ran: done.length, due: due.length, sheets });
   }
   const user = await requireUser(req, sql);
   const b = await body<{ services?: string[] }>(req);

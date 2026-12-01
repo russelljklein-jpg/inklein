@@ -212,7 +212,7 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
       <div class="week-head">
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{inWeek.length || ''}</span><Icon name="down" class="chev" /></button>
         <span class="week-load"><Meter level={l.level} large /><span><b>{l.label}</b>{l.minutes > 0 && <>, {mins(l.minutes)}</>}</span></span>
-        {uneven && <div class="week-tools"><button class="link" onClick={onSpread}><Icon name="spread" />Spread out this week</button></div>}
+        {uneven && <div class="week-tools"><button class="spread-btn" onClick={onSpread}><Icon name="spread" />Spread out this week</button></div>}
       </div>
       <div class="collapse"><div>
         {days.map(d => <DayBlock key={d} d={d} list={plan.byDay.get(d) ?? []} t={t} />)}

@@ -6,7 +6,7 @@ import { defaultDeps, revoke } from '../_shared/google.ts';
 import { open } from '../_shared/crypto.ts';
 
 const TABLES = ['courses', 'grading_policies', 'grading_categories', 'grading_periods', 'assignments', 'grades', 'grade_history',
-  'study_sessions', 'calendars', 'calendar_events', 'integrations', 'sync_runs', 'changes', 'notifications'] as const;
+  'study_sessions', 'calendars', 'calendar_events', 'integrations', 'sync_runs', 'changes', 'notifications', 'folders', 'doc_reads'] as const;
 
 serve('account', async (req, sql, path) => {
   const user = await requireUser(req, sql);

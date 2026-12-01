@@ -1,5 +1,6 @@
 {
   "imports": {
-    "postgres": "npm:postgres@3.4.10"
+    "postgres": "npm:postgres@3.4.10",
+    "fflate": "npm:fflate@0.8.2"
   }
 }

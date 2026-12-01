@@ -9,7 +9,7 @@ Throughout, replace:
 ## 1. Supabase project
 
 1. Go to https://supabase.com and sign in with GitHub.
-2. **New project** → name `kestrel`, choose a strong database password (save it in your password manager; you'll need it in step 4), region closest to you, Free plan.
+2. **New project** → name `kestrel`, **Generate a password** and save it in your password manager (you'll need it in step 4), region Americas, Free plan. Leave **Enable Data API** on and turn on **Grant API access to new tables automatically** and **Enable RLS on new tables automatically** (every table already has row-level security; this just matches what the migrations expect).
 3. When it's ready: **Project Settings → API** (or **Connect**). Note the **Project URL** and the **anon / publishable key**. Both are public values that ship in the web app.
 
 ## 2. Google Cloud project
@@ -75,13 +75,25 @@ Background sync schedules itself the first time a function runs (every 15 minute
 3. **Settings → Connections** shows each service's status and last sync. **Sync history** shows each run.
 4. If anything fails, Supabase **Edge Functions → Logs** and the `error_logs` table show why (never tokens or document contents).
 
-## 7. Make yourself the admin (for the admin dashboard, stage 3)
+## 7. Make yourself the admin
 
-Supabase **SQL Editor**:
+After you've signed in once, Supabase **SQL Editor**:
 
 ```sql
 update profiles set role = 'admin' where email = 'you@gmail.com';
 ```
+
+Then **You → Admin** in the app shows accounts, connection and sync health, open errors, feature switches and the maintenance banner. It never shows anyone's grades.
+
+## 8. Syllabus reading (optional, free)
+
+1. Go to https://aistudio.google.com/apikey with the same personal Google account → **Create API key** (in the `Kestrel` project). No billing needed for the free tier.
+2. GitHub **Settings → Secrets and variables → Actions → New repository secret**: `GEMINI_API_KEY` = the key. Run **Actions → Deploy** again.
+3. In the app: **You → Admin → Settings → Syllabus reading** on.
+
+What gets sent: only the one document the student picks (a syllabus or course-expectations file from the class), with email addresses and phone numbers removed from text. Never grades, names or other files. On Google's free tier, Google may use what's sent to improve its products. Each student can read up to 20 documents a day.
+
+Students also need **Google Drive** connected (Settings → Connections) for syllabus reading and for checking a teacher's linked Google Sheet.
 
 ## School accounts (Packer)
 

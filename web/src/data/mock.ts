@@ -19,8 +19,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   const snap: Snapshot = seed(NOW, U, !!opts.empty);
   const tableOf: Record<Table, keyof Snapshot> = {
     profiles: 'profile', courses: 'courses', grading_policies: 'policies', grading_categories: 'categories', grading_periods: 'periods',
-    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders',
+    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads',
   };
+  if (!snap.docReads) snap.docReads = [];
   const list = (t: Table) => snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
   const delay = () => new Promise(r => setTimeout(r, 30));
@@ -74,6 +75,8 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       if (name === 'calendar' && path === '/refresh') return { calendars: snap.calendars.length, events: snap.events.length } as T;
       if (name === 'account' && path === '/export') return structuredClone(snap) as T;
       if (name === 'account' && path === '/delete') { signedIn = false; return { ok: true } as T; }
+      if (name === 'docs') return mockDocs(snap, path, b) as T;
+      if (name === 'admin') return mockAdmin(snap, path, body as Record<string, unknown>) as T;
       throw new BackendError('Unknown function');
     },
     track() {}, reportError() {},
@@ -83,8 +86,8 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
     const at = (days: number, h = 23, m = h === 23 ? 59 : 0) => { const d = new Date(+day0 + days * D); d.setHours(h, m, 0, 0); return iso(+d); };
     const dateOnly = (days: number) => { const d = new Date(+day0 + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: 'student' as const, status: 'active' as const, prefs: mockPrefs(), onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
-    const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], folders: [], settings: { features: { insights: true } } };
+    const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: (new URLSearchParams(location.search).has('student') ? 'student' : 'admin') as 'student' | 'admin', status: 'active' as const, prefs: mockPrefs(), onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
+    const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], folders: [], settings: { features: { insights: true, syllabus_ai: true, calendar_push: true }, sync: { interval_minutes: 60, paused: false }, maintenance: { on: false, message: '' } } };
     if (empty) return s;
     const course = (name: string, color: string, extra: Partial<Course> = {}): Course => {
       const c: Course = { id: id(), user_id: uid, source: 'classroom', source_id: id(), name, nickname: null, section: null, teacher: null, link: 'https://classroom.google.com/', gradebook_url: null, color, term: null, hidden: false, archived: false, created_at: iso(now - 90 * D), updated_at: iso(now), last_seen_at: iso(now), ...extra };
@@ -141,7 +144,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     policy(art, { method: 'points' });
     work(art, 'Sketchbook: 3 studies', { at: at(6) }, { kind: 'project', est_minutes: 75 }, { state: 'ungraded', points_possible: 30 });
     work(art, 'Still life critique', { at: at(-5) }, { status: 'done' }, { points_earned: 27, points_possible: 30 });
-    const spa = course('Spanish II', '#b3253b', { source: 'manual', source_id: null, link: null, teacher: 'Sra. Molina', gradebook_url: 'https://docs.google.com/spreadsheets/' });
+    const spa = course('Spanish II', '#b3253b', { source: 'manual', source_id: null, link: null, teacher: 'Sra. Molina', gradebook_url: 'https://docs.google.com/spreadsheets/d/1Kx7SpanishIIGradesExample000000000/edit#gid=0' });
     const sum = cat(spa, 'Summative', null, ['examen', 'test', 'proyecto', 'presentación'], 0, 2), form = cat(spa, 'Formative', null, ['quiz', 'tarea', 'práctica'], 0, 1);
     policy(spa, { method: 'standards', category_average: 'mean', missing_policy: 'exclude' });
     const mine = { source: 'manual' as const, source_id: null, link: null, submission_state: null };
@@ -184,4 +187,77 @@ function mockPrefs(): Prefs {
   if (q.has('notips')) p.tips = { ...(p.tips ?? {}), off: true };
   if (!p.gpaHistory) p.gpaHistory = [{ label: 'Freshman', gpa: 3.58 }, { label: 'Sophomore', gpa: 3.71 }];
   return p;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 2 and 3 in the preview: fake syllabus reads, teacher sheets and an admin overview.
+function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unknown {
+  const c = snap.courses.find(x => x.id === b.courseId);
+  if (!c) throw new BackendError('Class not found.');
+  if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Drive so Kestrel can open course files.');
+  if (path === '/candidates') return { files: [
+    { fileId: 'f-syllabus-' + c.id, title: `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example', score: 10, from: 'Class materials' },
+    { fileId: 'f-expect-' + c.id, title: 'Course Expectations', url: 'https://docs.google.com/document/d/example2', score: 6, from: 'Class materials' },
+    { fileId: 'f-lab-' + c.id, title: 'Lab safety contract', url: null, score: 0, from: 'Lab report: osmosis' },
+  ] };
+  if (path === '/syllabus') {
+    const std = /spanish|bio/i.test(c.name) && /spanish/i.test(c.name);
+    const proposal = std
+      ? { method: 'standards', categories: [{ name: 'Summative', weight: null, multiplier: 2, dropLowest: 0, extraCredit: false, terms: ['test', 'project', 'presentation'] }, { name: 'Formative', weight: null, multiplier: 1, dropLowest: 0, extraCredit: false, terms: ['quiz', 'homework', 'vocab'] }],
+          scale: null, missing: 'zero', notes: ['Retakes are allowed on summatives within two weeks.'], confidence: 0.86, evidence: ['Summative assessments count twice as much as formative'] }
+      : /bio/i.test(c.name)
+      ? { method: 'weighted', categories: [{ name: 'Tests', weight: 50, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['test', 'exam'] }, { name: 'Quizzes', weight: 30, multiplier: null, dropLowest: 1, extraCredit: false, terms: ['quiz'] }, { name: 'Labs', weight: 20, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['lab'] }],
+          scale: [{ letter: 'A', min: 93 }, { letter: 'A-', min: 90 }, { letter: 'B+', min: 87 }, { letter: 'B', min: 83 }, { letter: 'B-', min: 80 }, { letter: 'C+', min: 77 }, { letter: 'C', min: 73 }, { letter: 'D', min: 65 }, { letter: 'F', min: 0 }],
+          missing: 'zero', notes: ['The lowest quiz score is dropped each semester.', 'Late labs lose 10% per day.'], confidence: 0.93, evidence: ['Tests 50%, Quizzes 30%, Labs 20%', 'lowest quiz grade will be dropped'] }
+      : { method: 'weighted', categories: [{ name: 'Tests and quizzes', weight: 40, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['test', 'quiz'] }, { name: 'Homework', weight: 25, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['homework', 'problem set', 'reading'] }, { name: 'Projects', weight: 25, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['project', 'essay'] }, { name: 'Participation', weight: 10, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['participation'] }],
+          scale: null, missing: 'unknown', notes: [], confidence: 0.81, evidence: ['Tests and quizzes 40%', 'Participation 10%'] };
+    const row = { id: id(), course_id: c.id, kind: 'syllabus', file_id: b.fileId ?? 'link', status: 'ok', result: proposal, created_at: iso(Date.now()) };
+    snap.docReads!.push(row);
+    return { id: row.id, status: 'ok', proposal, title: b.fileId?.startsWith('f-expect') ? 'Course Expectations' : `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example' };
+  }
+  if (path === '/gradebook') {
+    if (!c.gradebook_url || !/docs\.google\.com/.test(c.gradebook_url)) throw new BackendError('Kestrel can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
+    const work = snap.assignments.filter(a => a.course_id === c.id);
+    const rows = work.slice(0, 4).map((a, i) => {
+      const g = snap.grades.find(x => x.assignment_id === a.id);
+      const poss = g?.points_possible ?? a.max_points ?? 20, cur = g?.points_earned ?? null;
+      const earned = i === 0 && cur != null ? cur : i === 1 && cur != null ? Math.max(0, cur - 1) : Math.round(poss * 0.9);
+      const change = cur == null ? 'new' : cur === earned ? 'same' : 'changed';
+      return { title: a.title, earned, possible: poss, line: `${a.title}: ${earned}/${poss}`, match: { id: a.id, title: a.title }, current: { earned: cur, possible: g?.points_possible ?? null }, change };
+    });
+    rows.push({ title: 'Oral presentation', earned: 18, possible: 20, line: 'Oral presentation: 18/20', match: null as never, current: null as never, change: 'new' });
+    return { rows, title: `${c.name}: grades (${c.teacher ?? 'teacher'})` };
+  }
+  throw new BackendError('Not found');
+}
+
+function mockAdmin(snap: Snapshot, path: string, b: Record<string, unknown>): unknown {
+  const now = Date.now(), ago = (h: number) => iso(now - h * 36e5);
+  if (path === '/overview') return {
+    counts: { users: 7, active7d: 5, new7d: 2, classroom: 6, calendar: 4, drive: 3, broken: 1, errors7d: 2 },
+    sync: { ok: 61, partial: 2, error: 1 },
+    users: [
+      { id: 'user-1', email: 'alex@example.com', display_name: 'Alex Rivera', role: 'admin', status: 'active', created_at: ago(960), last_active_at: ago(0.1), classes: 6, services: { classroom: { status: 'connected', last_success_at: ago(0.4) }, calendar: { status: 'connected', last_success_at: ago(0.5) }, drive: { status: 'connected', last_success_at: ago(2) } } },
+      { id: 'u2', email: 'sam.k@example.com', display_name: 'Sam K.', role: 'student', status: 'active', created_at: ago(400), last_active_at: ago(5), classes: 7, services: { classroom: { status: 'connected', last_success_at: ago(0.8) }, calendar: { status: 'connected', last_success_at: ago(1) } } },
+      { id: 'u3', email: 'jordan@example.com', display_name: 'Jordan Lee', role: 'student', status: 'active', created_at: ago(300), last_active_at: ago(30), classes: 5, services: { classroom: { status: 'expired', last_success_at: ago(170), last_error: 'Google access expired or was removed. Reconnect to keep syncing.' } } },
+      { id: 'u4', email: 'maya.p@example.com', display_name: 'Maya P.', role: 'student', status: 'active', created_at: ago(90), last_active_at: ago(50), classes: 6, services: { classroom: { status: 'connected', last_success_at: ago(0.9) }, drive: { status: 'connected', last_success_at: ago(4) } } },
+      { id: 'u5', email: 'chris@example.com', display_name: null, role: 'student', status: 'disabled', created_at: ago(700), last_active_at: ago(600), classes: 0, services: {} },
+    ],
+    runs: [
+      { id: 'r1', email: 'alex@example.com', service: 'classroom', trigger: 'scheduled', status: 'ok', started_at: ago(0.4), finished_at: ago(0.39), error: null },
+      { id: 'r2', email: 'sam.k@example.com', service: 'classroom', trigger: 'scheduled', status: 'partial', started_at: ago(0.8), finished_at: ago(0.79), error: 'AP Chem: Permission denied: The caller does not have permission' },
+      { id: 'r3', email: 'jordan@example.com', service: 'classroom', trigger: 'scheduled', status: 'error', started_at: ago(3), finished_at: ago(3), error: 'Google access expired or was removed. Reconnect to keep syncing.' },
+      { id: 'r4', email: 'maya.p@example.com', service: 'classroom', trigger: 'manual', status: 'ok', started_at: ago(5), finished_at: ago(5), error: null },
+    ],
+    errors: [
+      { id: 11, at: ago(3), severity: 'error', category: 'sync', service: 'classroom', email: 'jordan@example.com', message: 'Google access expired or was removed. Reconnect to keep syncing.' },
+      { id: 12, at: ago(20), severity: 'warning', category: 'import', service: 'drive', email: 'maya.p@example.com', message: 'Gradebook sheet: Kestrel can\'t open that sheet. Your teacher may not have shared it with your account.' },
+    ],
+    settings: snap.settings,
+    audit: [{ at: ago(26), action: 'settings.features', actor: 'alex@example.com', target: null, detail: { syllabus_ai: true } }],
+    aiCalls7d: 9,
+  };
+  if (path === '/settings') { snap.settings[b.key as string] = b.value; return { key: b.key, value: b.value }; }
+  if (path === '/user' || path === '/resolve' || path === '/sync') return { ok: true, status: 'ok' };
+  throw new BackendError('Not found');
 }

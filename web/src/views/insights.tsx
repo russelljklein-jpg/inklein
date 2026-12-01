@@ -21,7 +21,6 @@ export function Insights() {
     <div>
       <Hero page="insights" title="Insights" />
       <div class="page stagger">
-      <Helps />
       <section class="section">
         <div class="section-head"><h2>Grades over time</h2><Seg label="Range" value={span} onChange={setSpan} options={[['term', 'All'], ['30', '30 days']]} /></div>
         {!courses.length ? <Empty title="No grades yet">Each class's grade shows up here after every graded assignment.</Empty> : <>
@@ -32,6 +31,7 @@ export function Insights() {
           <Chart key={sel + span} courseIds={sel === 'all' ? courses.map(c => c.id) : [sel]} since={span === '30' ? now.value - 30 * 864e5 : null} />
         </>}
       </section>
+      <Helps />
       <Workload />
       </div>
     </div>

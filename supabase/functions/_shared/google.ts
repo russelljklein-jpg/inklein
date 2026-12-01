@@ -63,6 +63,24 @@ export async function revoke(token: string, d: Deps): Promise<void> {
 
 /** A Google API call with retries for rate limits and server errors (exponential backoff, Retry-After respected). */
 export async function gfetch<T = unknown>(url: string, token: string, d: Deps, init: RequestInit = {}): Promise<T> {
+  const r = await gresponse(url, token, d, init);
+  return (r.status === 204 ? null : await r.json()) as T;
+}
+
+/** A file's contents as text (Drive export or download). */
+export async function gtext(url: string, token: string, d: Deps): Promise<string> { return (await gresponse(url, token, d)).text(); }
+
+/** A file's contents as bytes, refusing anything larger than maxBytes. */
+export async function gbytes(url: string, token: string, d: Deps, maxBytes: number): Promise<Uint8Array> {
+  const r = await gresponse(url, token, d);
+  const len = Number(r.headers.get('content-length') ?? 0);
+  if (len > maxBytes) throw new GoogleError(`That file is too big to read (${Math.round(len / 1e6)} MB).`, 'api', 413);
+  const b = new Uint8Array(await r.arrayBuffer());
+  if (b.length > maxBytes) throw new GoogleError(`That file is too big to read (${Math.round(b.length / 1e6)} MB).`, 'api', 413);
+  return b;
+}
+
+async function gresponse(url: string, token: string, d: Deps, init: RequestInit = {}): Promise<Response> {
   let attempt = 0;
   for (;;) {
     let r: Response;
@@ -72,7 +90,7 @@ export async function gfetch<T = unknown>(url: string, token: string, d: Deps, i
       if (attempt++ < 3) { await d.sleep(400 * 2 ** attempt); continue; }
       throw new GoogleError(`Network problem reaching Google: ${(e as Error).message}`, 'network');
     }
-    if (r.ok) return (r.status === 204 ? null : await r.json()) as T;
+    if (r.ok) return r;
     const body = await r.json().catch(() => ({}));
     const reason: string = body?.error?.errors?.[0]?.reason ?? body?.error?.status ?? '';
     const msg: string = body?.error?.message ?? `Google returned ${r.status}`;

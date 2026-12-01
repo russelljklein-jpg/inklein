@@ -128,7 +128,7 @@ async def main():
 
     async def what_if():
       before = await pg.locator('.grade-hero .pc').inner_text()     # Unit 4 Test was graded 95 above: 88.5%
-      await pg.locator('.whatif select').select_option(label='Lab report: osmosis')   # pick one item at a time
+      await pg.locator('.whatif select').select_option(label='Lab report: osmosis (20 pts)')   # pick one item at a time
       wi = pg.locator('.wi')
       await wi.locator('input[type=number]').fill('20'); await pg.wait_for_timeout(200)
       # Labs: (18+20)/40 = 95 → 43.5 + 27 + .2*95 = 89.5
@@ -199,6 +199,45 @@ async def main():
       assert await pg.evaluate('document.documentElement.dataset.look') == 'glass'   # saved
       await pg.locator('.theme-card', has_text='Bold').click(); await pg.locator('.seg button', has_text='Light').click()
     await step('pick a look, dark mode and accent; they stick after reload', looks())
+
+    async def syllabus():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
+      await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(800)
+      await pg.locator('.class-hero button[aria-label="More for this class"]').click()
+      await pg.locator('.menu button', has_text='Read the syllabus').click()
+      await pg.locator('.modal button', has_text='Connect Google Drive').click()     # Drive isn't connected yet
+      await expect(pg.locator('.modal .pick').first).to_be_visible()
+      await expect(pg.locator('.modal .pick input[type=radio]:checked')).to_have_count(1)  # the likely syllabus is picked
+      await pg.locator('.modal-foot button', has_text='Read it').click()
+      await expect(pg.locator('.modal', has_text='Found in the syllabus')).to_be_visible()
+      await expect(pg.locator('.modal .prop')).to_contain_text('Homework')
+      await pg.locator('.modal-foot button', has_text='Use this').click()
+      await expect(pg.locator('.toast', has_text='Grading set up from the syllabus')).to_be_visible()
+      await expect(pg.locator('.cats')).to_contain_text('Participation')
+    await step('read the syllabus with Drive, review, then use it', syllabus())
+
+    async def sheet():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
+      await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(800)
+      await pg.locator('button', has_text='Check it for new grades').click()
+      await expect(pg.locator('.modal .pick').first).to_be_visible()
+      await expect(pg.locator('.modal .pick', has_text='Oral presentation').locator('.badge')).to_have_text('New')
+      await pg.locator('.modal-foot button', has_text='Save').click()
+      await expect(pg.locator('.toast', has_text='from the sheet')).to_be_visible()
+      await expect(pg.locator('tr', has_text='Oral presentation')).to_be_visible()
+    await step("check the teacher's Google Sheet and save new grades", sheet())
+
+    async def admin():
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(300)
+      await pg.locator('nav a', has_text='Admin').click(); await pg.wait_for_timeout(600)
+      await expect(pg.locator('.stats')).to_contain_text('accounts')
+      await expect(pg.locator('.tbl')).to_contain_text('jordan@example.com')
+      await pg.locator('.admin-tabs button', has_text='Settings').click()
+      await pg.locator('[aria-label="Banner"]').click(); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.maint')).to_be_visible()
+      await pg.locator('[aria-label="Banner"]').click(); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.maint')).to_have_count(0)
+    await step('admin: accounts, settings, maintenance banner', admin())
 
     async def onboarding():
       o = await ctx.new_page()

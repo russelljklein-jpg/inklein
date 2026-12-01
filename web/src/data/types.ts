@@ -97,7 +97,9 @@ export interface Snapshot {
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
   calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[];
   settings: Record<string, unknown>;
+  /** Mock only: syllabus and sheet reads (the real app gets these from the docs function). */
+  docReads?: Record<string, unknown>[];
 }
 
-export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders';
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads';
 export interface Folder { id: string; user_id: string; name: string; course_id: string | null; created_at: string; updated_at: string }
