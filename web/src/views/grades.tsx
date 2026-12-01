@@ -42,7 +42,7 @@ export function Grades({ courseId }: { courseId?: string }) {
               const tl = courseTimeline(c.id), recent = tl.filter(p => +new Date(p.at) > now.value - 7 * 864e5);
               const delta = recent.length && tl.length > recent.length && g.result.percent != null ? g.result.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
               const missing = g.result.items.filter(x => x.state === 'missing').length;
-              const note = g.skills ? (g.result.percent == null ? 'No standards scores yet' : 'Department standards') : g.result.provisional ? 'Grading policy not set, so this is an estimate' : miss.find(m => m.key === 'work') ? 'No work in Classroom' : miss.find(m => m.key === 'grades') ? 'No grades in Classroom yet' : g.policy?.method === 'manual' ? 'Grade entered by you' : null;
+              const note = g.skills ? (g.result.percent == null ? 'No standards scores yet' : 'Standards-based') : g.result.provisional ? 'Grading policy not set, so this is an estimate' : miss.find(m => m.key === 'work') ? 'No work in Classroom' : miss.find(m => m.key === 'grades') ? 'No grades in Classroom yet' : g.policy?.method === 'manual' ? 'Grade entered by you' : null;
               return (
                 <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id), '--i': i }}>
                   <span class="cr-name">{courseName(c)}{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
@@ -89,7 +89,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
     <div>
       <a class="back" href={href('/grades')}><Icon name="back" />All grades</a>
       <div class="class-hero" style={{ '--c': courseColor(c.id) }}>
-        <div class="grow"><h1>{courseName(c)}</h1><p>{[c.teacher, METHOD_NAME[g.policy?.method ?? 'unset']].filter(Boolean).join(', ')}</p></div>
+        <div class="grow"><h1>{courseName(c)}</h1><p>{[c.teacher, g.skills ? `Standards-based, ${g.skills.system.key === 'bio' ? 'Biology' : 'World Language'} department` : METHOD_NAME[g.policy?.method ?? 'unset']].filter(Boolean).join(', ')}</p></div>
         <button class="btn" onClick={() => setPolicyOpen(true)}><Icon name="scale" />How it's graded</button>
         <button class="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />{g.skills ? 'Add scores' : 'Add grade'}</button>
         <button class="iconbtn" aria-label="More for this class" onClick={moreMenu}><Icon name="more" /></button>
@@ -157,7 +157,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
   );
 }
 
-const METHOD_NAME: Record<string, string> = { weighted: 'Weighted categories', skills: 'Department standards', standards: 'Summative and formative', points: 'Total points', manual: 'Grade you entered', unset: 'Grading not set up' };
+const METHOD_NAME: Record<string, string> = { weighted: 'Weighted categories', skills: 'Standards-based', standards: 'Standards-based', points: 'Total points', manual: 'Grade you entered', unset: 'Grading not set up' };
 
 interface St { cur: ScaleRow; up: ScaleRow | null; down: ScaleRow | null; floor: number; ceil: number }
 /** The letter you have, the cutoff that keeps it, and the cutoff for the next one up. */
@@ -368,8 +368,7 @@ function GradeHistory({ courseId }: { courseId: string }) {
 // ---------------------------------------------------------------------------
 const METHODS: [string, string, string][] = [
   ['weighted', 'Weighted categories', 'Tests 50%, homework 20%…'],
-  ['skills', 'Department standards', 'Bio or World Language department rules'],
-  ['standards', 'Summative and formative', 'Summatives count double formatives'],
+  ['standards', 'Standards-based', 'Summatives and formatives, or a department system'],
   ['points', 'Total points', 'Points earned ÷ points possible'],
   ['manual', 'I\'ll enter the grade', 'Type the grade from your teacher'],
 ];
@@ -387,21 +386,26 @@ function PolicyEditor({ courseId, onClose }: { courseId: string; onClose: () => 
     if (m === 'standards' && !cats.some(c => Number(c.multiplier) !== 1)) applyTemplate(courseId, 'standards');
     else savePolicy(courseId, { method: m as 'weighted', ...(m === 'standards' ? { category_average: 'mean' as const } : {}) });
   };
+  const sb = method === 'standards' || method === 'skills';
   const pick = (m: string) => {
-    if (m === 'skills') return setSuggest({ key: p?.skill_system ?? dept ?? 'bio', then: 'close' });
-    if (m === 'standards' && dept && method !== 'skills') return setSuggest({ key: dept, then: 'standards' });
+    if (m === 'standards' && sb) return;
+    if (m === 'standards' && dept) return setSuggest({ key: dept, then: 'standards' });
     apply(m);
   };
+  const kind = method === 'skills' ? p?.skill_system ?? 'bio' : 'sf';
+  const pickKind = (k: string) => { if (k === kind) return; if (k === 'sf') apply('standards'); else useDeptSystem(courseId, k as SystemKey); };
   const usesCats = method === 'weighted' || method === 'standards';
   return (
     <Modal title={`How ${courseShort(g.course)} is graded`} onClose={onClose} foot={<button class="btn primary" onClick={onClose}>Done</button>}>
       <div class="choices" role="radiogroup" aria-label="Method">
-        {METHODS.map(([v, l, d]) => <button key={v} role="radio" aria-checked={method === v} class="choice" onClick={() => pick(v)}><b>{l}</b><span>{d}</span></button>)}
+        {METHODS.map(([v, l, d]) => <button key={v} role="radio" aria-checked={method === v || (v === 'standards' && sb)} class="choice" onClick={() => pick(v)}><b>{l}</b><span>{d}</span></button>)}
       </div>
-      {method === 'skills' && p?.skill_system && (
+      {sb && (
         <div class="dept-now">
-          <Seg label="Department" value={p.skill_system} onChange={v => savePolicy(courseId, { skill_system: v })} options={[['bio', 'Biology department'], ['language', 'World Language']]} />
-          <p class="small muted">{SKILL_SYSTEMS[p.skill_system].blurb}</p>
+          <span class="label">Type</span>
+          <Seg label="Type of standards-based" value={kind} onChange={pickKind} options={[['sf', 'Summative / formative'], ['bio', 'Biology dept.'], ['language', 'World Language']]} />
+          <p class="small muted">{method === 'skills' ? SKILL_SYSTEMS[kind as SystemKey].blurb : 'Each summative counts as much as two formatives. Set the kinds below.'}</p>
+          {dept && kind !== dept && <p class="small"><span class="badge good">Recommended</span> {SKILL_SYSTEMS[dept].name} for {courseShort(g.course)}. <button class="link" onClick={() => pickKind(dept)}>Use it</button></p>}
         </div>
       )}
       {method === 'manual' && (
