@@ -84,6 +84,37 @@ describe('privacy between students', () => {
   });
 });
 
+describe('standards-based grading and teacher gradebooks', () => {
+  it('a student can set summatives to count double and link a gradebook', async () => {
+    await as(A, async q => {
+      await q`insert into grading_policies (user_id, course_id, method, category_average) values (${A}, ${courseA}, 'standards', 'mean')`;
+      await q`insert into grading_categories (user_id, course_id, name, multiplier) values (${A}, ${courseA}, 'Summative', 2), (${A}, ${courseA}, 'Formative', 1)`;
+      await q`update courses set gradebook_url = 'https://docs.google.com/spreadsheets/d/abc' where id = ${courseA}`;
+    });
+    const cats = await sql`select name, multiplier::float as m from grading_categories where course_id = ${courseA} order by name`;
+    expect(cats.map(c => [c.name, c.m])).toEqual([['Formative', 1], ['Summative', 2]]);
+    await fails(as(A, q => q`update courses set gradebook_url = 'javascript:alert(1)' where id = ${courseA}`));
+    await fails(as(B, q => q`update grading_categories set multiplier = 5 where course_id = ${courseA} returning id`).then(r => { if (!(r as unknown[]).length) throw new Error('no rows'); }));
+    await sql`delete from grading_categories where course_id = ${courseA}`; await sql`delete from grading_policies where course_id = ${courseA}`;
+  });
+});
+
+describe('folders', () => {
+  it('groups your own work, never someone else\'s', async () => {
+    const f = await as(A, async q => {
+      const [x] = await q`insert into folders (user_id, name, course_id) values (${A}, 'Lab report parts', ${courseA}) returning id`;
+      await q`update assignments set folder_id = ${x.id} where id = ${assignA}`;
+      return x.id as string;
+    });
+    expect((await sql`select folder_id from assignments where id = ${assignA}`)[0].folder_id).toBe(f);
+    expect(await as(B, q => q`select id from folders`)).toHaveLength(0);
+    const [fb] = await as(B, q => q`insert into folders (user_id, name) values (${B}, 'Mine') returning id`);
+    await fails(as(A, q => q`update assignments set folder_id = ${fb.id} where id = ${assignA}`));   // B's folder
+    await sql`delete from folders where id = ${f}`;
+    expect((await sql`select folder_id from assignments where id = ${assignA}`)[0].folder_id).toBeNull();
+  });
+});
+
 describe('official deadlines vs plans', () => {
   it('students can plan imported work without touching the deadline', async () => {
     await as(A, q => q`update assignments set planned_on = '2026-12-02', plan_order = 20, difficulty = 'challenging', difficulty_source = 'student' where id = ${classroomAssign}`);

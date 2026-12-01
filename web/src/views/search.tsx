@@ -1,0 +1,58 @@
+/** Search everything: assignments, classes and folders. Opens with the search button, / or ⌘K. */
+import { signal } from '@preact/signals';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { folders } from '../data/store';
+import { courseColor, courseName, courseShort, courseById, dueDayOf, liveAssignments, today, visibleCourses } from '../lib/derive';
+import { dayLabel } from '../lib/format';
+import { Icon } from '../ui/icons';
+import { go } from '../ui/router';
+import { openAssignment } from './assignment';
+
+export const searchOpen = signal(false);
+
+if (typeof addEventListener === 'function') addEventListener('keydown', e => {
+  const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]');
+  if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); searchOpen.value = true; }
+});
+
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+export function Search() {
+  const [q, setQ] = useState('');
+  const [k, setK] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (searchOpen.value) { setQ(''); setK(0); setTimeout(() => input.current?.focus(), 30); } }, [searchOpen.value]);
+  if (!searchOpen.value) return null;
+  const close = () => (searchOpen.value = false);
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  const hit = (...s: (string | null | undefined)[]) => { const h = norm(s.filter(Boolean).join(' ')); return words.every(w => h.includes(w)); };
+  const t = today.value;
+  type R = { key: string; title: string; sub: string; color: string; icon: string; run: () => void };
+  const res: R[] = !words.length ? [] : [
+    ...visibleCourses.value.filter(c => hit(courseName(c), c.teacher)).map(c => ({ key: 'c' + c.id, title: courseName(c), sub: 'Class', color: courseColor(c.id), icon: 'grades', run: () => go(`/grades/${c.id}`) })),
+    ...folders.value.filter(f => hit(f.name)).map(f => ({ key: 'f' + f.id, title: f.name, sub: 'Folder', color: courseColor(f.course_id), icon: 'folder', run: () => go('/') })),
+    ...liveAssignments.value.filter(a => hit(a.title, courseShort(courseById.value.get(a.course_id ?? '')), a.kind))
+      .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (dueDayOf(a) ?? 'z').localeCompare(dueDayOf(b) ?? 'z'))
+      .map(a => ({ key: a.id, title: a.title, sub: [courseShort(courseById.value.get(a.course_id ?? '')), dueDayOf(a) ? 'due ' + dayLabel(dueDayOf(a)!, t) : null, a.status === 'done' ? 'done' : null].filter(Boolean).join(', '), color: courseColor(a.course_id), icon: 'check', run: () => (openAssignment.value = a.id) })),
+  ].slice(0, 30);
+  const pick = (r?: R) => { if (!r) return; close(); r.run(); };
+  return (
+    <div class="modal-wrap search-wrap" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
+      <div class="modal search" role="dialog" aria-modal="true" aria-label="Search">
+        <div class="search-in">
+          <Icon name="search" />
+          <input ref={input} value={q} placeholder="Search assignments, classes, folders" aria-label="Search"
+            onInput={e => { setQ((e.target as HTMLInputElement).value); setK(0); }}
+            onKeyDown={e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowDown') { e.preventDefault(); setK(Math.min(k + 1, res.length - 1)); } else if (e.key === 'ArrowUp') { e.preventDefault(); setK(Math.max(0, k - 1)); } else if (e.key === 'Enter') pick(res[k]); }} />
+          <button class="btn small ghost" onClick={close}>Close</button>
+        </div>
+        {words.length > 0 && <div class="results" role="listbox">
+          {res.length ? res.map((r, i) => (
+            <button key={r.key} role="option" aria-selected={i === k} class="result" style={{ '--c': r.color }} onMouseEnter={() => setK(i)} onClick={() => pick(r)}>
+              <span class="ri"><Icon name={r.icon} /></span><span class="grow"><b>{r.title}</b><small>{r.sub}</small></span>
+            </button>)) : <p class="small muted" style={{ padding: 16 }}>Nothing matches “{q}”.</p>}
+        </div>}
+      </div>
+    </div>
+  );
+}

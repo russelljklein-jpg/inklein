@@ -1,0 +1,132 @@
+/**
+ * Two different planning tools:
+ *  - Spread out my work: changes which DAY you'll work on things, so no day is piled up. Shows in your list.
+ *  - Find study times: puts TIME BLOCKS on your calendar in free time before deadlines. Approve each or all.
+ */
+import { signal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
+import { DEFAULT_PREFS, spreadWork, suggestSessions, type Move, type PlanPrefs, type Suggestion } from '@core/plan';
+import { addSession, planFor, updatePrefs } from '../data/actions';
+import { assignments, events, now, profile, sessions, tz } from '../data/store';
+import { courseColor, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
+import { addDays, clock, dayLabel, mins, weekdayShort } from '../lib/format';
+import { capture } from '../lib/motion';
+import { Icon } from '../ui/icons';
+
+export function planPrefs(): PlanPrefs {
+  const p = profile.value?.prefs?.planning ?? {};
+  return { ...DEFAULT_PREFS, tz: tz.value, windows: p.windows ?? DEFAULT_PREFS.windows, dailyBudget: DEFAULT_PREFS.dailyBudget, breakMin: p.breakMin ?? DEFAULT_PREFS.breakMin };
+}
+
+// ---------------------------------------------------------------------------
+// Spread out my work
+// ---------------------------------------------------------------------------
+/** Moves being previewed, so the calendar can show them as ghosts. */
+export const spreadPreview = signal<Move[]>([]);
+
+function weekItems(days: string[]) {
+  return liveAssignments.value.filter(a => dueDayOf(a) && dueDayOf(a)! >= addDays(days[0], -14) && dueDayOf(a)! <= addDays(days[days.length - 1], 7))
+    .map(a => ({ id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, minutes: a.est_minutes ?? 30, importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on }));
+}
+
+export function Spread({ days }: { days: string[] }) {
+  const t = today.value;
+  const r = spreadWork(weekItems(days), days, t);
+  useEffect(() => { spreadPreview.value = r.moves; return () => { spreadPreview.value = []; }; }, [JSON.stringify(r.moves.map(m => m.itemId + m.to))]);
+  const max = Math.max(60, ...r.before.map(d => d.minutes), ...r.after.map(d => d.minutes));
+  const move = (m: Move) => { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) { capture(document.querySelector('.page')); planFor(a, m.to); } };
+  return (
+    <div class="stack" style={{ gap: 14 }}>
+      <div class="spread" role="img" aria-label="Work per day, now and after spreading">
+        {r.before.map((d, i) => {
+          const after = r.after[i].minutes, changed = after !== d.minutes;
+          return (
+            <div key={d.day} class={'sp-day' + (d.day < t ? ' past' : '')}>
+              <div class="sp-bars">
+                <i class="now" style={{ height: `${(d.minutes / max) * 100}%` }} />
+                {changed && <i class={'then ' + (after > d.minutes ? 'up' : 'down')} style={{ height: `${(after / max) * 100}%` }} />}
+              </div>
+              <b>{weekdayShort(d.day)}</b>
+              <small>{changed ? <>{mins(d.minutes) || '0'}→{mins(after) || '0'}</> : d.minutes ? mins(d.minutes) : '–'}</small>
+            </div>
+          );
+        })}
+      </div>
+      {!r.moves.length ? <p class="small">Your work is already spread out about as evenly as the due dates allow.</p> : (
+        <div class="stack" style={{ gap: 8 }}>
+          {r.moves.map(m => {
+            const a = assignments.value.find(x => x.id === m.itemId);
+            return (
+              <div key={m.itemId} class="move" style={{ '--c': courseColor(a?.course_id ?? null) }}>
+                <b>{m.title}</b>
+                <span>{weekdayShort(m.from)} → {weekdayShort(m.to)}, {mins(m.minutes)}{a && dueDayOf(a) ? `. Still due ${dayLabel(dueDayOf(a)!, t)}` : ''}</span>
+                <div><button class="btn small" onClick={() => move(m)}>Move it</button></div>
+              </div>
+            );
+          })}
+          <button class="btn primary" onClick={() => r.moves.forEach(move)}>Move all {r.moves.length}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Find study times
+// ---------------------------------------------------------------------------
+export const suggestions = signal<Suggestion[] | null>(null);
+export const unplaced = signal<{ taskId: string; minutes: number; reason: string }[]>([]);
+
+export function runSuggest() {
+  const live = liveAssignments.value;
+  const open = live.filter(a => a.status !== 'done' && dueMsOf(a) != null && dueMsOf(a)! > now.value && dueMsOf(a)! < now.value + 14 * 864e5);
+  const scheduled = new Map<string, number>();
+  for (const s of sessions.value) if (s.assignment_id && +new Date(s.ends_at) > now.value) scheduled.set(s.assignment_id, (scheduled.get(s.assignment_id) ?? 0) + (+new Date(s.ends_at) - +new Date(s.starts_at)) / 6e4);
+  const tasks = open.map(a => ({ id: a.id, title: a.title, dueMs: dueMsOf(a)!, minutes: Math.max(0, (a.est_minutes ?? 30) - (scheduled.get(a.id) ?? 0)), importance: a.importance ?? 'normal', kind: a.kind }));
+  const busy = [...events.value.filter(e => e.starts_at && e.ends_at).map(e => ({ start: +new Date(e.starts_at!), end: +new Date(e.ends_at!) })),
+    ...sessions.value.map(s => ({ start: +new Date(s.starts_at), end: +new Date(s.ends_at) }))];
+  const r = suggestSessions(tasks, busy, planPrefs(), now.value);
+  suggestions.value = r.sessions; unplaced.value = r.unplaced;
+}
+
+export async function acceptSuggestion(s: Suggestion) {
+  suggestions.value = suggestions.value?.filter(y => y !== s) ?? null;
+  await addSession({ assignment_id: s.taskId, starts_at: new Date(s.start).toISOString(), ends_at: new Date(s.end).toISOString(), source: 'suggested' });
+}
+export const skipSuggestion = (s: Suggestion) => { suggestions.value = suggestions.value?.filter(y => y !== s) ?? null; };
+
+const BREAKS = [0, 10, 15, 30];
+
+export function FindTimes() {
+  const sugs = suggestions.value, t = today.value, z = tz.value;
+  const brk = profile.value?.prefs?.planning?.breakMin ?? DEFAULT_PREFS.breakMin;
+  const setBreak = (b: number) => { updatePrefs({ planning: { ...(profile.value?.prefs?.planning ?? {}), breakMin: b } }); if (sugs) setTimeout(runSuggest, 0); };
+  return (
+    <div class="stack" style={{ gap: 12 }}>
+      <div class="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <span class="small muted">Break between things</span>
+        <div class="seg">{BREAKS.map(b => <button key={b} aria-pressed={brk === b} onClick={() => setBreak(b)}>{b ? `${b} min` : 'None'}</button>)}</div>
+      </div>
+      {sugs == null ? <button class="btn primary" onClick={runSuggest}><Icon name="clock" />Find times</button> : <>
+        {!sugs.length ? <p class="small">No free time left to suggest before these deadlines.</p> : (
+          <div class="sugs">
+            {sugs.map(s => {
+              const a = assignments.value.find(x => x.id === s.taskId);
+              const d = new Date(s.start).toLocaleDateString('en-CA', { timeZone: z });
+              return (
+                <div key={s.start + s.taskId} class="sug" style={{ '--c': courseColor(a?.course_id ?? null) }}>
+                  <span class="grow"><b>{a?.title}</b><small>{dayLabel(d, t)} {clock(s.start, z)}–{clock(s.end, z)}</small></span>
+                  <button class="btn small" onClick={() => skipSuggestion(s)} aria-label={`Skip ${a?.title}`}>Skip</button>
+                  <button class="btn small primary" onClick={() => acceptSuggestion(s)}>Add</button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {unplaced.value.map(u => <p key={u.taskId} class="xs" style={{ color: 'var(--warn)' }}>{assignments.value.find(a => a.id === u.taskId)?.title}: {u.reason}</p>)}
+        <div class="row">{sugs.length > 1 && <button class="btn primary small" onClick={async () => { for (const s of [...sugs]) await acceptSuggestion(s); }}>Add all {sugs.length}</button>}
+          <button class="btn small ghost" onClick={() => { suggestions.value = null; unplaced.value = []; }}>Clear</button></div>
+      </>}
+    </div>
+  );
+}

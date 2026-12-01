@@ -1,7 +1,7 @@
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
 import { useRef, useState } from 'preact/hooks';
 import { addCourse, connectGoogle, deletePeriod, disconnectGoogle, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
-import { backend, calendars, courses, now, periods, profile, runs } from '../data/store';
+import { backend, calendars, courses, now, periods, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
 import { courseColor, courseName, courseShort, visibleCourses } from '../lib/derive';
 import { look, myPhoto, photoUrl, PHOTOS, setMyPhoto, THEMES, type LookName, type LookPrefs } from '../lib/look';
@@ -10,17 +10,22 @@ import { ago, mins } from '../lib/format';
 import { ACCENTS, COURSE_COLORS } from './colors';
 import { DEFAULT_PREFS } from '@core/plan';
 import { Icon } from '../ui/icons';
-import { Callout, Modal, Switch } from '../ui/kit';
+import { Callout, Modal, Switch, askConfirm } from '../ui/kit';
 import { href, route } from '../ui/router';
 import { integrationFor } from '../data/actions';
+import { DEFAULT_WIDGETS, WIDGETS } from './dashboard';
+import { TermsText } from './onboarding';
+import { replayAll } from './tour';
 
-const SECTIONS: [string, string][] = [['look', 'Look'], ['profile', 'Profile'], ['connections', 'Connections'], ['classes', 'Classes'], ['planning', 'Planning'], ['notifications', 'Notifications'], ['privacy', 'Privacy and account']];
+const SECTIONS: [string, string][] = [['look', 'Look'], ['profile', 'Profile'], ['connections', 'Connections'], ['classes', 'Classes'], ['planning', 'Planning'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms']];
 
-export function Settings({ section = 'look' }: { section?: string }) {
+export function Settings({ section = 'look', onClose }: { section?: string; onClose?: () => void }) {
   const q = route.value.query;
   return (
     <div>
-      <Hero page="settings" title="You" sub={profile.value?.display_name ?? profile.value?.email ?? ''} />
+      <Hero page="settings" title="You" sub={profile.value?.display_name ?? profile.value?.email ?? ''}>
+        {onClose && <button class="hero-close" onClick={onClose} aria-label="Close settings"><Icon name="close" /><span>Done</span></button>}
+      </Hero>
       <div class="page">
       {q.get('connected') && <div style={{ marginTop: 16 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'Google Drive.'}</Callout></div>}
       {q.get('error') && <div style={{ marginTop: 16 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Kestrel yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
@@ -68,12 +73,12 @@ const STATUS_TEXT: Record<string, string> = { connected: 'Connected', awaiting: 
 function Connections() {
   return (
     <div class="stack">
-      <p class="small muted">Each service is connected separately, and you can disconnect any of them at any time.</p>
+      <p class="small muted">Disconnect any of these any time.</p>
       {(['classroom', 'calendar', 'drive'] as Service[]).map(s => <Conn key={s} s={s} i={integrationFor(s)} />)}
       {calendars.value.length > 0 && integrationFor('calendar')?.status === 'connected' && (
         <div class="card pad">
           <h3>Calendars to include</h3>
-          <p class="small muted" style={{ margin: '4px 0 8px' }}>Class calendars from Classroom repeat deadlines already shown here, so they start off.</p>
+          <p class="small muted" style={{ margin: '4px 0 8px' }}>Class calendars repeat Classroom deadlines, so they start off.</p>
           {calendars.value.filter(c => !c.is_app).map(c => (
             <div key={c.calendar_id} class="set-row"><span class="dot" style={{ '--c': c.color ?? 'var(--ink-3)' }} /><span class="grow">{c.summary}{c.is_primary && <span class="faint small"> (main)</span>}</span>
               <Switch label={`Include ${c.summary}`} on={c.included} onChange={v => setCalendarIncluded(c.calendar_id, v)} /></div>
@@ -103,7 +108,7 @@ function Conn({ s, i }: { s: Service; i?: Integration }) {
           {!live && <button class="btn primary" disabled={drive} onClick={() => connectGoogle(s)}><Icon name="google" />{st === 'expired' || st === 'restricted' ? 'Reconnect' : 'Connect'}</button>}
           {drive && !live && <span class="small muted" style={{ alignSelf: 'center' }}>Used for reading syllabi, coming in the next update.</span>}
           {live && s !== 'drive' && <button class="btn" disabled={busy} onClick={async () => { setBusy(true); await syncNow([s]); setBusy(false); }}><Icon name="sync" />{busy ? 'Syncing…' : 'Sync now'}</button>}
-          {live && <button class="btn ghost danger" onClick={() => confirm(`Disconnect ${info.name}? Data already imported stays until you delete it.`) && disconnectGoogle(s)}>Disconnect</button>}
+          {live && <button class="btn ghost danger" onClick={async () => (await askConfirm(`Disconnect ${info.name}?`, { body: 'What was already imported stays until you delete it.', ok: 'Disconnect', danger: true })) && disconnectGoogle(s)}>Disconnect</button>}
         </div>
       </div>
     </div>
@@ -182,7 +187,7 @@ function Periods() {
   const [name, setName] = useState(''), [s, setS] = useState(''), [e, setE] = useState('');
   return (
     <div class="card pad stack">
-      <div><h3>Grading periods</h3><p class="small muted">Optional. When today falls inside a period, grades only count work from that period.</p></div>
+      <div><h3>Grading periods</h3><p class="small muted">Optional. Grades count only work from the current period.</p></div>
       {periods.value.map(p => <div key={p.id} class="row small"><b class="grow">{p.name}</b><span class="muted">{p.starts_on} to {p.ends_on}</span><button class="iconbtn" aria-label={`Delete ${p.name}`} onClick={() => deletePeriod(p.id)}><Icon name="trash" /></button></div>)}
       <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
         <label class="field grow"><span>Name</span><input class="input" value={name} placeholder="Semester 1" onInput={x => setName((x.target as HTMLInputElement).value)} /></label>
@@ -201,25 +206,28 @@ const toM = (s: string) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
 function Planning() {
   const p = profile.value!;
   const plan = p.prefs?.planning ?? {};
-  const windows = plan.windows ?? DEFAULT_PREFS.windows, budget = plan.dailyBudget ?? DEFAULT_PREFS.dailyBudget;
-  const save = (w: typeof windows, b: number[]) => updatePrefs({ planning: { windows: w, dailyBudget: b } });
+  const windows = plan.windows ?? DEFAULT_PREFS.windows;
+  const save = (w: typeof windows) => updatePrefs({ planning: { ...plan, windows: w } });
+  const brk = plan.breakMin ?? DEFAULT_PREFS.breakMin;
   return (
-    <div class="card pad">
-      <p class="small muted" style={{ marginBottom: 6 }}>Suggested times only use these hours, and Balance my week uses the daily limits.</p>
-      {DAY_NAMES.map((d, i) => (
-        <div key={d} class="set-row" style={{ flexWrap: 'wrap' }}>
-          <b style={{ width: 100 }}>{d}</b>
-          <Switch label={`Work on ${d}`} on={!!windows[i]} onChange={v => save(windows.map((w, k) => (k === i ? (v ? [930, 1290] : null) : w)), budget)} />
-          {windows[i] ? <>
-            <input class="input" type="time" style={{ width: 120 }} value={hm(windows[i]![0])} aria-label={`${d} start`} onChange={e => save(windows.map((w, k) => (k === i ? [toM((e.target as HTMLInputElement).value), w![1]] : w)), budget)} />
-            <span class="faint">to</span>
-            <input class="input" type="time" style={{ width: 120 }} value={hm(windows[i]![1])} aria-label={`${d} end`} onChange={e => save(windows.map((w, k) => (k === i ? [w![0], toM((e.target as HTMLInputElement).value)] : w)), budget)} />
-          </> : <span class="small muted">No study time</span>}
-          <span class="grow" />
-          <label class="row small muted" style={{ gap: 6 }}>Limit <select class="input" style={{ width: 96, height: 32 }} value={budget[i]} onChange={e => save(windows, budget.map((b, k) => (k === i ? Number((e.target as HTMLSelectElement).value) : b)))}>
-            {[30, 60, 90, 120, 150, 180, 240, 300, 360].map(m => <option key={m} value={m}>{mins(m)}</option>)}</select></label>
-        </div>
-      ))}
+    <div class="stack">
+      <div class="card pad">
+        <h3 class="set-h" style={{ fontSize: 18 }}>When you study</h3>
+        <p class="small muted" style={{ marginBottom: 6 }}>Find study times only suggests these hours.</p>
+        {DAY_NAMES.map((d, i) => (
+          <div key={d} class="set-row" style={{ flexWrap: 'wrap' }}>
+            <b style={{ width: 100 }}>{d}</b>
+            <Switch label={`Study on ${d}`} on={!!windows[i]} onChange={v => save(windows.map((w, k) => (k === i ? (v ? [930, 1290] : null) : w)))} />
+            {windows[i] ? <>
+              <input class="input" type="time" style={{ width: 120 }} value={hm(windows[i]![0])} aria-label={`${d} start`} onChange={e => save(windows.map((w, k) => (k === i ? [toM((e.target as HTMLInputElement).value), w![1]] : w)))} />
+              <span class="faint">to</span>
+              <input class="input" type="time" style={{ width: 120 }} value={hm(windows[i]![1])} aria-label={`${d} end`} onChange={e => save(windows.map((w, k) => (k === i ? [w![0], toM((e.target as HTMLInputElement).value)] : w)))} />
+            </> : <span class="small muted">Off</span>}
+          </div>
+        ))}
+      </div>
+      <div class="card pad set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Break between things</b></div>
+        <div class="seg">{[0, 10, 15, 30].map(b => <button key={b} aria-pressed={brk === b} onClick={() => updatePrefs({ planning: { ...plan, breakMin: b } })}>{b ? `${b} min` : 'None'}</button>)}</div></div>
     </div>
   );
 }
@@ -257,7 +265,7 @@ function Look() {
     <div class="stack" style={{ gap: 26 }}>
       <div>
         <h3 class="set-h">Look</h3>
-        <p class="small muted" style={{ marginBottom: 12 }}>Each look changes the layout, type and color. Then make it yours below. Saved to your account, so every device matches.</p>
+        <p class="small muted" style={{ marginBottom: 12 }}>Each look changes layout, type and color.</p>
         <div class="theme-cards">
           {(Object.keys(THEMES) as LookName[]).map(k => (
             <button key={k} class="theme-card" aria-pressed={p.theme === k} onClick={() => save({ theme: k, accent: null, radius: null })}>
@@ -286,7 +294,7 @@ function Look() {
       </div>
       <div>
         <h3 class="set-h">Header photo</h3>
-        <p class="small muted" style={{ marginBottom: 12 }}>Shows at the top of each page in Bold, Glass and Classic. Public-domain photos, or one of your own (kept on this device only).</p>
+        <p class="small muted" style={{ marginBottom: 12 }}>Bold, Glass and Classic only. Your own photo stays on this device.</p>
         <div class="photos">
           <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save({ photo: 'pages' })} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
           {PHOTOS.map(ph => <button key={ph.id} class="photo-pick" aria-pressed={p.photo === ph.id} aria-label={ph.label} onClick={() => save({ photo: ph.id })} style={{ backgroundImage: `url(${photoUrl(ph.id, true)})` }} />)}
@@ -297,7 +305,7 @@ function Look() {
       </div>
       <div class="card pad">
         <h3 class="set-h" style={{ fontSize: 18 }}>Class colors</h3>
-        <p class="small muted" style={{ marginBottom: 6 }}>Colors only tell you which class. Red always means something needs attention.</p>
+        <p class="small muted" style={{ marginBottom: 6 }}>Red always means something needs attention.</p>
         {visibleCourses.value.map(c => (
           <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', gap: 10 }}>
             <span class="grow row" style={{ minWidth: 140 }}><span class="dot" style={{ '--c': courseColor(c.id) }} /><b class="small">{courseShort(c)}</b></span>
@@ -305,6 +313,11 @@ function Look() {
           </div>
         ))}
       </div>
+      <div class="card pad">
+        <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={profile.value?.prefs?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
+        <div class="set-row"><div class="grow"><b>Tips</b><p class="small muted">The short pop-ups that point things out.</p></div><button class="btn small" onClick={() => { replayAll(); toast('Tips will show again on each page'); }}>Show them again</button></div>
+      </div>
+      <DashboardPrefs />
       <div class="card pad"><div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages' })}>Reset</button></div></div>
     </div>
   );
@@ -321,8 +334,13 @@ function Privacy() {
   return (
     <div class="stack">
       <div class="card pad stack" style={{ gap: 8 }}>
+        <h3>Terms</h3>
+        <TermsText />
+        <p class="xs faint">You agreed {profile.value?.prefs?.agreed ? new Date(profile.value.prefs.agreed.at).toLocaleDateString() : 'when you started'}.</p>
+      </div>
+      <div class="card pad stack" style={{ gap: 8 }}>
         <h3>What Kestrel keeps</h3>
-        <p class="small muted">Your classes, assignments, grades, plans and settings, so the app works across devices. Each student's data is locked to their own account at the database level; no other student can see it. Google access tokens are encrypted and only used by the server to sync. Kestrel never posts or changes anything in Google Classroom.</p>
+        <p class="small muted">Your classes, work, grades, plans and settings. Only you can see them. Kestrel never posts or changes anything in Google Classroom.</p>
       </div>
       <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b>Download your data</b><p class="small muted">Everything stored about you, as a JSON file.</p></div><button class="btn" onClick={exportData}><Icon name="download" />Download</button></div>
       <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b>Sign out</b></div><button class="btn" onClick={() => backend.signOut()}><Icon name="logout" />Sign out</button></div>
@@ -331,6 +349,29 @@ function Privacy() {
         <p class="small">All classes, assignments, grades, plans and settings will be permanently deleted, and Kestrel's access to your Google account will be revoked.</p>
         <label class="field"><span>Type DELETE to confirm</span><input class="input" value={typed} onInput={e => setTyped((e.target as HTMLInputElement).value)} /></label>
       </Modal>}
+    </div>
+  );
+}
+
+function DashboardPrefs() {
+  const d = profile.value?.prefs?.dashboard ?? {};
+  const list = d.widgets ?? DEFAULT_WIDGETS;
+  const save = (patch: Partial<typeof d>) => updatePrefs({ dashboard: { ...d, ...patch } });
+  const move = (k: string, by: number) => { const l = [...list], i = l.indexOf(k), j = i + by; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; save({ widgets: l }); };
+  return (
+    <div class="card pad">
+      <div class="set-row"><div class="grow"><b>Home dashboard on computers</b><p class="small muted">A page with the panels you pick. Phones keep the list.</p></div><Switch label="Home dashboard" on={!!d.on} onChange={v => save({ on: v })} /></div>
+      {d.on && <div class="stack" style={{ gap: 4, paddingTop: 8 }}>
+        {[...list, ...WIDGETS.map(w => w[0]).filter(k => !list.includes(k))].map(k => {
+          const on = list.includes(k), label = WIDGETS.find(w => w[0] === k)?.[1] ?? k;
+          return (
+            <div key={k} class="row">
+              <label class="row grow small" style={{ gap: 8 }}><input type="checkbox" checked={on} onChange={() => save({ widgets: on ? list.filter(x => x !== k) : [...list, k] })} />{label}</label>
+              {on && <><button class="iconbtn" aria-label={`Move ${label} up`} onClick={() => move(k, -1)}><Icon name="up" /></button><button class="iconbtn" aria-label={`Move ${label} down`} onClick={() => move(k, 1)}><Icon name="down" /></button></>}
+            </div>
+          );
+        })}
+      </div>}
     </div>
   );
 }

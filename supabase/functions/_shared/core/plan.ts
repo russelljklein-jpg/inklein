@@ -150,3 +150,35 @@ export function balanceWeek(items: WeekItem[], days: string[], today: string, pr
 
 const DN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const dayName = (day: string) => DN[weekdayIndex(day)];
+
+/**
+ * Spread out my work: even out the days instead of piling work on one. Moves only the day you'll work
+ * on something (never its deadline), only to a day on or before it's due, and never something you
+ * placed yourself. Each move must make the fuller of the two days lighter.
+ */
+export function spreadWork(items: WeekItem[], days: string[], today: string, maxMoves = 8): { before: { day: string; minutes: number }[]; after: { day: string; minutes: number }[]; moves: Move[] } {
+  const open = days.filter(d => d >= today);
+  const where = new Map(items.filter(i => !i.done).map(i => [i.id, workDay(i, today)]));
+  const loadOf = () => new Map(open.map(d => [d, items.filter(i => !i.done && where.get(i.id) === d).reduce((a, i) => a + i.minutes, 0)]));
+  const before = days.map(d => ({ day: d, minutes: loadOf().get(d) ?? 0 }));
+  const moves: Move[] = [];
+  for (let n = 0; n < maxMoves; n++) {
+    const L = loadOf();
+    let best = null as { it: WeekItem; from: string; to: string; peak: number } | null;
+    for (const from of [...open].sort((a, b) => L.get(b)! - L.get(a)!)) {
+      const here = items.filter(i => !i.done && !i.studentPlanned && where.get(i.id) === from && !moves.some(m => m.itemId === i.id));
+      for (const it of here) for (const to of open) {
+        if (to === from || to > it.dueDay) continue;
+        const peak = Math.max(L.get(from)! - it.minutes, L.get(to)! + it.minutes);
+        if (peak < L.get(from)! - 4 && (!best || peak < best.peak || (peak === best.peak && to < best.to))) best = { it, from, to, peak };
+      }
+      if (best) break;   // fix the fullest day first
+    }
+    if (!best) break;
+    where.set(best.it.id, best.to);
+    const wd = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' });
+    moves.push({ itemId: best.it.id, title: best.it.title, from: best.from, to: best.to, minutes: best.it.minutes, reason: `${wd(best.from)} has the most work; ${wd(best.to)} has room and it's still before the due date.` });
+  }
+  const L = loadOf();
+  return { before, after: days.map(d => ({ day: d, minutes: L.get(d) ?? 0 })), moves };
+}

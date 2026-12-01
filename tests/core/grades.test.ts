@@ -218,3 +218,35 @@ describe('sorting new work into categories', () => {
     expect(guessCategory('Worksheet 4', cats)).toBe('h');
   });
 });
+
+describe('standards-based: summatives count double', () => {
+  const p: Policy = { ...base, method: 'standards', categoryAverage: 'mean', categories: [
+    { id: 'S', name: 'Summative', weight: null, dropLowest: 0, isExtraCredit: false, multiplier: 2 },
+    { id: 'F', name: 'Formative', weight: null, dropLowest: 0, isExtraCredit: false, multiplier: 1 }] };
+  const items = [
+    g('S', 80, 100), g('S', 18, 20),           // 80%, 90%
+    g('F', 7, 10), g('F', 10, 10), g('F', 4, 5), // 70%, 100%, 80%
+  ];
+  const r = calculate(p, items);
+  it('matches the hand calculation', () => {
+    // (2*80 + 2*90 + 70 + 100 + 80) / (2+2+1+1+1) = (160+180+250)/7 = 590/7 = 84.2857...
+    expect(r.percent).toBeCloseTo(590 / 7, 6);
+    expect(r.letter).toBe('B');
+    expect(r.categories[0]).toMatchObject({ name: 'Summative', average: 85 });   // (80+90)/2
+    expect(r.categories[1].average).toBeCloseTo(250 / 3, 6);                   // (70+100+80)/3
+  });
+  it('shows the arithmetic', () => {
+    expect(r.explanation.at(-1)).toBe("Every assessment's percentage is averaged, each counted by its multiplier: (2 × 170 + 1 × 250) ÷ (2 × 2 + 1 × 3) = 84.29%.");
+  });
+  it('an ungraded summative is worth twice a formative', async () => {
+    const { itemWorth } = await import('../../supabase/functions/_shared/core/grades');
+    const withNext = [...items, { ...g('S', null, 100), state: 'ungraded' as const, id: 'next' }];
+    // 2 / (2*3 + 3) = 2/9
+    expect(itemWorth(p, withNext, 'next')).toBeCloseTo(2 / 9, 9);
+  });
+  it('what score keeps a B (83%) on the next summative', () => {
+    // (590 + 2x) / 9 >= 83  =>  x >= (747 - 590) / 2 = 78.5
+    const n = scoreNeeded(p, items, 83, { categoryId: 'S', possible: 100 });
+    expect(n.earned).toBe(78.5);
+  });
+});

@@ -1,29 +1,33 @@
+import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, tz } from './data/store';
 import { markRead } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
-import { liveAssignments, today, visibleCourses } from './lib/derive';
+import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
 import { page } from './lib/look';
 import { rows, buildPlan } from './lib/work';
 import { Icon } from './ui/icons';
-import { MenuHost, Panel, Toasts } from './ui/kit';
-import { href, route } from './ui/router';
+import { AskHost, MenuHost, Panel, Toasts, openMenu } from './ui/kit';
+import { go, href, route } from './ui/router';
 import { AddAssignment, AssignmentPanel, addOpen, openAssignment } from './views/assignment';
-import { CalendarView } from './views/calendar';
+import { CalendarView, useWide } from './views/calendar';
+import { Dashboard } from './views/dashboard';
+import { FolderPicker, NewFolder, SelectBar, clearSelect, selecting } from './views/folders';
 import { Grades } from './views/grades';
 import { Insights } from './views/insights';
-import { Onboarding, SignIn } from './views/onboarding';
+import { Onboarding, SignIn, Terms, needsTerms } from './views/onboarding';
+import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
-import { Today } from './views/today';
-
-const TABS: [string, string][] = [['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
+import { Today, addMenu } from './views/today';
+import { TourHost, hasTour, setTipsOff, startTour, tipsOff, useAutoTour } from './views/tour';
 
 export function App() {
   useEffect(() => { if (loaded.value || user.value === null || loadError.value) hideSplash(); }, [loaded.value, user.value, loadError.value]);
   if (user.value === undefined) return null;
   if (user.value === null) return <><SignIn /><Toasts /></>;
   if (!loaded.value) return loadError.value ? <div class="center"><div class="stack" style={{ maxWidth: 420, textAlign: 'center' }}><h2>Couldn't load your work</h2><p class="muted">{loadError.value}</p><button class="btn primary" onClick={reload}>Try again</button></div></div> : null;
-  if (!profile.value?.onboarding?.done && route.value.parts[0] !== 'settings') return <><Onboarding /><Toasts /><MenuHost /></>;
+  if (needsTerms()) return <><Terms /><Toasts /></>;
+  if (!profile.value?.onboarding?.done && route.value.parts[0] !== 'settings') return <><Onboarding /><Toasts /><MenuHost /><AskHost /></>;
   return <Shell />;
 }
 
@@ -35,25 +39,31 @@ function hideSplash() {
   setTimeout(() => s.remove(), 500);
 }
 
+/** Where to go back to when leaving Settings. */
+const lastPage = signal('/');
+
 /** One live fact under each tab name. */
-function tabFacts(): string[] {
+function tabFacts(): Record<string, string> {
   const t = today.value, plan = buildPlan(rows.value, t);
   const left = plan.today.length;
   const nextEv = [...events.value.filter(e => e.starts_at && !e.all_day).map(e => ({ at: +new Date(e.starts_at!), title: e.title ?? 'Event' })),
-    ...sessions.value.map(s => ({ at: +new Date(s.starts_at), title: 'Study' }))].filter(e => e.at > now.value && e.at < now.value + 864e5 * 2).sort((a, b) => a.at - b.at)[0];
+    ...sessions.value.map(s => ({ at: +new Date(s.starts_at), title: s.title ?? 'Study' }))].filter(e => e.at > now.value && e.at < now.value + 864e5 * 2).sort((a, b) => a.at - b.at)[0];
   const test = liveAssignments.value.filter(a => a.status !== 'done' && a.kind === 'test' && (a.due_at || a.due_date)).map(a => ({ a, d: a.due_date ?? new Date(a.due_at!).toLocaleDateString('en-CA', { timeZone: tz.value }) }))
     .filter(x => x.d >= t && x.d <= addDays(t, 6)).sort((x, y) => x.d.localeCompare(y.d))[0];
   const n = visibleCourses.value.length;
-  return [
-    left ? `${left} left` : 'All done',
-    nextEv ? `${nextEv.title.split(' ')[0]} ${clock(nextEv.at, tz.value)}` : new Date(now.value).toLocaleDateString('en-US', { timeZone: tz.value, month: 'short', day: 'numeric' }),
-    `${n} ${n === 1 ? 'class' : 'classes'}`,
-    test ? `Test ${test.d === addDays(t, 1) ? 'tmrw' : test.d === t ? 'today' : weekdayLong(test.d).slice(0, 3)}` : 'Your week',
-  ];
+  return {
+    '/dashboard': 'Overview',
+    '/': left ? `${left} left` : 'All done',
+    '/calendar': nextEv ? `${nextEv.title.split(' ')[0]} ${clock(nextEv.at, tz.value)}` : new Date(now.value).toLocaleDateString('en-US', { timeZone: tz.value, month: 'short', day: 'numeric' }),
+    '/grades': `${n} ${n === 1 ? 'class' : 'classes'}`,
+    '/insights': test ? `Test ${test.d === addDays(t, 1) ? 'tmrw' : test.d === t ? 'today' : weekdayLong(test.d).slice(0, 3)}` : 'Your week',
+  };
 }
 
 function Shell() {
   const r = route.value, top = '/' + (r.parts[0] ?? '');
+  const wide = useWide();
+  const dash = wide && !!profile.value?.prefs?.dashboard?.on;
   const [bell, setBell] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   // Entrance animations play when a page opens, not when something on it changes later.
@@ -62,54 +72,93 @@ function Shell() {
   if (entered.current.key !== key) entered.current = { key, at: Date.now() };
   const [, tick] = useState(0);
   const entering = Date.now() - entered.current.at < 1400;
-  useEffect(() => { backend.track('view.' + (r.parts[0] ?? 'today')); if (r.parts[0] === 'assignments' && r.parts[1]) openAssignment.value = r.parts[1]; scrollTo(0, 0); const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id); }, [key]);
+  useEffect(() => {
+    backend.track('view.' + (r.parts[0] ?? 'today'));
+    if (r.parts[0] === 'assignments' && r.parts[1]) openAssignment.value = r.parts[1];
+    if (r.parts[0] !== 'settings') lastPage.value = location.hash.slice(1) || '/';
+    if (dash && !r.parts[0]) { let once = false; try { once = !!sessionStorage.getItem('kestrel.dashOnce'); sessionStorage.setItem('kestrel.dashOnce', '1'); } catch { /* fine */ } if (!once) go('/dashboard'); }
+    scrollTo(0, 0); clearSelect();
+    const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id);
+  }, [key]);
   useEffect(() => {
     const f = () => { const photoLook = document.documentElement.dataset.look === 'classic' || document.documentElement.dataset.look === 'glass'; setScrolled(scrollY > (photoLook ? 150 : 8)); };
     f(); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f);
   }, []);
+  useAutoTour();
   const unread = notifications.value.filter(n => !n.read_at).length;
   const initials = (profile.value?.display_name ?? profile.value?.email ?? '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('').toUpperCase();
   let view;
   switch (r.parts[0]) {
     case undefined: case 'assignments': view = <Today />; break;
+    case 'dashboard': view = <Dashboard />; break;
     case 'calendar': view = <CalendarView />; break;
     case 'grades': view = <Grades courseId={r.parts[1]} />; break;
     case 'insights': view = <Insights />; break;
-    case 'settings': view = <Settings section={r.parts[1]} />; break;
+    case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
+  const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
   const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments'));
   const facts = tabFacts();
-  const title = { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', settings: 'You' }[page.value];
+  const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', settings: 'You' }[page.value];
+  const help = (e: MouseEvent) => openMenu(e, [
+    ...(hasTour() ? [{ label: 'Show tips for this page', icon: 'help', run: () => startTour() }] : []),
+    { label: tipsOff() ? 'Turn tips back on' : 'Stop showing tips', icon: tipsOff() ? 'check' : 'close', run: () => setTipsOff(!tipsOff()) },
+    { label: 'Search', icon: 'search', run: () => (searchOpen.value = true) },
+  ]);
   return (
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '') + (r.parts[0] === 'grades' && r.parts[1] ? ' solid' : '')}>
         <a class="mark" href="#/" aria-label="Kestrel, go to Today"><Icon name="logo" /><span>Kestrel</span></a>
         <span class="where" aria-hidden="true">{title}</span>
+        <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>
+        <button class="iconbtn" aria-label="Help and tips" onClick={help}><Icon name="help" /></button>
         <button class="iconbtn" aria-label={`Updates${unread ? `, ${unread} unread` : ''}`} onClick={() => setBell(!bell)}><Icon name="bell" />{unread > 0 && <span class="pip" />}</button>
         <a href={href('/settings')} aria-label="Your settings and look" style={{ color: 'inherit' }}><span class="avatar">{initials}</span></a>
       </header>
-      <main class={'main' + (entering ? ' enter' : '')} key={top + (r.parts[1] ?? '')} id="main">{view}</main>
-      {page.value !== 'settings' && <button class="fab" aria-label="Add a task" onClick={() => (addOpen.value = {})}><Icon name="plus" /></button>}
+      <main class={'main' + (entering ? ' enter' : '')} key={key} id="main">{view}</main>
+      {page.value !== 'settings' && !selecting.value && <button class="fab" aria-label="Add a task or folder" onClick={addMenu}><Icon name="plus" /></button>}
       <nav class="tabbar" aria-label="Sections">
-        <div class="tabs-in" style={{ '--i': Math.max(0, idx) }}>
+        <div class="tabs-in" style={{ '--i': Math.max(0, idx), '--n': TABS.length }}>
           <span class="tab-ind" aria-hidden="true" style={idx < 0 ? { opacity: 0 } : undefined} />
-          {TABS.map(([p, l], i) => <a key={p} class="tab" href={href(p)} aria-current={i === idx ? 'page' : undefined}><b>{l}</b><small>{facts[i]}</small></a>)}
+          {TABS.map(([p, l], i) => <a key={p} class="tab" href={href(p)} aria-current={i === idx ? 'page' : undefined}><b>{l}</b><small>{facts[p]}</small></a>)}
         </div>
       </nav>
-      {bell && <Panel title="Updates" onClose={() => setBell(false)} actions={unread ? <button class="btn small ghost" onClick={() => markRead(notifications.value.filter(n => !n.read_at).map(n => n.id))}>Mark all read</button> : undefined}>
-        {!notifications.value.length ? <p class="small muted">No updates yet. New assignments, changed deadlines and new grades show up here.</p> :
-          <div class="notes">{notifications.value.map(n => (
-            <a key={n.id} class={'note' + (n.read_at ? '' : ' unread')} href={n.url ? href(n.url) : undefined} onClick={() => { markRead([n.id]); setBell(false); }}>
-              <span class="ni"><Icon name={n.kind === 'graded' ? 'grades' : n.kind === 'due_changed' ? 'clock' : n.kind === 'new_assignment' ? 'plus' : 'bell'} /></span>
-              <span><b>{n.title}</b><br /><span class="small muted">{n.body}</span> <span class="xs faint">{ago(n.created_at, now.value)}</span></span>
-            </a>))}</div>}
-      </Panel>}
+      {bell && <Updates onClose={() => setBell(false)} />}
       <AssignmentPanel />
       {addOpen.value && <AddAssignment />}
+      <SelectBar /><FolderPicker /><NewFolder />
+      <Search />
+      <TourHost />
       <MenuHost />
+      <AskHost />
       <Toasts />
     </div>
+  );
+}
+
+/** Updates: from Classroom, plus grade moves. Just the title until you tap it. */
+function Updates({ onClose }: { onClose: () => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const moves = visibleCourses.value.flatMap(c => {
+    const tl = courseTimeline(c.id), last = tl[tl.length - 1];
+    return last && last.change != null && Math.abs(last.change) >= 0.3 && +new Date(last.at) > now.value - 14 * 864e5
+      ? [{ id: 'g' + c.id, title: `${courseShort(c)} ${last.change > 0 ? 'up' : 'down'} ${Math.abs(last.change).toFixed(1)}, now ${last.percent?.toFixed(1)}%`, body: last.why, at: last.at, url: `/grades/${c.id}`, read: true, icon: last.change > 0 ? 'up' : 'down' }] : [];
+  });
+  const items = [...notifications.value.map(n => ({ id: n.id, title: n.title, body: n.body, at: n.created_at, url: n.url, read: !!n.read_at, icon: n.kind === 'graded' ? 'grades' : n.kind === 'due_changed' ? 'clock' : n.kind === 'new_assignment' ? 'plus' : 'bell' })), ...moves]
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const unread = items.filter(i => !i.read).map(i => i.id);
+  return (
+    <Panel title="Updates" onClose={onClose} actions={unread.length ? <button class="btn small ghost" onClick={() => markRead(unread)}>Mark all read</button> : undefined}>
+      {!items.length ? <p class="small muted">Nothing new.</p> :
+        <div class="notes">{items.map(n => (
+          <div key={n.id} class={'note' + (n.read ? '' : ' unread') + (open === n.id ? ' open' : '')}>
+            <button class="note-h" aria-expanded={open === n.id} onClick={() => { setOpen(open === n.id ? null : n.id); if (!n.read && !n.id.startsWith('g')) markRead([n.id]); }}>
+              <span class="ni"><Icon name={n.icon} /></span><b class="grow">{n.title}</b><span class="xs faint">{ago(n.at, now.value)}</span>
+            </button>
+            {open === n.id && <div class="note-b fade-in"><p class="small muted">{n.body}</p>{n.url && <a class="link" href={href(n.url)} onClick={onClose}>Open</a>}</div>}
+          </div>))}</div>}
+    </Panel>
   );
 }

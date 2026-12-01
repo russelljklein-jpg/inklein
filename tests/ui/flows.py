@@ -2,7 +2,7 @@
 import asyncio, re, sys
 from playwright.async_api import async_playwright, expect
 
-BASE = 'http://localhost:4173/kestrel/?now=2026-12-01T15:00:00-05:00'
+BASE = 'http://localhost:4173/kestrel/?now=2026-12-01T15:00:00-05:00&agreed&notips'
 results = []
 
 async def step(name, coro):
@@ -90,15 +90,14 @@ async def main():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
       row = pg.locator('.task', has_text='Unit 4 Test')
       await row.locator('.t-body').click()
-      await expect(row.locator('.t-why')).to_contain_text('priority')
-      await row.locator('.t-acts button', has_text='Details').click()
       panel = pg.locator('.panel')
-      await expect(panel.get_by_text('Set by your teacher in Classroom')).to_be_visible()
-      await expect(panel.locator('.impact')).to_contain_text('of the class grade')
+      await expect(panel.locator('.facts3')).to_contain_text('set in Classroom')
+      await expect(panel.locator('.facts3')).to_contain_text('of Biology grade')
+      assert await panel.locator('input[aria-label="Due date"]').count() == 0   # imported deadline can't be edited
       await panel.locator('.seg[aria-label=Importance] button', has_text='Critical').click()
       await expect(panel.locator('.seg[aria-label=Importance] button[aria-pressed=true]')).to_have_text('Critical')
       await panel.locator('button[aria-label=Close]').click()
-    await step('row expands with priority reasons; detail shows impact; imported deadline locked', detail_locked_due())
+    await step('tap a task to edit it: time, grade share, locked deadline, importance', detail_locked_due())
 
     async def grade_entry():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(300)
@@ -116,7 +115,8 @@ async def main():
     await step('enter a grade and the class grade recalculates', grade_entry())
 
     async def policy_weights():
-      await pg.locator('button', has_text='Grading policy').click()
+      await pg.locator('button', has_text="How it's graded").click()
+      await expect(pg.locator('.modal', has_text='How Biology is graded')).to_be_visible()
       row = pg.locator('.modal .card').nth(0)
       w = row.locator('input[aria-label="Weight percent"]')
       await w.fill('60'); await w.blur(); await pg.wait_for_timeout(300)
@@ -127,36 +127,59 @@ async def main():
     await step('edit category weights and missing-work policy', policy_weights())
 
     async def what_if():
-      await pg.locator('input[placeholder="93"]').fill('90')
-      txt = await pg.locator('.section', has_text='What if').inner_text()
-      assert 'You need at least' in txt or 'stay at or above' in txt, txt
       before = await pg.locator('.grade-hero .pc').inner_text()
-      await pg.locator('input[placeholder="90"]').fill('100'); await pg.locator('button', has_text='Try it').click()
-      await expect(pg.locator('.grade-hero').get_by_text('What-if')).to_be_visible()
+      wi = pg.locator('.wi', has_text='Lab report: osmosis')     # Unit 4 Test was graded 95 above: 88.5%
+      await wi.locator('input[type=number]').fill('20'); await pg.wait_for_timeout(200)
+      # Labs: (18+20)/40 = 95 → 43.5 + 27 + .2*95 = 89.5
+      await expect(pg.locator('.wi-result')).to_contain_text('89.5%')
+      await wi.locator('input[type=range]').fill('10'); await pg.wait_for_timeout(200)
+      await expect(wi.locator('input[type=number]')).to_have_value('10')
+      await expect(pg.locator('.wi-result')).to_contain_text('84.5%')
       assert await pg.locator('.grade-hero .pc').inner_text() == before   # actual grade untouched
-    await step('what-if shows a target score and never changes the actual grade', what_if())
+      await expect(pg.locator('.standing')).to_contain_text('A- at 90')   # 88.5%: B+, next is A-
+      await expect(pg.locator('tr', has_text='Unit 4 Test').locator('a.row-open')).to_have_attribute('href', re.compile('^https://classroom'))
+    await step('what-if: type or slide, never changes the real grade; cutoffs; Classroom links', what_if())
+
+    async def paste():
+      await pg.locator('.class-hero button[aria-label="More for this class"]').click()
+      await pg.locator('.menu button', has_text='Paste grades').click()
+      await pg.locator('.modal textarea').fill('Unit 4 Test\t91\t100\nPop quiz 4/5')
+      await expect(pg.locator('.modal .pick')).to_have_count(2)
+      await expect(pg.locator('.modal .pick').nth(0)).to_contain_text('Updates')
+      await expect(pg.locator('.modal .pick').nth(1)).to_contain_text('New')
+      await pg.locator('.modal-foot button', has_text='Save 2').click()
+      await expect(pg.locator('.toast', has_text='Saved 2 grades')).to_be_visible()
+      await expect(pg.locator('tr', has_text='Pop quiz')).to_be_visible()
+    await step("paste grades from a teacher's sheet", paste())
 
     async def suggest_and_add():
       await pg.goto(BASE + '#/calendar'); await pg.wait_for_timeout(400)
       n0 = await pg.locator('.ev.session').count()
-      await pg.locator('button', has_text='Suggest times').click()
-      await expect(pg.locator('.ev.suggest').first).to_be_visible()
-      await pg.locator('.ev.suggest .yes').first.click(); await pg.wait_for_timeout(300)
-      assert await pg.locator('.ev.session').count() == n0 + 1
-    await step('suggest study times and accept one', suggest_and_add())
+      await pg.locator('.tool', has_text='Find study times').click()
+      await pg.locator('button', has_text='Find times').click()
+      await expect(pg.locator('.sug').first).to_be_visible()
+      left = await pg.locator('.sug').count()
+      await pg.locator('.sug').first.locator('button', has_text='Add').click(); await pg.wait_for_timeout(300)
+      n1 = await pg.locator('.ev.session').count()
+      assert n1 == n0 + 1, (n0, n1, left)
+      if left > 2:
+        await pg.locator('button', has_text='Add all').click(); await pg.wait_for_timeout(500)
+        await expect(pg.locator('.sug')).to_have_count(0)
+        assert await pg.locator('.ev.session').count() > n1   # this week's blocks are on the calendar
+    await step('find study times: add one, then add all', suggest_and_add())
 
     async def balance():
-      await pg.locator('button', has_text='heavy day').click()
+      await pg.locator('.tool', has_text='Spread out my work').click()
       await expect(pg.locator('.move').first).to_be_visible()
-      title = await pg.locator('.move b').first.inner_text()
+      await expect(pg.locator('.ad-chip.ghost').first).to_be_visible()   # the move shows on the calendar
       await pg.locator('.move button', has_text='Move it').first.click(); await pg.wait_for_timeout(300)
       await expect(pg.locator('.toast', has_text='Planned for').first).to_be_visible()
-      assert title, 'no move'
-    await step('balance my week proposes and applies a move', balance())
+    await step('spread out my work: preview on the calendar, then move', balance())
 
     async def add_assignment():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
       await pg.locator('.fab').click()
+      await pg.locator('.menu button', has_text='Task').click()
       await pg.locator('.modal input[placeholder="Chapter 7 questions"]').fill('Poem analysis')
       await pg.locator('.modal input[type=date]').fill('2026-12-03')
       await pg.locator('.modal-foot button', has_text='Add').click()
@@ -192,10 +215,11 @@ async def main():
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
       row = mp.locator('.task', has_text='Problem set 9')
       await row.locator('.t-body').tap()
-      await row.locator('.t-acts button', has_text='Do tomorrow').tap(); await mp.wait_for_timeout(400)
+      await mp.locator('.panel .qa', has_text='Do tomorrow').tap(); await mp.wait_for_timeout(400)
+      await mp.locator('.panel button[aria-label=Close]').tap(); await mp.wait_for_timeout(300)
       await expect(mp.locator('[data-drop="2026-12-02"] .task', has_text='Problem set 9')).to_be_visible()
       await m.close()
-    await step('phone: tap a task for quick actions', phone())
+    await step('phone: tap a task, then Do tomorrow', phone())
 
     async def finger():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

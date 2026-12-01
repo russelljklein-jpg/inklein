@@ -17,9 +17,12 @@ export interface Profile {
 
 export interface Prefs {
   theme?: 'auto' | 'light' | 'dark';
-  dashboard?: { grades?: boolean; updates?: boolean; week?: boolean };
   notifications?: Record<string, boolean>;
-  planning?: { windows?: ([number, number] | null)[]; dailyBudget?: number[] };
+  planning?: { windows?: ([number, number] | null)[]; dailyBudget?: number[]; breakMin?: number };
+  /** Agreed to the terms (version). */
+  agreed?: { version: number; at: string };
+  showGpa?: boolean;
+  dashboard?: { on?: boolean; widgets?: string[] };
   tips?: Record<string, boolean>;
   dismissed?: Record<string, boolean>;
   look?: Partial<import('../lib/look').LookPrefs>;
@@ -29,19 +32,19 @@ export interface Prefs {
 
 export interface Course {
   id: string; user_id: string; source: 'classroom' | 'manual'; source_id: string | null; name: string; nickname: string | null;
-  section: string | null; teacher: string | null; link: string | null; color: string; term: string | null;
+  section: string | null; teacher: string | null; link: string | null; gradebook_url: string | null; color: string; term: string | null;
   hidden: boolean; archived: boolean; created_at: string; updated_at: string; last_seen_at: string | null;
 }
 
 export interface Policy {
-  course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'manual'; category_average: 'points' | 'mean';
+  course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'standards' | 'manual'; category_average: 'points' | 'mean';
   missing_policy: 'unknown' | 'zero' | 'exclude'; scale: { letter: string; min: number; gpa?: number | null }[]; round_to: number | null;
   manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted'; confidence: number | null;
   document_url: string | null; notes: string | null; updated_at: string;
 }
 
 export interface Category {
-  id: string; user_id: string; course_id: string; name: string; weight: number | null; drop_lowest: number;
+  id: string; user_id: string; course_id: string; name: string; weight: number | null; multiplier: number; drop_lowest: number;
   is_extra_credit: boolean; match_terms: string[]; sort: number;
 }
 
@@ -56,7 +59,7 @@ export interface Assignment {
   importance: Importance | null; importance_source: 'estimated' | 'student' | null;
   est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;
   planned_on: string | null; plan_order: number | null; status: Status; completed_at: string | null; submission_state: string | null; late: boolean | null;
-  counts_for_grade: boolean; hidden: boolean; source_removed: boolean; created_at: string; updated_at: string;
+  counts_for_grade: boolean; hidden: boolean; source_removed: boolean; folder_id: string | null; created_at: string; updated_at: string;
   last_synced_at: string | null; source_updated_at: string | null;
 }
 
@@ -71,7 +74,7 @@ export interface GradeHistory { id: number; course_id: string | null; assignment
 
 export interface Session {
   id: string; user_id: string; assignment_id: string | null; title: string | null; starts_at: string; ends_at: string;
-  source: 'student' | 'suggested' | 'balance'; gcal_event_id: string | null; gcal_synced_at: string | null; created_at: string; updated_at: string;
+  source: 'student' | 'suggested' | 'balance' | 'event'; gcal_event_id: string | null; gcal_synced_at: string | null; created_at: string; updated_at: string;
 }
 
 export interface CalendarRow { calendar_id: string; summary: string | null; color: string | null; is_primary: boolean; is_app: boolean; included: boolean; kind: 'personal' | 'school' }
@@ -90,8 +93,9 @@ export interface Snapshot {
   profile: Profile;
   courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
-  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[];
   settings: Record<string, unknown>;
 }
 
-export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications';
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders';
+export interface Folder { id: string; user_id: string; name: string; course_id: string | null; created_at: string; updated_at: string }

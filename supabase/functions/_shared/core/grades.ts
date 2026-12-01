@@ -12,7 +12,7 @@
  */
 
 export type GradeState = 'graded' | 'missing' | 'exempt' | 'ungraded';
-export type Method = 'unset' | 'weighted' | 'points' | 'manual';
+export type Method = 'unset' | 'weighted' | 'points' | 'standards' | 'manual';
 
 export interface ScaleRow { letter: string; min: number; gpa?: number | null }
 
@@ -24,6 +24,8 @@ export interface Category {
   dropLowest: number;
   /** Counts on top of 100% instead of sharing it. */
   isExtraCredit: boolean;
+  /** Standards-based method: how many times one assessment in this category counts (summative 2, formative 1). */
+  multiplier?: number | null;
 }
 
 export interface Policy {
@@ -89,6 +91,8 @@ export interface CategoryResult {
   counted: number;
   dropped: number;
   isExtraCredit: boolean;
+  /** Standards-based: how many times each item in this category counts. */
+  multiplier?: number;
 }
 
 export interface Result {
@@ -198,7 +202,7 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
 
   const out: ItemResult[] = [];
   const byCat = new Map<string | null, { it: ItemResult; v: Valued }[]>();
-  const useCategories = p.method === 'weighted' || p.categories.length > 0;
+  const useCategories = p.method === 'weighted' || p.method === 'standards' || p.categories.length > 0;
 
   for (const it of items) {
     const base: ItemResult = {
@@ -214,6 +218,10 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
     if (!v) { base.reason = reason ?? null; continue; }
     if (p.method === 'weighted' && !base.categoryId) { base.reason = 'No category, so it isn\'t counted. Pick one.'; continue; }
     base.status = 'counted';
+    if (p.method === 'standards') {
+      const m = Math.max(0, cats.get(base.categoryId ?? '')?.multiplier ?? 1);
+      v.w *= m; v.earned *= m; v.possible *= m; base.weight = r6(base.weight * m);
+    }
     const key = useCategories ? base.categoryId : null;
     if (!byCat.has(key)) byCat.set(key, []);
     byCat.get(key)!.push({ it: base, v });
@@ -245,6 +253,7 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
     earned: r6(list.reduce((a, x) => a + x.v.earned, 0)), possible: r6(list.reduce((a, x) => a + x.v.possible, 0)),
     counted: list.length, dropped: out.filter(i => i.status === 'dropped' && i.categoryId === (c?.id ?? null)).length,
     isExtraCredit: !!c?.isExtraCredit,
+    ...(c?.multiplier != null ? { multiplier: c.multiplier } : {}),
   });
 
   if (p.method === 'weighted') {
@@ -287,6 +296,27 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
     } else if (p.categories.length) {
       explanation.push('No category has a counted grade yet, so there is no overall grade.');
     }
+  } else if (p.method === 'standards') {
+    // Every assessment's percentage is averaged; one in a ×2 category (summative) counts twice as much as one in a ×1 category (formative).
+    const groups = [...p.categories.map(c => ({ c: c as Category | null, list: byCat.get(c.id) ?? [] })), { c: null, list: byCat.get(null) ?? [] }].filter(g => g.c || g.list.length);
+    for (const g of groups) catResults.push({ ...catSummary(g.c, g.list), average: averageOf(g.list.map(x => x.v), 'mean') });
+    const all = groups.flatMap(g => g.list).filter(x => !x.v.ec);
+    const wsum = all.reduce((a, x) => a + x.v.w, 0);
+    percent = averageOf(groups.flatMap(g => g.list).map(x => x.v), 'mean');
+    if (percent != null && wsum > 0) {
+      const parts: string[] = [], nums: string[] = [], dens: string[] = [];
+      for (const [i, g] of groups.entries()) {
+        const cr = catResults[i], reg = g.list.filter(x => !x.v.ec), w = reg.reduce((a, x) => a + x.v.w, 0);
+        if (!reg.length) continue;
+        cr.share = w / wsum; cr.contribution = r6(cr.share * (cr.average ?? 0));
+        const m = g.c?.multiplier ?? 1;
+        parts.push(`${g.c?.name ?? 'Other'}: ${reg.length} graded, averaging ${fmtPct(cr.average, 2)}, each counting ${fmt(m)}×`);
+        nums.push(`${fmt(m)} × ${fmt(r6(reg.reduce((a, x) => a + (x.v.pct ?? 0) * (x.v.w / m), 0)))}`); dens.push(`${fmt(m)} × ${fmt(r6(w / m))}`);
+      }
+      explanation.push(...parts.map(x => x + '.'));
+      explanation.push(`Every assessment's percentage is averaged, each counted by its multiplier: (${nums.join(' + ')}) ÷ (${dens.join(' + ')}) = ${fmtPct(percent, 2)}.`);
+    } else explanation.push('Nothing has been graded yet.');
+    if (byCat.get(null)?.length) notes.add('Assessments with no category count once (1×).');
   } else if (p.method === 'points' || p.method === 'unset') {
     provisional = p.method === 'unset';
     const all = [...byCat.values()].flat();
@@ -382,6 +412,11 @@ export function itemWorth(policy: Policy, items: Item[], id: string): number | n
     const total = items.filter(counts).reduce((a, i) => a + w(i), 0);
     return total > 0 ? r6(w(it) / total) : null;
   }
+  if (policy.method === 'standards') {
+    const mult = (i: Item) => Math.max(0, policy.categories.find(c => c.id === i.categoryId)?.multiplier ?? 1) * (i.weight ?? 1);
+    const total = items.filter(counts).reduce((a, i) => a + mult(i), 0);
+    return total > 0 ? r6(mult(it) / total) : null;
+  }
   if (policy.method !== 'weighted') return null;
   const cat = policy.categories.find(c => c.id === it.categoryId);
   if (!cat || cat.isExtraCredit || !cat.weight) return null;
@@ -469,7 +504,7 @@ export const TEN_POINT_SCALE: ScaleRow[] = [
   { letter: 'A', min: 90, gpa: 4 }, { letter: 'B', min: 80, gpa: 3 }, { letter: 'C', min: 70, gpa: 2 }, { letter: 'D', min: 60, gpa: 1 }, { letter: 'F', min: 0, gpa: 0 },
 ];
 
-export interface Template { id: string; name: string; method: Method; categories: { name: string; weight: number | null; dropLowest?: number; terms: string[] }[] }
+export interface Template { id: string; name: string; method: Method; categories: { name: string; weight: number | null; multiplier?: number; dropLowest?: number; terms: string[] }[] }
 
 export const TEMPLATES: Template[] = [
   { id: 'tests-quizzes-hw', name: 'Tests, quizzes, homework', method: 'weighted', categories: [
@@ -480,6 +515,9 @@ export const TEMPLATES: Template[] = [
     { name: 'Major assessments', weight: 60, terms: ['test', 'exam', 'project', 'essay', 'paper', 'lab report'] },
     { name: 'Minor assessments', weight: 40, terms: ['quiz', 'homework', 'reading', 'check', 'reflection'] }] },
   { id: 'points', name: 'Total points', method: 'points', categories: [] },
+  { id: 'standards', name: 'Standards-based (summatives count double)', method: 'standards', categories: [
+    { name: 'Summative', weight: null, multiplier: 2, terms: ['test', 'exam', 'assessment', 'summative', 'project', 'essay', 'lab report', 'presentation'] },
+    { name: 'Formative', weight: null, multiplier: 1, terms: ['quiz', 'homework', 'hw', 'check', 'formative', 'practice', 'worksheet', 'reading', 'exit ticket'] }] },
 ];
 
 /** Pick a category for new work from its title, using each category's match words. */

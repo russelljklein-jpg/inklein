@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { addAssignment, planFor, removeAssignment, saveGrade, setDone, updateAssignment, deleteGrade } from '../data/actions';
-import { assignments, categories, changes, tz } from '../data/store';
+import { assignments, categories, changes, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
 import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, today, visibleCourses } from '../lib/derive';
 import { addDays, ago, dayLabel, dueText, mins, num } from '../lib/format';
@@ -11,21 +11,23 @@ import { guessDifficulty, guessImportance, estimateMinutes } from '@core/work';
 import { zonedTime } from '@core/dates';
 import { Icon } from '../ui/icons';
 import { Modal, Panel, Seg, type MenuItem } from '../ui/kit';
-import { Bars } from '../ui/bits';
 import { rows } from '../lib/work';
+import { folderPick, moveToFolder, newFolder, startSelect } from './folders';
+import { needLine } from './today';
 import { pctText } from '@core/priority';
 
 export const openAssignment = signal<string | null>(null);
 export const addOpen = signal<Partial<Assignment> | null>(null);
 
 const IMP_LABEL: Record<Importance, string> = { normal: 'Normal', high: 'High', critical: 'Critical' };
+const DIFF: Record<Difficulty, string> = { easy: 'easy', moderate: 'medium', challenging: 'hard' };
 
 export function assignmentMenu(a: Assignment): MenuItem[] {
   const t = today.value;
   const items: MenuItem[] = [
-    { label: 'Open', icon: 'chevron', run: () => (openAssignment.value = a.id) },
+    { label: 'Edit', icon: 'edit', run: () => (openAssignment.value = a.id) },
     { label: a.status === 'done' ? 'Mark not done' : 'Mark done', icon: 'check', run: () => setDone(a, a.status !== 'done') },
-    { sep: true, label: '' }, { heading: true, label: 'Plan to work on it' },
+    { sep: true, label: '' }, { heading: true, label: 'Work on it' },
     { label: 'Today', icon: 'calendar', on: a.planned_on === t, run: () => planFor(a, t) },
     { label: 'Tomorrow', icon: 'calendar', on: a.planned_on === addDays(t, 1), run: () => planFor(a, addDays(t, 1)) },
   ];
@@ -35,7 +37,9 @@ export function assignmentMenu(a: Assignment): MenuItem[] {
   items.push({ sep: true, label: '' }, { heading: true, label: 'Importance' });
   for (const v of ['normal', 'high', 'critical'] as Importance[]) items.push({ label: IMP_LABEL[v], on: a.importance === v, run: () => updateAssignment(a.id, { importance: v, importance_source: 'student' }) });
   items.push({ sep: true, label: '' });
-  if (a.link) items.push({ label: 'Open in Google Classroom', icon: 'external', href: a.link, external: true });
+  if (a.link) items.push({ label: 'Open in Classroom', icon: 'external', href: a.link, external: true });
+  items.push({ label: 'Select', icon: 'check', run: () => startSelect(a.id) });
+  items.push({ label: a.folder_id ? 'Move to another folder…' : 'Add to a folder…', icon: 'folder', run: () => (folderPick.value = [a.id]) });
   items.push(a.source === 'classroom' ? { label: 'Hide from Kestrel', icon: 'eyeoff', danger: true, run: () => removeAssignment(a) } : { label: 'Delete', icon: 'trash', danger: true, run: () => removeAssignment(a) });
   return items;
 }
@@ -62,51 +66,51 @@ function Detail({ a }: { a: Assignment }) {
   const hist = changes.value.filter(x => x.assignment_id === a.id).slice(0, 6);
   const close = () => (openAssignment.value = null);
   const imported = a.source === 'classroom';
+  const r = rows.value.find(x => x.a.id === a.id);
+  const need = r ? needLine(r) : '';
   return (
     <Panel onClose={close} title={<h2 style={{ fontSize: 19, lineHeight: 1.25 }}>{a.title}</h2>}
       sub={<span class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(a.course_id) }} />{courseName(c)}</span>}>
-      <Impact a={a} />
-      <div class="detail-sec">
-        <div class="row" style={{ justifyContent: 'space-between' }}>
-          <Seg label="Status" value={a.status} onChange={v => updateAssignment(a.id, { status: v, completed_at: v === 'done' ? new Date().toISOString() : null })}
-            options={[['todo', 'To do'], ['in_progress', 'Working'], ['done', 'Done']]} />
-          {a.link && <a class="btn small" href={a.link} target="_blank" rel="noopener"><Icon name="external" />Classroom</a>}
-        </div>
-        {a.source_removed && <div class="callout warn"><Icon name="alert" /><div class="grow">This was removed from Google Classroom. It's kept here so nothing you added is lost.</div></div>}
+      <div class="sheet-acts">
+        <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
+        {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
+        {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
+        {a.link && <a class="qa go" href={a.link} target="_blank" rel="noopener"><Icon name="external" />Open in Classroom</a>}
       </div>
+      {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">Removed from Google Classroom. Kept here so nothing you added is lost.</div></div>}
+      <div class="facts3">
+        <div><b>{r?.due ? dueText(a, t, tz.value) : 'No due date'}</b><span>{imported ? <><Icon name="lock" />set in Classroom</> : 'due'}</span></div>
+        <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
+        <div><b>{r?.worth != null ? pctText(r.worth) : '–'}</b><span>{r?.worth != null ? `of ${courseShort(c)} grade` : a.counts_for_grade && c ? 'grade share unknown' : 'not graded'}</span></div>
+      </div>
+      {need && <p class="small" style={{ marginTop: 10 }}>{need}</p>}
 
-      <div class="detail-sec">
-        <div class="kv"><span>Due</span>
-          {imported ? <span><b>{dueText(a, t, tz.value)}</b><br /><span class="lock"><Icon name="lock" />Set by your teacher in Classroom</span></span>
-            : <DueEditor a={a} />}
-        </div>
-        <div class="kv"><span>Plan to work</span>
+      <div class="detail-sec" style={{ marginTop: 14 }}>
+        <h3>Edit</h3>
+        {!imported && <div class="kv"><span>Due</span><DueEditor a={a} /></div>}
+        <div class="kv"><span>Work on it</span>
           <span class="row">
-            <input class="input" type="date" style={{ maxWidth: 170 }} value={a.planned_on ?? ''} aria-label="Plan to work on"
+            <input class="input" type="date" style={{ maxWidth: 170 }} value={a.planned_on ?? ''} aria-label="Work on it"
               onChange={e => planFor(a, (e.target as HTMLInputElement).value || null)} />
             {a.planned_on && <button class="link" onClick={() => planFor(a, null)}>Clear</button>}
           </span>
         </div>
-        <p class="why">Your plan is separate from the deadline. Moving it never changes when the work is due.</p>
-      </div>
-
-      <div class="detail-sec">
+        <div class="kv"><span>How long</span>
+          <span class="row"><MinutesInput value={a.est_minutes} label="Estimated minutes" onSave={v => updateAssignment(a.id, { est_minutes: v, est_source: 'student' })} />
+            {a.est_source !== 'student' && <span class="xs faint" title={est.reason}>estimate</span>}</span>
+        </div>
+        <div class="kv"><span>How hard</span>
+          <Seg label="Difficulty" value={a.difficulty ?? diff.value} onChange={v => updateAssignment(a.id, { difficulty: v as Difficulty, difficulty_source: 'student' })} options={[['easy', 'Easy'], ['moderate', 'Medium'], ['challenging', 'Hard']]} />
+        </div>
         <div class="kv"><span>Importance</span>
-          <span><Seg label="Importance" value={a.importance ?? imp.value} onChange={v => updateAssignment(a.id, { importance: v, importance_source: 'student' })} options={[['normal', 'Normal'], ['high', 'High'], ['critical', 'Critical']]} />
-            {a.importance_source !== 'student' && <p class="why" style={{ marginTop: 4 }}>Suggested: {imp.reason}</p>}</span>
+          <Seg label="Importance" value={a.importance ?? imp.value} onChange={v => updateAssignment(a.id, { importance: v, importance_source: 'student' })} options={[['normal', 'Normal'], ['high', 'High'], ['critical', 'Critical']]} />
         </div>
-        <div class="kv"><span>Difficulty</span>
-          <span><Seg label="Difficulty" value={a.difficulty ?? diff.value} onChange={v => updateAssignment(a.id, { difficulty: v as Difficulty, difficulty_source: 'student' })} options={[['easy', 'Easy'], ['moderate', 'Moderate'], ['challenging', 'Challenging']]} />
-            {a.difficulty_source !== 'student' && <p class="why" style={{ marginTop: 4 }}>Suggested: {diff.reason}</p>}</span>
+        <div class="kv"><span>Folder</span>
+          <select class="input" value={a.folder_id ?? ''} onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v === '+') newFolder.value = { ids: [a.id], course_id: a.course_id }; else moveToFolder([a.id], v || null); }}>
+            <option value="">None</option>{folders.value.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}<option value="+">New folder…</option>
+          </select>
         </div>
-        <div class="kv"><span>Time</span>
-          <span class="row" style={{ flexWrap: 'wrap' }}>
-            <MinutesInput value={a.est_minutes} label="Estimated minutes" onSave={v => updateAssignment(a.id, { est_minutes: v, est_source: 'student' })} />
-            <span class="small muted">{a.est_source === 'student' ? 'your estimate' : 'estimate'}</span>
-          </span>
-        </div>
-        {a.est_source !== 'student' && <p class="why">Estimate: {est.reason} It's a guess; set your own and it'll learn from what you enter.</p>}
-        {a.status === 'done' && <div class="kv"><span>Took</span><span class="row"><MinutesInput value={a.actual_minutes} label="Minutes it took" onSave={v => updateAssignment(a.id, { actual_minutes: v })} /><span class="small muted">helps future estimates</span></span></div>}
+        {a.status === 'done' && <div class="kv"><span>It took</span><MinutesInput value={a.actual_minutes} label="Minutes it took" onSave={v => updateAssignment(a.id, { actual_minutes: v })} /></div>}
       </div>
 
       {a.course_id && (
@@ -142,22 +146,6 @@ function Detail({ a }: { a: Assignment }) {
         </div>
       </div>
     </Panel>
-  );
-}
-
-/** Three numbers that say how much this matters: priority, time, and share of the grade. */
-function Impact({ a }: { a: Assignment }) {
-  const r = rows.value.find(x => x.a.id === a.id);
-  if (!r) return null;
-  return (
-    <div class="detail-sec">
-      <div class="impact">
-        <div title={r.prio.why.join(', ')}><b class="row" style={{ gap: 8 }}><Bars level={r.prio.level} />{r.prio.label}</b><span>priority</span></div>
-        <div><b>{mins(r.minutes)}</b><span>{a.est_source === 'student' ? 'your estimate' : 'estimated'}</span></div>
-        <div><b>{r.worth != null ? pctText(r.worth) : '–'}</b><span>{r.worth != null ? 'of the class grade' : a.counts_for_grade ? 'grade share unknown' : 'not graded'}</span></div>
-      </div>
-      {r.prio.why.length > 0 && <p class="why">{r.prio.label} because: {r.prio.why.join(', ')}.</p>}
-    </div>
   );
 }
 
@@ -274,7 +262,7 @@ export function AddAssignment() {
           <label class="field" style={{ width: 110 }}><span>Points</span><input class="input num" type="number" min={0} step="any" value={points} placeholder="—" onInput={e => setPoints((e.target as HTMLInputElement).value)} /></label>
           <label class="field" style={{ width: 110 }}><span>Minutes</span><input class="input num" type="number" min={1} value={est} placeholder="auto" onInput={e => setEst((e.target as HTMLInputElement).value)} /></label>
         </div>
-        <p class="hint">Points make it count toward the class grade. Leave minutes blank for an estimate.</p>
+        <p class="hint">Add points to count it in the grade.</p>
       </form>
     </Modal>
   );

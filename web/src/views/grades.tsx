@@ -1,16 +1,18 @@
 /** Grades: the current grade up front, then exactly how it was calculated, then every item behind it. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, applyTemplate, deleteCategory, saveCategory, savePolicy } from '../data/actions';
-import { assignments, categories, history } from '../data/store';
+import { addGradeEntry, applyTemplate, deleteCategory, saveCategory, saveGrade, savePolicy, updateCourse } from '../data/actions';
+import { assignments, categories, history, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment } from '../lib/derive';
+import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment, gpa } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
-import { fmt, scoreNeeded, simulate, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result } from '@core/grades';
+import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
+import { similarity } from '@core/work';
+import { parseGrades } from '../lib/paste';
 import { Icon } from '../ui/icons';
-import { Callout, Empty, Modal, Seg, Switch } from '../ui/kit';
+import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
 
@@ -22,7 +24,9 @@ export function Grades({ courseId }: { courseId?: string }) {
   const per = currentPeriod.value;
   return (
     <div ref={root}>
-      <Hero page="grades" title="Grades" sub={`${rows.length} ${rows.length === 1 ? 'class' : 'classes'}${per ? `, ${per.name}` : ''}`} />
+      <Hero page="grades" title="Grades" sub={`${rows.length} ${rows.length === 1 ? 'class' : 'classes'}${per ? `, ${per.name}` : ''}`}>
+        {gpa.value && profile.value?.prefs.showGpa !== false && <div class="gpa"><b class="num" data-count>{gpa.value.value.toFixed(2)}</b><span>GPA, unweighted, {gpa.value.classes} {gpa.value.classes === 1 ? 'class' : 'classes'}</span></div>}
+      </Hero>
       <div class="page">
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
           <div class="class-list stagger">
@@ -46,6 +50,7 @@ export function Grades({ courseId }: { courseId?: string }) {
             })}
           </div>
         )}
+        {rows.length > 0 && <p class="disclaim">Estimates from Classroom and what you've entered. Your teachers' gradebooks are the official grades.</p>}
       </div>
     </div>
   );
@@ -56,64 +61,65 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [hyp, setHyp] = useState<Item[]>([]);
+  const [pasting, setPasting] = useState(false);
   if (!c || !g) return <Empty title="Class not found" />;
   const r = g.result;
-  const sim = hyp.length ? simulate(g.engine, g.items, hyp) : null;
   const miss = missingInfo(courseId);
-  const rng = courseRange(courseId);
   const items = r.items;
   const aById = new Map(assignments.value.map(a => [a.id, a]));
+  const st = r.percent != null ? standing(r.percent, g.engine.scale) : null;
+  const gb = c.gradebook_url;
+  const moreMenu = (e: MouseEvent) => openMenu(e, [
+    ...(gb ? [{ label: 'Open teacher\'s gradebook', icon: 'external', href: gb, external: true }] : []),
+    { label: gb ? 'Change gradebook link' : 'Link teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null }); } },
+    { label: 'Paste grades', icon: 'doc', run: () => setPasting(true) },
+    ...(c.link ? [{ label: 'Open class in Classroom', icon: 'external', href: c.link, external: true }] : []),
+  ]);
   return (
     <div>
       <a class="back" href={href('/grades')}><Icon name="back" />All grades</a>
       <div class="class-hero" style={{ '--c': courseColor(c.id) }}>
-        <div class="grow"><h1>{courseName(c)}</h1><p>{[c.teacher, c.term, g.policy?.method === 'weighted' ? 'Weighted categories' : g.policy?.method === 'points' ? 'Total points' : g.policy?.method === 'manual' ? 'Grade entered by you' : 'Grading policy not set'].filter(Boolean).join(', ')}</p></div>
-        <button class="btn" onClick={() => setPolicyOpen(true)}><Icon name="scale" />Grading policy</button>
+        <div class="grow"><h1>{courseName(c)}</h1><p>{[c.teacher, METHOD_NAME[g.policy?.method ?? 'unset']].filter(Boolean).join(', ')}</p></div>
+        <button class="btn" onClick={() => setPolicyOpen(true)}><Icon name="scale" />How it's graded</button>
         <button class="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />Add grade</button>
+        <button class="iconbtn" aria-label="More for this class" onClick={moreMenu}><Icon name="more" /></button>
+      </div>
+      {gb && <a class="gb-link" href={gb} target="_blank" rel="noopener"><Icon name="external" />Teacher's gradebook</a>}
+
+      {miss.map(m => <div key={m.key} style={{ marginTop: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button></>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button> or <button class="link" onClick={() => setPasting(true)}>paste them</button></>}</Callout></div>)}
+
+      <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
+        <div class={'big-grade' + (r.percent == null ? ' none' : '')}>
+          <span class="letter">{r.letter ?? (r.percent == null ? 'No grade yet' : '–')}</span>
+          {r.percent != null && <span class="pc num" data-count>{pct(r.percent, 2)}</span>}
+          {r.provisional && <span class="badge warn">estimate</span>}
+        </div>
+        {st && <Standing st={st} percent={r.percent!} />}
+        {r.warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
       </div>
 
-      {miss.map(m => <div key={m.key} style={{ marginBottom: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button></>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button></>}</Callout></div>)}
-
-      <div class="card grade-hero">
-        <div>
-          <div class="label" style={{ marginBottom: 6 }}>Current grade{r.provisional ? ' (estimate)' : ''}</div>
-          <div class={'big-grade' + (r.percent == null ? ' none' : '')}>
-            <span class="letter">{r.letter ?? (r.percent == null ? 'No grade yet' : '–')}</span>
-            {r.percent != null && <span class="pc num" data-count>{pct(r.percent, 2)}</span>}
-          </div>
-        </div>
-        <div class="stack" style={{ gap: 6 }}>
-          {r.warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)' }}>{w}</p>)}
-          {rng && rng.remaining > 0 && rng.low != null && <p class="small muted">The {rng.remaining} graded assignment{rng.remaining > 1 ? 's' : ''} not scored yet can move this anywhere from {pct(rng.low)} (all zeros) to {pct(rng.high)} (all perfect).</p>}
-          {sim && <p class="small"><span class="badge accent">What-if</span> With your test scores: <b class="num">{sim.letter} {pct(sim.percent, 2)}</b>. Your actual grade above is unchanged.</p>}
-        </div>
-      </div>
-
-      <details class="calc" open>
-        <summary><Icon name="chevron" />How it's calculated</summary>
-        <Breakdown r={r} />
-      </details>
+      <Categories r={r} st={st} color={courseColor(c.id)} />
+      <WhatIf courseId={courseId} />
 
       <section class="section">
-        <div class="section-head"><h2>Assignments</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
-        {!items.length ? <Empty title="No graded work yet" action={<button class="btn" onClick={() => setAdding(true)}><Icon name="plus" />Add a grade</button>}>Grades from Google Classroom appear here. Teachers who grade elsewhere: add them yourself.</Empty> : (
-          <div class="card" style={{ overflowX: 'auto' }}>
+        <div class="section-head"><h2>Every grade</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
+        {!items.length ? <Empty title="No graded work yet" action={<div class="row" style={{ justifyContent: 'center' }}><button class="btn" onClick={() => setAdding(true)}><Icon name="plus" />Add a grade</button><button class="btn" onClick={() => setPasting(true)}>Paste grades</button></div>}>Grades from Classroom show up here.</Empty> : (
+          <div class="card" style={{ overflow: 'hidden' }}>
             <table class="tbl">
-              <thead><tr><th>Assignment</th><th class="r">Score</th><th class="r">%</th><th class="hide-sm">Category</th><th class="r hide-sm">Weight</th><th class="hide-sm">Date</th><th>Status</th></tr></thead>
+              <thead><tr><th>Assignment</th><th class="r">Score</th><th class="r">%</th><th class="hide-sm">Category</th><th class="hide-sm">Date</th><th>Status</th><th class="r"><span class="sr">Classroom</span></th></tr></thead>
               <tbody>
                 {[...items].reverse().map(it => {
                   const a = aById.get(it.id); const gr = gradeByAssignment.value.get(it.id);
                   const cat = g.engine.categories.find(x => x.id === it.categoryId);
                   return (
                     <tr key={it.id} class={'click' + (it.status !== 'counted' ? ' excluded' : '')} onClick={() => (openAssignment.value = it.id)}>
-                      <td><span class="clip" style={{ display: 'block', maxWidth: 280, fontWeight: 600, color: 'var(--ink)' }}>{it.title}</span></td>
+                      <td style={{ fontWeight: 600, color: 'var(--ink)', overflowWrap: 'anywhere' }}>{it.title}</td>
                       <td class="r num">{it.state === 'graded' ? (it.earned != null ? `${num(it.earned)}/${num(it.possible)}` : (aById.get(it.id) && gr?.letter) || '–') : it.possible ? `–/${num(it.possible)}` : '–'}</td>
                       <td class="r num">{it.percent != null ? pct(it.percent) : '–'}</td>
-                      <td class="hide-sm">{cat?.name ?? <span class="faint">None</span>}</td>
-                      <td class="r num hide-sm">{it.weight !== 1 ? `${fmt(it.weight)}×` : '1×'}</td>
+                      <td class="hide-sm">{cat?.name ?? <span class="faint">None</span>}{g.engine.method === 'standards' && cat ? <span class="faint"> ({fmt(cat.multiplier ?? 1)}×)</span> : null}</td>
                       <td class="hide-sm faint">{a && (a.due_at || a.due_date) ? dayLabel(a.due_date ?? localDate(a.due_at!, tz.value), today.value) : ''}</td>
                       <td><StatusBadge it={it} source={gr?.source} /></td>
+                      <td class="r">{a?.link && <a class="row-open" href={a.link} target="_blank" rel="noopener" aria-label={`Open ${it.title} in Classroom`} title="Open in Classroom" onClick={e => e.stopPropagation()}><Icon name="external" /></a>}</td>
                     </tr>
                   );
                 })}
@@ -123,11 +129,67 @@ function ClassGrade({ courseId }: { courseId: string }) {
         )}
       </section>
 
-      <WhatIf courseId={courseId} hyp={hyp} setHyp={setHyp} />
+      <details class="calc">
+        <summary><Icon name="chevron" />Show the math</summary>
+        <Breakdown r={r} />
+      </details>
       <GradeHistory courseId={courseId} />
+      <p class="disclaim">An estimate from Classroom and what you've entered. Your teacher's gradebook is the official grade.</p>
       {policyOpen && <PolicyEditor courseId={courseId} onClose={() => setPolicyOpen(false)} />}
       {adding && <AddGrade courseId={courseId} onClose={() => setAdding(false)} />}
+      {pasting && <PasteGrades courseId={courseId} onClose={() => setPasting(false)} />}
     </div>
+  );
+}
+
+const METHOD_NAME: Record<string, string> = { weighted: 'Weighted categories', standards: 'Standards-based', points: 'Total points', manual: 'Grade you entered', unset: 'Grading not set up' };
+
+interface St { cur: ScaleRow; up: ScaleRow | null; down: ScaleRow | null; floor: number; ceil: number }
+/** The letter you have, the cutoff that keeps it, and the cutoff for the next one up. */
+function standing(percent: number, scale: ScaleRow[]): St | null {
+  const s = [...scale].sort((a, b) => b.min - a.min);
+  const i = s.findIndex(x => percent >= x.min);
+  if (i < 0) return null;
+  return { cur: s[i], up: i > 0 ? s[i - 1] : null, down: s[i + 1] ?? null, floor: s[i].min, ceil: i > 0 ? s[i - 1].min : 100 };
+}
+
+function Standing({ st, percent }: { st: St; percent: number }) {
+  const pos = Math.max(0, Math.min(1, (percent - st.floor) / Math.max(0.01, st.ceil - st.floor)));
+  return (
+    <div class="standing">
+      <div class="st-track"><i style={{ width: `${pos * 100}%` }} /><b style={{ left: `${pos * 100}%` }} /></div>
+      <div class="st-ends">
+        <span>{st.down ? <>{st.down.letter} below <b>{fmt(st.floor)}</b></> : <>{st.cur.letter} from <b>{fmt(st.floor)}</b></>}</span>
+        <span class="r">{st.up ? <>{st.up.letter} at <b>{fmt(st.ceil)}</b></> : <b>100</b>}</span>
+      </div>
+      <p class="small">{percent - st.floor < 0.01 ? <>Right at the {st.cur.letter} cutoff</> : <><b>{fmt(percent - st.floor, 1)}</b> above the {st.cur.letter} cutoff</>}{st.up && <>, <b>{fmt(st.ceil - percent, 1)}</b> to {st.up.letter}</>}.</p>
+    </div>
+  );
+}
+
+/** Each category as a bar (50–100%), with the class's cutoffs marked. */
+function Categories({ r, st, color }: { r: Result; st: St | null; color: string }) {
+  const cats = r.categories.filter(c => c.id && (c.counted || c.weight));
+  if (!cats.length || (r.method !== 'weighted' && r.method !== 'standards')) return null;
+  const x = (v: number) => Math.max(0, Math.min(100, (v - 50) * 2));
+  return (
+    <section class="section">
+      <div class="section-head"><h2>{r.method === 'standards' ? 'Summative and formative' : 'Categories'}</h2></div>
+      <div class="cats card pad" style={{ '--c': color }}>
+        {cats.map(c => (
+          <div key={c.id} class="cat">
+            <span class="cat-n"><b>{c.name}</b><small>{r.method === 'standards' ? `each counts ${fmt(c.multiplier ?? 1)}×` : `${fmt(c.weight)}% of grade`}{c.counted ? `, ${c.counted} graded` : ''}</small></span>
+            <span class="cat-track">
+              <i style={{ width: `${c.average == null ? 0 : x(c.average)}%` }} />
+              {st && <em class="mk" style={{ left: `${x(st.floor)}%` }} title={`${st.cur.letter} cutoff, ${fmt(st.floor)}`} />}
+              {st?.up && <em class="mk up" style={{ left: `${x(st.ceil)}%` }} title={`${st.up.letter} cutoff, ${fmt(st.ceil)}`} />}
+            </span>
+            <b class="cat-v num">{c.average != null ? pct(c.average) : '–'}</b>
+          </div>
+        ))}
+        {st && <p class="xs faint">Lines: {st.cur.letter} at {fmt(st.floor)}{st.up ? `, ${st.up.letter} at ${fmt(st.ceil)}` : ''}. Bars start at 50%.</p>}
+      </div>
+    </section>
   );
 }
 
@@ -167,48 +229,92 @@ export function Breakdown({ r }: { r: Result }) {
       </>}
       <ul class="explain">{r.explanation.map((e, i) => <li key={i}>{e}</li>)}</ul>
       {r.assumptions.length > 0 && <div class="stack" style={{ gap: 4 }}><div class="label">Assumptions</div>{r.assumptions.map((a, i) => <p key={i} class="small muted">{a}</p>)}</div>}
-      {r.letter && <p class="small muted">The letter comes from this class's scale. Change the scale in Grading policy.</p>}
+      {r.letter && <p class="small muted">The letter comes from this class's scale.</p>}
     </div>
   );
 }
 
-function WhatIf({ courseId, hyp, setHyp }: { courseId: string; hyp: Item[]; setHyp: (h: Item[]) => void }) {
+/** Try scores on work that isn't graded yet: slide or type. Nothing is saved; your real grade doesn't change. */
+function WhatIf({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId)!;
-  const cats = g.engine.categories.filter(c => !c.isExtraCredit);
-  const [target, setTarget] = useState('');
-  const [cat, setCat] = useState(cats[0]?.id ?? '');
-  const [poss, setPoss] = useState('100');
-  const [score, setScore] = useState('');
+  const [vals, setVals] = useState<Record<string, number>>({});
+  const [extra, setExtra] = useState<{ cat: string; poss: number; score: number }[]>([]);
   if (g.engine.method === 'manual') return null;
-  const need = target && poss ? scoreNeeded(g.engine, [...g.items, ...hyp], Number(target), { categoryId: cat || null, possible: Number(poss) }) : null;
-  const add = () => {
-    if (score === '' || !poss) return;
-    setHyp([...hyp, { id: 'h' + Date.now(), title: `What-if ${hyp.length + 1}`, categoryId: cat || null, date: null, state: 'graded', earned: Number(score), possible: Number(poss), hypothetical: true }]);
-    setScore('');
-  };
+  const pending = g.result.items.filter(i => i.state === 'ungraded' && (i.possible ?? 0) > 0);
+  const cats = g.engine.categories.filter(c => !c.isExtraCredit);
+  const items: Item[] = [
+    ...g.items.map(i => (vals[i.id] != null ? { ...i, state: 'graded' as const, earned: vals[i.id], hypothetical: true } : i)),
+    ...extra.map((e, k) => ({ id: 'x' + k, title: 'Made-up', categoryId: e.cat || null, date: null, state: 'graded' as const, earned: e.score, possible: e.poss, hypothetical: true })),
+  ];
+  const tried = Object.keys(vals).length + extra.length;
+  const sim = tried ? calculate(g.engine, items) : null;
+  const keep = g.result.letter ? g.engine.scale.find(s => s.letter === g.result.letter) : null;
+  if (!pending.length && !cats.length) return null;
   return (
-    <section class="section">
-      <div class="section-head"><h2>What if…</h2>{hyp.length > 0 && <button class="link" onClick={() => setHyp([])}>Clear what-ifs</button>}</div>
+    <section class="section whatif">
+      <div class="section-head"><h2>What if</h2>{tried > 0 && <button class="link" onClick={() => { setVals({}); setExtra([]); }}>Reset</button>}</div>
       <div class="card pad stack">
-        <p class="small muted">Try scores without changing your real grades. Nothing here is saved.</p>
-        <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
-          {cats.length > 0 && <label class="field"><span>Category</span><select class="input" value={cat} onChange={e => setCat((e.target as HTMLSelectElement).value)}>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
-          <label class="field" style={{ width: 110 }}><span>Out of</span><input class="input num" type="number" min={1} value={poss} onInput={e => setPoss((e.target as HTMLInputElement).value)} /></label>
-          <label class="field" style={{ width: 110 }}><span>If I get</span><input class="input num" type="number" min={0} step="any" value={score} placeholder="90" onInput={e => setScore((e.target as HTMLInputElement).value)} onKeyDown={e => e.key === 'Enter' && add()} /></label>
-          <button class="btn" onClick={add} disabled={score === ''}>Try it</button>
+        <div class={'wi-result' + (sim ? ' on' : '')}>
+          {sim ? <>Grade would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{g.result.percent != null && sim.percent != null && <span class={sim.percent >= g.result.percent ? 'trend up' : 'trend down'}> {sim.percent >= g.result.percent ? '▲' : '▼'} {Math.abs(sim.percent - g.result.percent).toFixed(2)}</span>}</> : 'Slide or type a score below.'}
         </div>
-        {hyp.length > 0 && <div class="small">{hyp.map(h => <span key={h.id} class="badge accent" style={{ marginRight: 6 }}>{num(h.earned)}/{num(h.possible)} {cats.find(c => c.id === h.categoryId)?.name ?? ''}</span>)}</div>}
-        <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end', borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-          <label class="field" style={{ width: 150 }}><span>To reach (%)</span><input class="input num" type="number" min={0} max={150} step="any" value={target} placeholder="93" onInput={e => setTarget((e.target as HTMLInputElement).value)} /></label>
-          <p class="grow small" style={{ paddingBottom: 9 }}>
-            {!need ? 'Enter a target to see the score you need on the next one.' :
-              need.status === 'already' ? <>You'll stay at or above {target}% even with a 0 on it (it would leave you at {pct(need.atZero)}).</> :
-              need.status === 'impossible' ? <>Not reachable with one {poss}-point assignment. A perfect score gets you to {pct(need.atFull)}.</> :
-              <>You need at least <b class="num">{fmt(need.earned)}/{poss}</b> ({pct(need.percent)}) on the next {cats.find(c => c.id === cat)?.name.toLowerCase().replace(/s$/, '') ?? 'assignment'}.</>}
-          </p>
-        </div>
+        {pending.map(it => {
+          const v = vals[it.id], poss = it.possible!;
+          const need = keep ? scoreNeeded(g.engine, g.items.filter(x => x.id !== it.id), keep.min, { categoryId: it.categoryId, possible: poss }) : null;
+          const set = (n: number | null) => { const nv = { ...vals }; if (n == null || Number.isNaN(n)) delete nv[it.id]; else nv[it.id] = Math.max(0, Math.min(poss * 1.5, n)); setVals(nv); };
+          return (
+            <div key={it.id} class="wi">
+              <div class="wi-top"><span class="grow">{it.title}</span>
+                <input class="input num wi-in" type="number" min={0} step="any" value={v ?? ''} placeholder="–" aria-label={`Score on ${it.title}`} onInput={e => { const x = (e.target as HTMLInputElement).value; set(x === '' ? null : Number(x)); }} />
+                <span class="faint num">/ {num(poss)}</span></div>
+              <input type="range" class={'range' + (v == null ? ' unset' : '')} min={0} max={poss} step={poss > 20 ? 1 : 0.5} value={v ?? poss} aria-label={`Slide score on ${it.title}`} onInput={e => set(Number((e.target as HTMLInputElement).value))} />
+              {need && keep && <small class="faint">{need.status === 'already' ? `Your ${keep.letter} is safe whatever you get.` : need.status === 'impossible' ? `This alone can't hold your ${keep.letter}.` : `${fmt(need.earned)}/${num(poss)} or better keeps your ${keep.letter}.`}</small>}
+            </div>
+          );
+        })}
+        {extra.map((e, k) => (
+          <div key={'x' + k} class="wi">
+            <div class="wi-top"><span class="grow">Made-up {cats.find(c => c.id === e.cat)?.name.toLowerCase().replace(/s$/, '') ?? 'assignment'}</span>
+              <input class="input num wi-in" type="number" min={0} step="any" value={e.score} aria-label="Made-up score" onInput={ev => setExtra(extra.map((x, j) => (j === k ? { ...x, score: Number((ev.target as HTMLInputElement).value) || 0 } : x)))} />
+              <span class="faint num">/ {e.poss}</span><button class="iconbtn" aria-label="Remove" onClick={() => setExtra(extra.filter((_, j) => j !== k))}><Icon name="close" /></button></div>
+            <input type="range" class="range" min={0} max={e.poss} step={1} value={e.score} aria-label="Slide made-up score" onInput={ev => setExtra(extra.map((x, j) => (j === k ? { ...x, score: Number((ev.target as HTMLInputElement).value) } : x)))} />
+          </div>
+        ))}
+        <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => setExtra([...extra, { cat: cats.find(c => /test|summative|major/i.test(c.name))?.id ?? cats[0]?.id ?? '', poss: 100, score: 85 }])}><Icon name="plus" />Try a made-up {cats.find(c => /test|summative|major/i.test(c.name))?.name.toLowerCase().replace(/s$/, '') ?? 'assignment'}</button>
       </div>
     </section>
+  );
+}
+
+/** Paste grades copied from a teacher's Google Sheet or gradebook site; check the matches; save. */
+function PasteGrades({ courseId, onClose }: { courseId: string; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [skip, setSkip] = useState<Set<number>>(new Set());
+  const mine = assignments.value.filter(a => a.course_id === courseId);
+  const rows = parseGrades(text).map(p => {
+    const best = mine.map(a => ({ a, s: similarity(a.title, p.title) })).sort((x, y) => y.s - x.s)[0];
+    return { p, match: best && best.s >= 0.6 ? best.a : null };
+  });
+  const save = async () => {
+    let n = 0;
+    for (const [i, r] of rows.entries()) {
+      if (skip.has(i)) continue;
+      if (r.match) await saveGrade(r.match, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible });
+      else await addGradeEntry(courseId, r.p.title, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible }, null, today.value);
+      n++;
+    }
+    toast(`Saved ${n} grade${n === 1 ? '' : 's'}`);
+    onClose();
+  };
+  const go = rows.length - skip.size;
+  return (
+    <Modal title="Paste grades" onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={!go} onClick={save}>Save {go || ''}</button></>}>
+      <p class="small muted">Copy rows from your teacher's sheet or site.</p>
+      <textarea class="input" rows={5} value={text} placeholder={'Quiz 3\t18\t20\nLab report 45/50'} onInput={e => { setText((e.target as HTMLTextAreaElement).value); setSkip(new Set()); }} />
+      {rows.length > 0 && <div class="picklist">{rows.map((r, i) => (
+        <label key={i} class="pick"><input type="checkbox" checked={!skip.has(i)} onChange={() => { const s = new Set(skip); if (s.has(i)) s.delete(i); else s.add(i); setSkip(s); }} />
+          <span class="grow"><b>{r.p.title}</b> <span class="num">{num(r.p.earned)}/{num(r.p.possible)}</span><br /><small class="faint">{r.match ? `Updates “${r.match.title}”` : 'New'}</small></span></label>))}</div>}
+      {text && !rows.length && <p class="small" style={{ color: 'var(--warn)' }}>No scores found. Each line needs a name and a score, like “Quiz 3 18/20”.</p>}
+    </Modal>
   );
 }
 
@@ -231,6 +337,13 @@ function GradeHistory({ courseId }: { courseId: string }) {
 // ---------------------------------------------------------------------------
 // Policy editor
 // ---------------------------------------------------------------------------
+const METHODS: [string, string, string][] = [
+  ['weighted', 'Weighted categories', 'Tests 50%, homework 20%…'],
+  ['standards', 'Standards-based', 'Summatives count double formatives'],
+  ['points', 'Total points', 'Points earned ÷ points possible'],
+  ['manual', 'I\'ll enter the grade', 'Type the grade from your teacher'],
+];
+
 function PolicyEditor({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const g = courseGrades.value.get(courseId)!;
   const p = g.policy;
@@ -238,69 +351,79 @@ function PolicyEditor({ courseId, onClose }: { courseId: string; onClose: () => 
   const method = p?.method ?? 'unset';
   const total = cats.filter(c => !c.is_extra_credit).reduce((s, c) => s + Number(c.weight ?? 0), 0);
   const uncategorized = assignments.value.filter(a => a.course_id === courseId && a.counts_for_grade && !a.category_id && gradeByAssignment.value.has(a.id)).length;
+  const pick = (m: string) => {
+    if (m === 'standards' && !cats.some(c => Number(c.multiplier) !== 1)) applyTemplate(courseId, 'standards');
+    else savePolicy(courseId, { method: m as 'weighted', ...(m === 'standards' ? { category_average: 'mean' as const } : {}) });
+  };
+  const usesCats = method === 'weighted' || method === 'standards';
   return (
-    <Modal title={`Grading policy: ${courseShort(g.course)}`} onClose={onClose} foot={<button class="btn primary" onClick={onClose}>Done</button>}>
-      <p class="small muted">Use what your syllabus says. Every change recalculates the grade right away.</p>
-      <div class="field"><span>How is this class graded?</span>
-        <Seg label="Method" value={method === 'unset' ? 'points' : method} onChange={v => savePolicy(courseId, { method: v })}
-          options={[['weighted', 'Weighted categories'], ['points', 'Total points'], ['manual', 'I\'ll enter it']]} />
-        {method === 'unset' && <p class="hint">Not set yet. Showing a points total until you choose.</p>}
+    <Modal title={`How ${courseShort(g.course)} is graded`} onClose={onClose} foot={<button class="btn primary" onClick={onClose}>Done</button>}>
+      <div class="choices" role="radiogroup" aria-label="Method">
+        {METHODS.map(([v, l, d]) => <button key={v} role="radio" aria-checked={method === v} class="choice" onClick={() => pick(v)}><b>{l}</b><span>{d}</span></button>)}
       </div>
       {method === 'manual' && (
         <div class="row">
           <label class="field grow"><span>Letter</span><select class="input" value={p?.manual_letter ?? ''} onChange={e => savePolicy(courseId, { manual_letter: (e.target as HTMLSelectElement).value || null, manual_percent: null })}>
             <option value="">—</option>{(p?.scale ?? DEFAULT_SCALE).map(s => <option key={s.letter}>{s.letter}</option>)}</select></label>
-          <label class="field" style={{ width: 130 }}><span>or percent</span><input class="input num" type="number" step="any" value={p?.manual_percent ?? ''} onChange={e => { const v = (e.target as HTMLInputElement).value; savePolicy(courseId, { manual_percent: v === '' ? null : Number(v) }); }} /></label>
+          <label class="field" style={{ width: 120 }}><span>or percent</span><input class="input num" type="number" step="any" value={p?.manual_percent ?? ''} onChange={e => { const v = (e.target as HTMLInputElement).value; savePolicy(courseId, { manual_percent: v === '' ? null : Number(v) }); }} /></label>
         </div>
       )}
-      {method === 'weighted' && (
+      {usesCats && (
         <div class="stack" style={{ gap: 8 }}>
-          <div class="row"><span class="label grow">Categories</span><span class={'small num ' + (Math.abs(total - 100) > 0.01 ? '' : 'muted')} style={Math.abs(total - 100) > 0.01 ? { color: 'var(--warn)' } : undefined}>Total {fmt(total)}%</span></div>
-          {cats.map(c => <CategoryRow key={c.id} c={c} />)}
-          <div class="row">
-            <button class="btn small" onClick={() => saveCategory({ course_id: courseId, name: `Category ${cats.length + 1}`, weight: 0 })}><Icon name="plus" />Add category</button>
-            <span class="grow" />
-            <select class="input" style={{ width: 'auto', height: 30, fontSize: 13 }} value="" onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v && confirm('Replace this class\'s categories with the template?')) applyTemplate(courseId, v); }}>
-              <option value="">Start from a template…</option>{TEMPLATES.filter(t => t.method === 'weighted').map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+          <div class="row"><span class="label grow">{method === 'standards' ? 'Kinds of assessment' : 'Categories'}</span>
+            {method === 'weighted' && <span class="small num" style={Math.abs(total - 100) > 0.01 ? { color: 'var(--warn)', fontWeight: 700 } : { color: 'var(--ink-3)' }}>Total {fmt(total)}%</span>}</div>
+          {cats.map(c => <CategoryRow key={c.id} c={c} standards={method === 'standards'} />)}
+          <div class="row" style={{ flexWrap: 'wrap' }}>
+            <button class="btn small" onClick={() => saveCategory({ course_id: courseId, name: method === 'standards' ? 'New kind' : `Category ${cats.length + 1}`, weight: method === 'standards' ? null : 0, multiplier: 1 })}><Icon name="plus" />Add</button>
+            {method === 'weighted' && <select class="input" style={{ width: 'auto', height: 32, fontSize: 13 }} value="" aria-label="Start from a template" onChange={async e => { const v = (e.target as HTMLSelectElement).value; if (v && await askConfirm('Replace this class\'s categories?', { ok: 'Replace' })) applyTemplate(courseId, v); }}>
+              <option value="">Use a template…</option>{TEMPLATES.filter(t => t.method === 'weighted').map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>}
           </div>
-          {uncategorized > 0 && <Callout tone="warn">{uncategorized} graded assignment{uncategorized > 1 ? 's have' : ' has'} no category and won't count. Open each one to pick a category.</Callout>}
+          {uncategorized > 0 && <Callout tone="warn">{uncategorized} graded assignment{uncategorized > 1 ? 's have' : ' has'} no {method === 'standards' ? 'kind' : 'category'}{method === 'weighted' ? ' and won\'t count' : ' and counts 1×'}.</Callout>}
         </div>
       )}
       {method !== 'manual' && <>
         <div class="field"><span>Missing work</span>
           <Seg label="Missing work" value={p?.missing_policy ?? 'unknown'} onChange={v => savePolicy(courseId, { missing_policy: v })}
             options={[['unknown', 'Not sure'], ['zero', 'Counts as 0'], ['exclude', 'Not counted']]} />
-          <p class="hint">“Not sure” leaves missing work out and shows what the grade would be if it counted as zero.</p>
         </div>
-        <div class="field"><span>Inside a category</span>
+        {method !== 'standards' && <div class="field"><span>Inside a category</span>
           <Seg label="Category average" value={p?.category_average ?? 'points'} onChange={v => savePolicy(courseId, { category_average: v })}
-            options={[['points', 'Add up points'], ['mean', 'Average percentages']]} />
-          <p class="hint">Most teachers add up points (a 100-point test counts more than a 10-point quiz). Some average each assignment's percentage equally.</p>
-        </div>
+            options={[['points', 'Add up points'], ['mean', 'Average the percents']]} />
+        </div>}
       </>}
       <ScaleEditor courseId={courseId} />
     </Modal>
   );
 }
 
-function CategoryRow({ c }: { c: Category }) {
-  const [name, setName] = useState(c.name), [w, setW] = useState(c.weight == null ? '' : String(c.weight)), [terms, setTerms] = useState(c.match_terms.join(', '));
+function CategoryRow({ c, standards }: { c: Category; standards: boolean }) {
+  const [name, setName] = useState(c.name), [w, setW] = useState(c.weight == null ? '' : String(c.weight)), [m, setM] = useState(String(c.multiplier ?? 1)), [terms, setTerms] = useState(c.match_terms.join(', '));
+  const [more, setMore] = useState(false);
   return (
     <div class="card" style={{ padding: 10 }}>
       <div class="row">
-        <input class="input grow" aria-label="Category name" value={name} onInput={e => setName((e.target as HTMLInputElement).value)} onBlur={() => name.trim() && name !== c.name && saveCategory({ ...c, name: name.trim() })} />
-        <input class="input num" style={{ width: 76 }} type="number" min={0} max={100} step="any" aria-label="Weight percent" value={w} onInput={e => setW((e.target as HTMLInputElement).value)} onBlur={() => saveCategory({ ...c, weight: w === '' ? null : Number(w) })} />
-        <span class="faint">%</span>
-        <button class="iconbtn" aria-label={`Delete ${c.name}`} onClick={() => confirm(`Delete ${c.name}? Its assignments will have no category.`) && deleteCategory(c.id)}><Icon name="trash" /></button>
+        <input class="input grow" aria-label="Name" value={name} onInput={e => setName((e.target as HTMLInputElement).value)} onBlur={() => name.trim() && name !== c.name && saveCategory({ ...c, name: name.trim() })} />
+        {standards ? <>
+          <span class="faint small">counts</span>
+          <input class="input num" style={{ width: 64 }} type="number" min={0.5} max={20} step={0.5} aria-label="Counts how many times" value={m} onInput={e => setM((e.target as HTMLInputElement).value)} onBlur={() => Number(m) > 0 && saveCategory({ ...c, multiplier: Number(m) })} />
+          <span class="faint">×</span>
+        </> : <>
+          <input class="input num" style={{ width: 72 }} type="number" min={0} max={100} step="any" aria-label="Weight percent" value={w} onInput={e => setW((e.target as HTMLInputElement).value)} onBlur={() => saveCategory({ ...c, weight: w === '' ? null : Number(w) })} />
+          <span class="faint">%</span>
+        </>}
+        <button class="iconbtn" aria-label={`More for ${c.name}`} aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" /></button>
       </div>
-      <div class="row small muted" style={{ marginTop: 8, flexWrap: 'wrap', gap: 14 }}>
-        <label class="row" style={{ gap: 6 }}>Drop lowest <input class="input num" type="number" min={0} max={20} style={{ width: 56, height: 28 }} value={c.drop_lowest} onChange={e => saveCategory({ ...c, drop_lowest: Number((e.target as HTMLInputElement).value) || 0 })} /></label>
-        <label class="row" style={{ gap: 6 }}><input type="checkbox" checked={c.is_extra_credit} onChange={e => saveCategory({ ...c, is_extra_credit: (e.target as HTMLInputElement).checked })} />Extra credit (on top of 100%)</label>
-      </div>
-      <label class="row small muted" style={{ marginTop: 8, gap: 6 }}>Words that sort new work here
-        <input class="input grow" style={{ height: 28 }} value={terms} placeholder="test, exam" onInput={e => setTerms((e.target as HTMLInputElement).value)}
-          onBlur={() => saveCategory({ ...c, match_terms: terms.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) })} /></label>
+      {more && <div class="stack" style={{ gap: 8, marginTop: 10 }}>
+        <div class="row small" style={{ flexWrap: 'wrap', gap: 14 }}>
+          <label class="row" style={{ gap: 6 }}>Drop lowest <input class="input num" type="number" min={0} max={20} style={{ width: 56, height: 30 }} value={c.drop_lowest} onChange={e => saveCategory({ ...c, drop_lowest: Number((e.target as HTMLInputElement).value) || 0 })} /></label>
+          {!standards && <label class="row" style={{ gap: 6 }}><input type="checkbox" checked={c.is_extra_credit} onChange={e => saveCategory({ ...c, is_extra_credit: (e.target as HTMLInputElement).checked })} />Extra credit</label>}
+        </div>
+        <label class="field"><span>Words that sort new work here</span>
+          <input class="input" value={terms} placeholder="test, exam" onInput={e => setTerms((e.target as HTMLInputElement).value)}
+            onBlur={() => saveCategory({ ...c, match_terms: terms.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) })} /></label>
+        <button class="btn small danger" style={{ justifySelf: 'start' }} onClick={async () => (await askConfirm(`Delete ${c.name}?`, { ok: 'Delete', danger: true })) && deleteCategory(c.id)}><Icon name="trash" />Delete</button>
+      </div>}
     </div>
   );
 }

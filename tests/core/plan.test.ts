@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { localDate, zonedTime, weekStart, weekDays, dueDay, addDays } from '../../supabase/functions/_shared/core/dates';
 import { guessKind, guessImportance, estimateMinutes, findDuplicate, similarity } from '../../supabase/functions/_shared/core/work';
-import { suggestSessions, balanceWeek, weekLoad, workDay, DEFAULT_PREFS, type WeekItem } from '../../supabase/functions/_shared/core/plan';
+import { suggestSessions, balanceWeek, weekLoad, workDay, spreadWork, DEFAULT_PREFS, type WeekItem } from '../../supabase/functions/_shared/core/plan';
 
 const tz = 'America/New_York';
 
@@ -105,5 +105,22 @@ describe('balance my week', () => {
     const r = balanceWeek(items, days, today, DEFAULT_PREFS);
     expect(r.moves[0].itemId).toBe('auto');
     expect(weekLoad(items, days, today, DEFAULT_PREFS).find(d => d.day === '2026-12-03')!.minutes).toBe(220);
+  });
+});
+
+describe('spreadWork', () => {
+  const days = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+  const w = (id: string, dueDay: string, minutes: number, more = {}) => ({ id, title: id, dueDay, plannedOn: null, minutes, importance: 'normal' as const, done: false, ...more });
+  it('moves work off the fullest day to a lighter day before it is due', () => {
+    // All three sit on Thursday (due Friday). Mon is past, so Tue/Wed can take some.
+    const r = spreadWork([w('a', '2026-12-04', 60), w('b', '2026-12-04', 60), w('c', '2026-12-04', 60)], days, '2026-12-01');
+    expect(r.before.find(d => d.day === '2026-12-03')!.minutes).toBe(180);
+    expect(r.after.filter(d => d.day >= '2026-12-01').map(d => d.minutes)).toEqual([60, 60, 60, 0]);
+    expect(r.moves).toHaveLength(2);
+  });
+  it('never past the due date and never something you placed', () => {
+    const r = spreadWork([w('a', '2026-12-02', 90), w('b', '2026-12-02', 90, { plannedOn: '2026-12-01', studentPlanned: true })], days, '2026-12-01');
+    // a sits on Tue (day before Wed due); b is yours on Tue. a may only go to Wed (its due day).
+    expect(r.moves.map(m => [m.itemId, m.to])).toEqual([['a', '2026-12-02']]);
   });
 });

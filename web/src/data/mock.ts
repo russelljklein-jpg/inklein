@@ -5,7 +5,7 @@
  */
 import type { AuthUser, Backend } from './backend';
 import { BackendError } from './backend';
-import type { Assignment, Category, Course, Grade, Policy, Snapshot, Table } from './types';
+import type { Assignment, Category, Course, Grade, Policy, Prefs, Snapshot, Table } from './types';
 import { DEFAULT_SCALE } from '@core/grades';
 
 let n = 0;
@@ -19,7 +19,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   const snap: Snapshot = seed(NOW, U, !!opts.empty);
   const tableOf: Record<Table, keyof Snapshot> = {
     profiles: 'profile', courses: 'courses', grading_policies: 'policies', grading_categories: 'categories', grading_periods: 'periods',
-    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications',
+    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders',
   };
   const list = (t: Table) => snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
@@ -42,7 +42,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     },
     async update<T>(table: Table, match: Record<string, string>, patch: Partial<T>) {
       await delay();
-      if (table === 'profiles') { Object.assign(snap.profile, patch); return structuredClone(snap.profile) as T; }
+      if (table === 'profiles') { Object.assign(snap.profile, patch); try { localStorage.setItem('kestrel.mock.prefs', JSON.stringify(snap.profile.prefs)); } catch { /* fine */ } return structuredClone(snap.profile) as T; }
       const row = list(table).find(r => matches(r, match));
       if (!row) throw new BackendError('Not found');
       const p = patch as Record<string, unknown>;
@@ -83,17 +83,17 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
     const at = (days: number, h = 23, m = h === 23 ? 59 : 0) => { const d = new Date(+day0 + days * D); d.setHours(h, m, 0, 0); return iso(+d); };
     const dateOnly = (days: number) => { const d = new Date(+day0 + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: 'student' as const, status: 'active' as const, prefs: {}, onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
-    const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], settings: { features: { insights: true } } };
+    const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: 'student' as const, status: 'active' as const, prefs: mockPrefs(), onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
+    const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], folders: [], settings: { features: { insights: true } } };
     if (empty) return s;
     const course = (name: string, color: string, extra: Partial<Course> = {}): Course => {
-      const c: Course = { id: id(), user_id: uid, source: 'classroom', source_id: id(), name, nickname: null, section: null, teacher: null, link: 'https://classroom.google.com/', color, term: null, hidden: false, archived: false, created_at: iso(now - 90 * D), updated_at: iso(now), last_seen_at: iso(now), ...extra };
+      const c: Course = { id: id(), user_id: uid, source: 'classroom', source_id: id(), name, nickname: null, section: null, teacher: null, link: 'https://classroom.google.com/', gradebook_url: null, color, term: null, hidden: false, archived: false, created_at: iso(now - 90 * D), updated_at: iso(now), last_seen_at: iso(now), ...extra };
       s.courses.push(c); return c;
     };
     const policy = (c: Course, p: Partial<Policy>) => s.policies.push({ course_id: c.id, user_id: uid, method: 'unset', category_average: 'points', missing_policy: 'unknown', scale: DEFAULT_SCALE, round_to: null, manual_percent: null, manual_letter: null, source: 'manual', confidence: null, document_url: null, notes: null, updated_at: iso(now), ...p });
-    const cat = (c: Course, name: string, weight: number | null, terms: string[], drop = 0): Category => { const x: Category = { id: id(), user_id: uid, course_id: c.id, name, weight, drop_lowest: drop, is_extra_credit: false, match_terms: terms, sort: s.categories.length }; s.categories.push(x); return x; };
+    const cat = (c: Course, name: string, weight: number | null, terms: string[], drop = 0, multiplier = 1): Category => { const x: Category = { id: id(), user_id: uid, course_id: c.id, name, weight, multiplier, drop_lowest: drop, is_extra_credit: false, match_terms: terms, sort: s.categories.length }; s.categories.push(x); return x; };
     const work = (c: Course, title: string, due: { at?: string; date?: string } | null, more: Partial<Assignment> = {}, grade?: Partial<Grade>) => {
-      const a: Assignment = { id: id(), user_id: uid, course_id: c.id, source: 'classroom', source_id: id(), title, description: null, link: 'https://classroom.google.com/', materials: [], work_type: 'ASSIGNMENT', kind: 'assignment', due_at: due?.at ?? null, due_date: due?.date ?? null, max_points: grade?.points_possible ?? null, category_id: null, category_source: 'auto', difficulty: 'moderate', difficulty_source: 'estimated', importance: 'normal', importance_source: 'estimated', est_minutes: 40, est_source: 'estimated', actual_minutes: null, planned_on: null, plan_order: null, status: 'todo', completed_at: null, submission_state: 'CREATED', late: null, counts_for_grade: true, hidden: false, source_removed: false, created_at: iso(now - 20 * D), updated_at: iso(now), last_synced_at: iso(now - 25 * 6e4), source_updated_at: iso(now - 10 * D), ...more };
+      const a: Assignment = { id: id(), user_id: uid, course_id: c.id, source: 'classroom', source_id: id(), title, description: null, link: 'https://classroom.google.com/', materials: [], work_type: 'ASSIGNMENT', kind: 'assignment', due_at: due?.at ?? null, due_date: due?.date ?? null, max_points: grade?.points_possible ?? null, category_id: null, category_source: 'auto', difficulty: 'moderate', difficulty_source: 'estimated', importance: 'normal', importance_source: 'estimated', est_minutes: 40, est_source: 'estimated', actual_minutes: null, planned_on: null, plan_order: null, folder_id: null, status: 'todo', completed_at: null, submission_state: 'CREATED', late: null, counts_for_grade: true, hidden: false, source_removed: false, created_at: iso(now - 20 * D), updated_at: iso(now), last_synced_at: iso(now - 25 * 6e4), source_updated_at: iso(now - 10 * D), ...more };
       s.assignments.push(a);
       if (grade) s.grades.push({ id: id(), user_id: uid, course_id: c.id, assignment_id: a.id, state: 'graded', points_earned: null, points_possible: null, letter: null, weight: 1, extra_credit: false, source: 'classroom', classroom_earned: grade.points_earned ?? null, classroom_possible: grade.points_possible ?? null, graded_at: due?.at ?? iso(now - 5 * D), note: null, created_at: iso(now), updated_at: iso(now), ...grade });
       return a;
@@ -122,7 +122,12 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'DBQ: Reconstruction', { at: at(-9) }, { kind: 'essay', category_id: hm.id, status: 'done' }, { points_earned: 45, points_possible: 50 });
     work(his, 'Reading questions ch. 14', { at: at(-4) }, { kind: 'reading', category_id: hn.id, late: true, submission_state: 'CREATED', est_minutes: 30 }, { state: 'missing', points_possible: 10 });
     work(his, 'Reading questions ch. 15', { at: at(1) }, { kind: 'reading', category_id: hn.id, est_minutes: 35 }, { state: 'ungraded', points_possible: 10 });
-    work(his, 'DBQ outline: Gilded Age', { at: at(5) }, { kind: 'essay', category_id: hm.id, est_minutes: 60, importance: 'high' }, { state: 'ungraded', points_possible: 20 });
+    const dbq = { id: id(), user_id: uid, name: 'Gilded Age DBQ', course_id: his.id, created_at: iso(now - 3 * D), updated_at: iso(now) };
+    s.folders.push(dbq);
+    work(his, 'DBQ: source notes', { at: at(3) }, { kind: 'reading', category_id: hn.id, est_minutes: 30, folder_id: dbq.id }, { state: 'ungraded', points_possible: 5 });
+    work(his, 'DBQ outline: Gilded Age', { at: at(5) }, { kind: 'essay', category_id: hm.id, est_minutes: 60, importance: 'high', folder_id: dbq.id }, { state: 'ungraded', points_possible: 20 });
+    work(his, 'DBQ: thesis paragraph', { at: at(6) }, { kind: 'essay', category_id: hm.id, est_minutes: 30, folder_id: dbq.id }, { state: 'ungraded', points_possible: 10 });
+    work(his, 'DBQ: final essay', { at: at(12) }, { kind: 'essay', category_id: hm.id, est_minutes: 120, importance: 'high', folder_id: dbq.id }, { state: 'ungraded', points_possible: 50 });
     work(his, 'Unit quiz', { at: at(-1, 13) }, { kind: 'quiz', category_id: hn.id, status: 'done', completed_at: iso(now - D) }, { points_earned: 17, points_possible: 20 });
     work(his, 'Unit 6 quiz', { at: at(8, 10, 0) }, { kind: 'quiz', category_id: hn.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 20 });
     const alg = course('Algebra II', '#6b3fa0', { teacher: 'Ms. Brandt' });
@@ -136,10 +141,15 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     policy(art, { method: 'points' });
     work(art, 'Sketchbook: 3 studies', { at: at(6) }, { kind: 'project', est_minutes: 75 }, { state: 'ungraded', points_possible: 30 });
     work(art, 'Still life critique', { at: at(-5) }, { status: 'done' }, { points_earned: 27, points_possible: 30 });
-    const spa = course('Spanish II', '#b3253b', { source: 'manual', source_id: null, link: null });
-    policy(spa, { method: 'manual', manual_letter: 'A-' });
-    s.assignments.push({ ...s.assignments[0], id: id(), course_id: spa.id, source: 'manual', source_id: null, title: 'Practice dialogue', due_at: null, due_date: dateOnly(5), kind: 'assignment', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 20, max_points: null, importance: 'normal', planned_on: null });
-    s.assignments.push({ ...s.assignments[0], id: id(), course_id: spa.id, source: 'manual', source_id: null, title: 'Vocab quiz: la comida', due_at: null, due_date: dateOnly(2), kind: 'quiz', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 25, max_points: null, importance: 'normal', planned_on: null });
+    const spa = course('Spanish II', '#b3253b', { source: 'manual', source_id: null, link: null, teacher: 'Sra. Molina', gradebook_url: 'https://docs.google.com/spreadsheets/' });
+    const sum = cat(spa, 'Summative', null, ['examen', 'test', 'proyecto', 'presentación'], 0, 2), form = cat(spa, 'Formative', null, ['quiz', 'tarea', 'práctica'], 0, 1);
+    policy(spa, { method: 'standards', category_average: 'mean', missing_policy: 'exclude' });
+    const mine = { source: 'manual' as const, source_id: null, link: null, submission_state: null };
+    work(spa, 'Unidad 3: examen', { at: at(-12, 9, 0) }, { ...mine, kind: 'test', category_id: sum.id, status: 'done' }, { points_earned: 46, points_possible: 50, source: 'student' });
+    work(spa, 'Vocab quiz: la familia', { at: at(-7, 9, 0) }, { ...mine, kind: 'quiz', category_id: form.id, status: 'done' }, { points_earned: 9, points_possible: 10, source: 'student' });
+    work(spa, 'Tarea: verbos irregulares', { at: at(-3) }, { ...mine, category_id: form.id, status: 'done' }, { points_earned: 10, points_possible: 10, source: 'student' });
+    work(spa, 'Practice dialogue', { date: dateOnly(5) }, { ...mine, category_id: form.id, est_minutes: 20 }, { state: 'ungraded', points_possible: 10, source: 'student' });
+    work(spa, 'Vocab quiz: la comida', { date: dateOnly(2) }, { ...mine, kind: 'quiz', category_id: form.id, est_minutes: 25 }, { state: 'ungraded', points_possible: 10, source: 'student' });
     s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
     s.integrations = [
       { service: 'classroom', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 40 * D), last_success_at: iso(now - 25 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },
@@ -163,4 +173,14 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     s.changes = [{ id: 1, assignment_id: t4.id, course_id: bio.id, kind: 'graded', old: null, new: { earned: 78, possible: 100 }, source: 'sync', at: at(-3, 15) }];
     return s;
   }
+}
+
+/** The preview keeps your choices (terms, look, tips) on this device, so a reload doesn't start over. */
+function mockPrefs(): Prefs {
+  let p: Prefs = {};
+  try { p = JSON.parse(localStorage.getItem('kestrel.mock.prefs') ?? '{}') ?? {}; } catch { /* fine */ }
+  const q = new URLSearchParams(location.search);
+  if (q.has('agreed')) p.agreed = { version: 1, at: new Date().toISOString() };
+  if (q.has('notips')) p.tips = { ...(p.tips ?? {}), off: true };
+  return p;
 }

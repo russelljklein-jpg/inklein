@@ -1,7 +1,7 @@
 /** App state. Each collection is a signal; views re-render when the ones they read change. */
 import { batch, computed, signal } from '@preact/signals';
 import type { AuthUser, Backend } from './backend';
-import type { Assignment, CalEvent, CalendarRow, Category, Change, Course, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
+import type { Assignment, CalEvent, CalendarRow, Category, Change, Course, Folder, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
 
 export let backend: Backend;
 export function setBackend(b: Backend) { backend = b; }
@@ -26,6 +26,7 @@ export const runs = signal<SyncRun[]>([]);
 export const changes = signal<Change[]>([]);
 export const notifications = signal<Notification[]>([]);
 export const settings = signal<Record<string, unknown>>({});
+export const folders = signal<Folder[]>([]);
 
 /** The current time. Ticks each minute; tests can pin it with ?now=. */
 export const now = signal(Date.now());
@@ -40,7 +41,7 @@ export function applySnapshot(s: Snapshot) {
     profile.value = s.profile; courses.value = s.courses; policies.value = s.policies; categories.value = s.categories; periods.value = s.periods;
     assignments.value = s.assignments; grades.value = s.grades; history.value = s.history; sessions.value = s.sessions;
     calendars.value = s.calendars; events.value = s.events; integrations.value = s.integrations; runs.value = s.runs;
-    changes.value = s.changes; notifications.value = s.notifications; settings.value = s.settings;
+    changes.value = s.changes; notifications.value = s.notifications; settings.value = s.settings; folders.value = s.folders ?? [];
     loaded.value = true; loadError.value = null;
   });
 }

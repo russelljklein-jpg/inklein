@@ -16,13 +16,13 @@ export function SignIn() {
         <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
         <div class="stack" style={{ gap: 10 }}>
           <h1>Your assignments, grades and week in one place.</h1>
-          <p class="muted">Kestrel pulls your work from Google Classroom, shows exactly how each grade is calculated, and helps you plan when to get things done.</p>
+          <p class="muted">Your Classroom work and grades, planned out.</p>
         </div>
         <button class="gbtn" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { await backend.signInWithGoogle(); } catch (e) { setErr((e as Error).message); setBusy(false); } }}>
           <Icon name="google" />{busy ? 'Opening Google…' : 'Continue with Google'}
         </button>
         {err && <Callout tone="bad">{err}</Callout>}
-        <p class="xs faint">Signing in only shares your name and email. You choose separately whether to connect Classroom, Calendar or Drive, and you can disconnect any time.</p>
+        <p class="xs faint">Signing in shares only your name and email. You connect Classroom, Calendar or Drive separately.</p>
       </div>
     </div>
   );
@@ -69,7 +69,7 @@ function Classroom({ next, skip }: { next: () => void; skip: () => void }) {
   useEffect(() => { if (c?.status === 'connected') next(); }, [c?.status]);
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Connect Google Classroom</h1><p class="muted">Kestrel imports your classes, assignments, deadlines and grades, then keeps them up to date about once an hour.</p></div>
+      <div class="stack" style={{ gap: 6 }}><h1>Connect Google Classroom</h1><p class="muted">Imports your classes, work and grades, and checks for changes about once an hour.</p></div>
       <div class="card pad stack" style={{ gap: 8 }}>
         <p class="small"><b>It can:</b> read your classes, assignments, materials, and your own submissions and grades.</p>
         <p class="small"><b>It can't:</b> see classmates' work, post, turn anything in, or change anything in Classroom.</p>
@@ -101,9 +101,9 @@ function Found({ next }: { next: () => void }) {
           return <div key={c.id}><span class="dot" style={{ '--c': c.color }} /><span class="grow"><b>{courseName(c)}</b><br /><span class="xs muted">{n} assignment{n === 1 ? '' : 's'}{g?.hasGrades ? ', grades found' : ''}</span></span>
             {miss.length > 0 && <span class="badge warn">{miss.length} to set up</span>}</div>;
         })}
-        {!list.length && !running && <p class="small muted">No active classes came back from Classroom. If your teachers use Classroom, check you connected your school account. Otherwise you can add classes yourself.</p>}
+        {!list.length && !running && <p class="small muted">No classes found. Check you connected your school account, or add classes yourself.</p>}
       </div>
-      {list.some(c => missingInfo(c.id).some(m => m.key === 'policy')) && <p class="small muted">Classes marked “to set up” don't have a grading policy yet. Until you add one, their grade is a simple points total, labeled as an estimate.</p>}
+      {list.some(c => missingInfo(c.id).some(m => m.key === 'policy')) && <p class="small muted">Classes marked “to set up” show an estimate until you add how they're graded.</p>}
       <div class="row"><span class="grow" /><button class="btn primary" onClick={next}>Continue</button></div>
     </>
   );
@@ -113,7 +113,7 @@ function CalendarStep({ finish }: { finish: () => void }) {
   const c = calendarConn.value;
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Add Google Calendar? (optional)</h1><p class="muted">So suggested study times fit around practices and appointments, and planned sessions show up on your phone's calendar.</p></div>
+      <div class="stack" style={{ gap: 6 }}><h1>Add Google Calendar? (optional)</h1><p class="muted">So study times fit around practices and appointments.</p></div>
       {c?.status === 'connected' ? <Callout icon="check">Google Calendar is connected.</Callout> : (
         <div class="card pad stack" style={{ gap: 8 }}>
           <p class="small"><b>It reads</b> events from the calendars you pick.</p>
@@ -124,5 +124,40 @@ function CalendarStep({ finish }: { finish: () => void }) {
         {c?.status !== 'connected' && <button class="btn primary" onClick={() => connectGoogle('calendar', '/onboarding?step=3')}><Icon name="google" />Connect Calendar</button>}
         {c?.status === 'connected' && <button class="btn primary" onClick={finish}>Finish</button>}</div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Terms: plain words, agreed once before using the app
+// ---------------------------------------------------------------------------
+export const TERMS_VERSION = 1;
+export const needsTerms = () => (profile.value?.prefs?.agreed?.version ?? 0) < TERMS_VERSION;
+
+export function TermsText() {
+  return (
+    <ul class="terms">
+      <li><b>Grades here are estimates.</b> Kestrel works them out from Google Classroom and what you type in. Your teacher's gradebook and your school's records are the official grades. If they differ, theirs is right.</li>
+      <li><b>Check your deadlines.</b> Due dates come from Classroom and from you. If something is missing or wrong there, it's wrong here too. Your work and deadlines are your responsibility.</li>
+      <li><b>Time, workload and suggestions are guesses</b> to help you plan, not advice you have to follow.</li>
+      <li><b>No guarantees.</b> Kestrel is a student-made tool, not from your school or Google, provided as it is. Its makers aren't responsible for grades, missed work, or decisions made using it.</li>
+      <li><b>Your data is yours.</b> Only you can see it. Download or delete it any time in Settings.</li>
+      <li><b>Follow your school's rules</b> about using outside apps with your school account.</li>
+    </ul>
+  );
+}
+
+export function Terms() {
+  const [ok, setOk] = useState(false);
+  const agree = () => updateProfile({ prefs: { ...(profile.value?.prefs ?? {}), agreed: { version: TERMS_VERSION, at: new Date().toISOString() } } });
+  return (
+    <div class="center">
+      <div class="onb">
+        <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
+        <h1>Before you start</h1>
+        <TermsText />
+        <label class="agree"><input type="checkbox" checked={ok} onChange={e => setOk((e.target as HTMLInputElement).checked)} /><span>I understand, and I agree to these terms.</span></label>
+        <div class="row"><button class="btn primary" disabled={!ok} onClick={agree}>Continue</button><button class="btn ghost" onClick={() => backend.signOut()}>Sign out</button></div>
+      </div>
+    </div>
   );
 }

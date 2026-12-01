@@ -141,15 +141,15 @@ export async function applyTemplate(courseId: string, templateId: string) {
   if (!t) return;
   for (const c of categories.value.filter(x => x.course_id === courseId)) await deleteCategory(c.id);
   const made: Category[] = [];
-  for (const [i, c] of t.categories.entries()) { const row = await saveCategory({ course_id: courseId, name: c.name, weight: c.weight, drop_lowest: c.dropLowest ?? 0, match_terms: c.terms, sort: i }); if (row) made.push(row); }
-  await savePolicy(courseId, { method: t.method, source: 'template' });
+  for (const [i, c] of t.categories.entries()) { const row = await saveCategory({ course_id: courseId, name: c.name, weight: c.weight, multiplier: c.multiplier ?? 1, drop_lowest: c.dropLowest ?? 0, match_terms: c.terms, sort: i }); if (row) made.push(row); }
+  await savePolicy(courseId, { method: t.method, source: 'template', ...(t.method === 'standards' ? { category_average: 'mean' as const } : {}) });
   if (made.length) {
     for (const a of assignments.value.filter(x => x.course_id === courseId && x.counts_for_grade)) {
       const cid = guessCategory(a.title, made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms })));
       if (cid && a.category_id !== cid) await updateAssignment(a.id, { category_id: cid, category_source: 'auto' });
     }
   }
-  toast(`Applied “${t.name}”. Check the weights match your syllabus.`);
+  toast(t.method === 'standards' ? 'Summatives count 2×, formatives 1×' : `Applied “${t.name}”`);
 }
 
 // ---------------------------------------------------------------------------
@@ -207,12 +207,19 @@ export async function moveSession(id: string, starts_at: string, ends_at: string
   try { put(sessions, await backend.update<Session>('study_sessions', { id }, { starts_at, ends_at })); }
   catch (e) { put(sessions, prev); fail(e); }
 }
+export async function updateSession(id: string, patch: Partial<Session>) {
+  const prev = sessions.value.find(s => s.id === id);
+  if (!prev) return;
+  put(sessions, { ...prev, ...patch });
+  try { put(sessions, await backend.update<Session>('study_sessions', { id }, patch)); }
+  catch (e) { put(sessions, prev); fail(e); }
+}
 export async function removeSession(id: string) {
   const prev = sessions.value.find(s => s.id === id);
   drop(sessions, id);
   try {
     await backend.remove('study_sessions', { id });
-    if (prev) toast('Session removed', { action: { label: 'Undo', run: () => { const { id: _i, created_at: _c, updated_at: _u, gcal_event_id: _g, gcal_synced_at: _gs, ...rest } = prev; addSession(rest); } } });
+    if (prev) toast(prev.source === 'event' ? 'Event removed' : 'Study time removed', { action: { label: 'Undo', run: () => { const { id: _i, created_at: _c, updated_at: _u, gcal_event_id: _g, gcal_synced_at: _gs, ...rest } = prev; addSession(rest); } } });
   } catch (e) { if (prev) put(sessions, prev); fail(e); }
 }
 

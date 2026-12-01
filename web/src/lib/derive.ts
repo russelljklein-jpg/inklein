@@ -45,7 +45,7 @@ export function enginePolicy(p: Policy | undefined, courseId: string): EnginePol
     scale: p?.scale?.length ? p.scale : DEFAULT_SCALE, roundTo: p?.round_to ?? null,
     manualPercent: p?.manual_percent ?? null, manualLetter: p?.manual_letter ?? null,
     categories: categories.value.filter(c => c.course_id === courseId).sort((a, b) => a.sort - b.sort)
-      .map(c => ({ id: c.id, name: c.name, weight: c.weight == null ? null : Number(c.weight), dropLowest: c.drop_lowest, isExtraCredit: c.is_extra_credit })),
+      .map(c => ({ id: c.id, name: c.name, weight: c.weight == null ? null : Number(c.weight), multiplier: c.multiplier == null ? 1 : Number(c.multiplier), dropLowest: c.drop_lowest, isExtraCredit: c.is_extra_credit })),
   };
 }
 
@@ -121,3 +121,9 @@ export const syncProblem = computed(() => {
   return null;
 });
 export const displayName = computed(() => profile.value?.display_name?.split(' ')[0] ?? '');
+
+/** Unweighted GPA from each class's letter and its scale's grade points (A = 4.0 …). Null if no class has a letter. */
+export const gpa = computed<{ value: number; classes: number } | null>(() => {
+  const pts = visibleCourses.value.map(c => courseGrades.value.get(c.id)?.result.gpa).filter((x): x is number => x != null);
+  return pts.length ? { value: Math.round((pts.reduce((a, b) => a + b, 0) / pts.length) * 100) / 100, classes: pts.length } : null;
+});

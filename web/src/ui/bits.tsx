@@ -19,14 +19,15 @@ export function Hero({ page, title, sub, narrow, children }: { page: Page; title
   );
 }
 
+/** Workload as three rising bars: light, moderate, busy. Red when it's a heavy day. */
 export function Meter({ level, large, title }: { level: number; large?: boolean; title?: string }) {
-  return <span class={'meter' + (large ? ' lg' : '')} data-l={level} title={title} aria-hidden="true"><i /><i /><i /><i /></span>;
+  return <span class={'bars' + (large ? ' lg' : '') + (level >= 4 ? ' heavy' : '')} data-l={Math.min(3, level)} title={title} aria-hidden="true"><i /><i /><i /></span>;
 }
 
 /** "▂▄▆ Busy · 2h 35m" */
 export function LoadText({ l, showMins = true }: { l: Load; showMins?: boolean }) {
   return (
-    <span class="day-load" title={`Workload ${l.score} of 10 (7 is your daily limit)`}>
+    <span class="day-load" title={`${l.label}: about ${mins(l.minutes)} of work`}>
       <Meter level={l.level} /><b>{l.label}</b>{showMins && l.minutes > 0 && <span class="mins">{mins(l.minutes)}</span>}
     </span>
   );
