@@ -55,7 +55,18 @@ export async function finishConnect(sql: Sql, params: URLSearchParams, d: Deps, 
   const t = await exchangeCode(params.get('code') ?? '', cfg.redirectUri, d);
   const granted = new Set((t.scope ?? '').split(/\s+/).filter(Boolean));
   const needed = SCOPES[service];
-  const missing = needed.filter(s => !granted.has(s));
+  // Google's granular consent sometimes grants equivalent scopes under different names.
+  const equiv: Record<string, string[]> = {
+    'https://www.googleapis.com/auth/classroom.coursework.me.readonly': [
+      'https://www.googleapis.com/auth/classroom.student-submissions.me.readonly',
+      'https://www.googleapis.com/auth/classroom.coursework.me',
+    ],
+    'https://www.googleapis.com/auth/classroom.student-submissions.me.readonly': [
+      'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+      'https://www.googleapis.com/auth/classroom.coursework.me',
+    ],
+  };
+  const missing = needed.filter(s => !granted.has(s) && !(equiv[s] ?? []).some(e => granted.has(e)));
   const claims = idTokenClaims(t.id_token);
 
   const [existing] = await sql`select refresh_token_enc, google_sub from google_tokens where user_id = ${userId}`;
