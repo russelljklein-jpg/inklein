@@ -24,6 +24,7 @@ export function SignIn() {
         {err && <Callout tone="bad">{err}</Callout>}
         <p class="xs faint">Signing in shares only your name and email. You connect Classroom, Calendar or Drive separately.</p>
         <a class="link small" href={import.meta.env.BASE_URL + 'demo/'}>Try the demo with sample data</a>
+        <p class="xs faint"><a href={import.meta.env.BASE_URL + 'privacy.html'}>Privacy</a>, <a href={import.meta.env.BASE_URL + 'terms.html'}>Terms</a></p>
       </div>
     </div>
   );
