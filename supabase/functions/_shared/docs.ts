@@ -248,7 +248,8 @@ export async function askAI(sql: Sql, userId: string | null, task: string, doc: 
   const deadline = o.deadline ?? Date.now() + 55_000;
   const order = providers();
   if (!order.length) throw new HttpError(503, 'Syllabus reading isn\'t set up yet.');
-  const inChars = (doc.text?.length ?? 0) || (doc.pdf ? Math.round(doc.pdf.length * 0.6) : 0);
+  // The instructions and answer format go with every request, so they count toward size and cost too.
+  const inChars = SYLLABUS_PROMPT.length + JSON.stringify(SYLLABUS_SCHEMA).length + ((doc.text?.length ?? 0) || (doc.pdf ? Math.round(doc.pdf.length * 0.6) : 0));
   let busy = false, rejected = 0, tried = 0;
   for (const p of order) {
     if (p !== 'gemini' && (o.exclude?.length || Date.now() > deadline - 8_000)) continue;   // a recheck stays with Gemini's other models

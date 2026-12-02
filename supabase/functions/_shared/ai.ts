@@ -23,6 +23,7 @@ export class AiRejected extends Error {}
 
 /** Rough prices per million tokens (input, output), for the cost estimate only. Free tiers cost nothing until passed. */
 const PRICE: Record<string, [number, number]> = {
+  'gemini-flash-lite-latest': [0.10, 0.40], 'gemini-flash-latest': [0.75, 3.75],
   'gemini-2.5-flash': [0.30, 2.50], 'gemini-2.5-flash-lite': [0.10, 0.40], 'gemini-2.5-pro': [1.25, 10],
   'gemini-3.6-flash': [1.50, 7.50], 'gemini-3.7-flash': [0.75, 3.75], 'gemini-3.8-flash': [0.75, 3.75],
   'gpt-4.1-mini': [0.40, 1.60], 'gpt-4.1-nano': [0.10, 0.40], 'gpt-5-mini': [0.25, 2.00],

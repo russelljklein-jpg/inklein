@@ -48,7 +48,8 @@ describe('AI providers', () => {
     const r = await askAI(db, null, 'test-read', doc, 'Biology', d, { deadline: Date.now() + 20_000 });
     expect(r).toMatchObject({ provider: 'gemini', model: 'gemini-2.5-flash' });
     const [row] = await sql`select provider, model, ok, input_chars, error from ai_calls where task = 'test-read'`;
-    expect(row).toEqual({ provider: 'gemini', model: 'gemini-2.5-flash', ok: true, input_chars: doc.text.length, error: null });
+    expect(row).toMatchObject({ provider: 'gemini', model: 'gemini-2.5-flash', ok: true, error: null });
+    expect(row.input_chars).toBeGreaterThan(doc.text.length + 2000);   // the instructions count too
   });
 
   it('falls back to the next provider when Gemini is busy, and logs both', async () => {
