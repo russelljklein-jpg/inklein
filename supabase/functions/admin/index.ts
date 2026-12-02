@@ -5,10 +5,14 @@
 // POST /admin/user     {userId, status?, role?}
 // POST /admin/resolve  {errorId}
 // POST /admin/sync     {userId}               run a Classroom sync for that student now
+// POST /admin/ai                              AI calls, failures, speed and estimated cost by provider and model
+// POST /admin/eval                            read the built-in test set of syllabi and score the results
 import { serve, requireUser, json, body, HttpError } from '../_shared/http.ts';
 import { defaultDeps } from '../_shared/google.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import type { Sql } from '../_shared/db.ts';
+import { usageSummary, providers } from '../_shared/ai.ts';
+import { runEval } from '../_shared/eval/run.ts';
 
 const audit = (sql: Sql, actor: string, action: string, target: string | null, detail: Record<string, unknown> = {}) =>
   sql`insert into audit_logs (actor_id, action, target_user_id, detail) values (${actor}, ${action}, ${target}, ${sql.json(detail as never)})`;
@@ -30,6 +34,8 @@ serve('admin', async (req, sql, path) => {
   if (me.role !== 'admin') throw new HttpError(403, 'Admins only.');
   const b = await body<{ key?: string; value?: unknown; userId?: string; status?: string; role?: string; errorId?: number }>(req);
 
+  if (path === '/ai') return json({ providers: providers(), usage: await usageSummary(sql) });
+  if (path === '/eval') { await audit(sql, me.id, 'eval', null); return json(await runEval(sql, me.id, defaultDeps(), Date.now() + 140_000)); }
   if (path === '/overview') {
     const [counts] = await sql`select
       (select count(*) from profiles)::int as users,

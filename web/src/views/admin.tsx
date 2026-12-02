@@ -26,7 +26,7 @@ const SVC_OK = new Set(['connected']);
 export function Admin() {
   const [o, setO] = useState<Overview | null>(null);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<'people' | 'health' | 'settings'>('people');
+  const [tab, setTab] = useState<'people' | 'health' | 'ai' | 'settings'>('people');
   const load = () => backend.fn<Overview>('admin', '/overview', {}).then(setO).catch(e => setErr((e as Error).message));
   useEffect(() => { load(); }, []);
   if (err) return <div class="page"><Empty title="Can't open admin">{err}</Empty></div>;
@@ -60,7 +60,7 @@ export function Admin() {
       </div>
 
       <div class="seg admin-tabs" role="tablist" aria-label="Section">
-        {([['people', 'People'], ['health', 'Sync and errors'], ['settings', 'Settings']] as const).map(([k, l]) => <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {([['people', 'People'], ['health', 'Sync and errors'], ['ai', 'AI'], ['settings', 'Settings']] as const).map(([k, l]) => <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
 
       {tab === 'people' && (
@@ -113,6 +113,7 @@ export function Admin() {
         </section>
       </>}
 
+      {tab === 'ai' && <AiPanel />}
       {tab === 'settings' && <>
         <div class="card pad stack">
           <h3>Features</h3>
@@ -141,6 +142,42 @@ export function Admin() {
       </>}
     </div>
   );
+}
+
+interface Usage { provider: string; model: string; calls_day: number; calls_month: number; failed_day: number; avg_ms: number | null; cost_month: number }
+interface EvalTotals { docs: number; method: string; categories: string; titles: string; dates: string; times: string; extraItems: number; extraCategories: number }
+interface EvalDoc { id: string; via: string; ms: number; error?: string; method: boolean; categories: { expected: number; right: number; extra: number }; items: { expected: number; found: number; dateRight: number; timeRight: number; extra: number } }
+
+/** Which AI providers are on, what they cost, and how accurately documents are read (run on demand). */
+function AiPanel() {
+  const [u, setU] = useState<{ providers: string[]; usage: Usage[] } | null>(null);
+  const [ev, setEv] = useState<{ total: EvalTotals; localOnly: EvalTotals; docs: EvalDoc[]; note: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { backend.fn<{ providers: string[]; usage: Usage[] }>('admin', '/ai', {}).then(setU).catch(e => toast((e as Error).message, { tone: 'error' })); }, []);
+  const run = async () => { setBusy(true); try { setEv(await backend.fn('admin', '/eval', {})); } catch (e) { toast((e as Error).message, { tone: 'error' }); } setBusy(false); };
+  return <>
+    <div class="card pad stack">
+      <h3>Providers</h3>
+      <p class="small muted">In order of use: {u?.providers.length ? u.providers.join(', then ') : 'none configured'}. Add ANTHROPIC_API_KEY, OPENAI_API_KEY or GROQ_API_KEY as Supabase secrets to add a fallback; AI_PROVIDERS changes the order.</p>
+      {u && (u.usage.length ? <table class="tbl"><thead><tr><th>Provider</th><th>Model</th><th class="r">Today</th><th class="r">Failed today</th><th class="r">30 days</th><th class="r">Avg time</th><th class="r">Est. cost, 30 days</th></tr></thead>
+        <tbody>{u.usage.map(r => <tr key={r.provider + r.model}><td>{r.provider}</td><td>{r.model}</td><td class="r num">{r.calls_day}</td><td class="r num">{r.failed_day}</td><td class="r num">{r.calls_month}</td><td class="r num">{r.avg_ms ? (r.avg_ms / 1000).toFixed(1) + ' s' : '–'}</td><td class="r num">${r.cost_month.toFixed(4)}</td></tr>)}</tbody></table>
+        : <p class="small muted">No AI calls logged yet.</p>)}
+      <p class="xs faint">Costs are estimates from document size at paid prices; Gemini's free tier costs nothing until its daily limit.</p>
+    </div>
+    <div class="card pad stack">
+      <h3>Reading accuracy</h3>
+      <p class="small muted">Reads a fixed set of six test syllabi (lists, tables, levels, standards, points, last year's dates) the same way the app does, and checks the results against hand-checked answers. Takes about a minute and uses six AI calls.</p>
+      <div><button class="btn" disabled={busy} onClick={run}>{busy ? 'Reading the test set…' : 'Run the accuracy check'}</button></div>
+      {ev && <>
+        <table class="tbl"><thead><tr><th></th><th>With AI (as the app runs)</th><th>Inklein's own reader only</th></tr></thead><tbody>
+          {(['method', 'categories', 'titles', 'dates', 'times'] as const).map(k => <tr key={k}><td>{{ method: 'Grading method', categories: 'Categories and weights', titles: 'Assignments found', dates: 'Due dates right', times: 'Due times right' }[k]}</td><td class="num">{ev.total[k]}</td><td class="num">{k === 'method' || k === 'categories' ? ev.localOnly[k] : 'not read without AI'}</td></tr>)}
+          <tr><td>Extra (wrong) assignments</td><td class="num">{ev.total.extraItems}</td><td /></tr>
+        </tbody></table>
+        <details><summary class="link">Each document</summary>{ev.docs.map(d => <p key={d.id} class="small">{d.id}: {d.via}, {(d.ms / 1000).toFixed(1)} s{d.error ? `, failed: ${d.error}` : ''}. Method {d.method ? 'right' : 'wrong'}; categories {d.categories.right}/{d.categories.expected}; work {d.items.found}/{d.items.expected}, dates {d.items.dateRight}, times {d.items.timeRight}, extra {d.items.extra}.</p>)}</details>
+        <p class="xs faint">{ev.note}</p>
+      </>}
+    </div>
+  </>;
 }
 
 function MaintMsg({ value, onSave }: { value: string; onSave: (v: string) => void }) {
