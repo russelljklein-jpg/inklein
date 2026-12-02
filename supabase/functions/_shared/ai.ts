@@ -6,7 +6,7 @@
  * Providers (each used only when its key is set as a Supabase secret):
  *   gemini     GEMINI_API_KEY      free tier; reads PDFs directly. The default and first choice.
  *   openai     OPENAI_API_KEY      gpt-4.1-mini by default (AI_OPENAI_MODEL). Text only here.
- *   anthropic  ANTHROPIC_API_KEY   claude-haiku-4-5 by default (AI_ANTHROPIC_MODEL). Reads PDFs.
+ *   anthropic  ANTHROPIC_API_KEY   claude-haiku-5-5 by default (AI_ANTHROPIC_MODEL). Reads PDFs.
  *   groq       GROQ_API_KEY        an open model on Groq (AI_GROQ_MODEL). Text only, fast, free tier.
  * AI_PROVIDERS (comma list) changes the order or leaves some out. Swapping providers needs no code change.
  */
@@ -24,7 +24,9 @@ export class AiRejected extends Error {}
 /** Rough prices per million tokens (input, output), for the cost estimate only. Free tiers cost nothing until passed. */
 const PRICE: Record<string, [number, number]> = {
   'gemini-2.5-flash': [0.30, 2.50], 'gemini-2.5-flash-lite': [0.10, 0.40], 'gemini-2.5-pro': [1.25, 10],
-  'gpt-4.1-mini': [0.40, 1.60], 'gpt-4.1-nano': [0.10, 0.40], 'claude-haiku-4-5': [1, 5], 'llama-3.3-70b-versatile': [0.59, 0.79],
+  'gemini-3.6-flash': [1.50, 7.50], 'gemini-3.7-flash': [0.75, 3.75], 'gemini-3.8-flash': [0.75, 3.75],
+  'gpt-4.1-mini': [0.40, 1.60], 'gpt-4.1-nano': [0.10, 0.40], 'gpt-5-mini': [0.25, 2.00],
+  'claude-haiku-5-5': [0.10, 0.50], 'claude-haiku-4-5': [1, 5], 'llama-3.3-70b-versatile': [0.59, 0.79],
 };
 export function estimateCost(model: string, inChars: number, outChars: number): number {
   const p = PRICE[model] ?? Object.entries(PRICE).find(([k]) => model.startsWith(k))?.[1] ?? [0.5, 2];
@@ -59,7 +61,7 @@ export async function askOther(p: Exclude<Provider, 'gemini'>, doc: AiDoc, ask: 
   const shape = `Answer with one JSON object only, matching this JSON schema (Gemini's notation: OBJECT, ARRAY, STRING, NUMBER, INTEGER, BOOLEAN; nullable means it may be null):\n${JSON.stringify(ask.schema)}`;
   const signal = AbortSignal.timeout(timeoutMs);
   if (p === 'anthropic') {
-    const model = optEnv('AI_ANTHROPIC_MODEL') ?? 'claude-haiku-4-5';
+    const model = optEnv('AI_ANTHROPIC_MODEL') ?? 'claude-haiku-5-5';
     const content = doc.pdf && !doc.text
       ? [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64(doc.pdf) } }, { type: 'text', text: ask.header + 'Read the attached PDF.' }]
       : [{ type: 'text', text: text ?? '' }];

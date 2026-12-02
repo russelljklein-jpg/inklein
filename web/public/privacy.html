@@ -3,22 +3,28 @@
 <title>Inklein privacy policy</title><link rel="stylesheet" href="_page.css"></head>
 <body><main>
 <h1>Privacy policy</h1>
-<p class="meta">Inklein, a student-made planner for Google Classroom. Last updated December 1, 2026.</p>
+<p class="meta">Inklein, a student-made planner for Google Classroom. Last updated December 2, 2026.</p>
 
 <h2>What Inklein reads from Google</h2>
 <ul>
 <li><b>Sign-in:</b> your name, email address and profile picture.</li>
 <li><b>Google Classroom</b> (only if you connect it): your classes, assignments, class materials, announcements, due dates, and your own submissions and grades. Read-only. Inklein never changes anything in Classroom.</li>
 <li><b>Google Calendar</b> (only if you connect it): your events, so study times don't overlap them. Inklein creates one calendar of its own, "Inklein study plan," and only writes to that one.</li>
-<li><b>Google Drive</b> (only if you connect it): read-only, used only to open a file you choose, such as a class syllabus or your teacher's grade sheet.</li>
+<li><b>Google Drive</b> (only if you connect it): read-only, used only to open class documents your teachers posted in Classroom (such as a syllabus or course expectations) or a file you choose.</li>
+</ul>
+
+<h2>What you add yourself</h2>
+<ul>
+<li>Notes, folders, tasks, class meeting times, saved looks and background photos you upload. These stay in your account and are shown only to you.</li>
 </ul>
 
 <h2>What happens to it</h2>
 <ul>
 <li>It's stored in Inklein's database (hosted by Supabase) and shown only to you. Row-level security keeps every account's data separate.</li>
 <li>It's used only to show your work, grades and schedule, and to plan your week. It is never sold, never used for ads, and never shared with anyone else.</li>
-<li><b>Syllabus reading (optional):</b> when you ask Inklein to read a syllabus, that one document is sent to Google's Gemini API to find the grading policy. Email addresses and phone numbers are removed from its text first. Your grades, name and other files are never sent. On Gemini's free tier, Google may use what's sent to improve its products.</li>
-<li>Admins of this Inklein site can see account emails and whether syncing works, never anyone's grades or assignments.</li>
+<li><b>Reading class documents:</b> when a class has a syllabus or course expectations document (found during sync, or uploaded by you), that document's text is sent to an AI service to find the grading policy and dated assignments. A document is only sent again if the teacher changed it. Email addresses and phone numbers are removed first. Your grades, name, notes and other files are never sent. The AI service is Google's Gemini API, with Anthropic, OpenAI or Groq as a backup when it is configured. Each provider's own terms apply to what it receives; on a free tier, the provider may use it to improve its products.</li>
+<li>Inklein keeps a log of each AI request (which service, how long it took, how big it was, whether it worked). The log never contains the document or anything about you.</li>
+<li>Admins of this Inklein site can see account emails, whether syncing works and AI usage totals, never anyone's grades, assignments or notes.</li>
 </ul>
 
 <h2>Google API data</h2>
