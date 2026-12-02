@@ -10,7 +10,7 @@ import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, gbytes, gfetch, GoogleError, gtext, type Deps } from './google.ts';
 import { optEnv } from './env.ts';
 import { HttpError } from './http.ts';
-import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, looksLikeSchedule, normalizeItems, normalizeSyllabus, policySig, redact, sameItem, syllabusScore, termsFor,
+import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, looksLikeSchedule, normalizeItems, normalizeSyllabus, policySig, redact, sameItem, schoolYearOf, syllabusScore, termsFor,
   SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type DocItem, type Proposal } from './core/syllabus.ts';
 import { backoffMinutes, cooldownFor, FALLBACK_MODELS, rankModels } from './core/gemini.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
@@ -474,7 +474,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   // Dated work.
   let items = doc.items, added = 0;
   if (aiOk && raw) {
-    const r = await importItems(sql, userId, { id: c.id, name: c.name }, doc, meta, normalizeItems(raw, today(d)), today(d));
+    const r = await importItems(sql, userId, { id: c.id, name: c.name }, doc, meta, normalizeItems(raw, today(d), schoolYearOf(meta.name, file.text ?? null)), today(d));
     items = r.total; added = r.added;
   }
 

@@ -309,18 +309,31 @@ const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '
  * A real date for "October 13th" in a school document. The school year runs August to July:
  * with no year written, August to December are the year it started and January to July the next.
  */
-export function itemDate(month: number, day: number, year: number | null | undefined, today: string): string | null {
+export function itemDate(month: number, day: number, year: number | null | undefined, today: string, yearStart?: number | null): string | null {
   if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
   const [ty, tm] = today.split('-').map(Number);
-  const start = tm >= 7 ? ty : ty - 1;
-  const y = year && year >= ty - 1 && year <= ty + 1 ? year : month >= 7 ? start : start + 1;
+  const start = yearStart ?? (tm >= 7 ? ty : ty - 1);
+  const y = year && year >= Math.min(start, ty - 1) && year <= ty + 1 ? year : month >= 7 ? start : start + 1;
   const dt = new Date(Date.UTC(y, month - 1, day));
   if (dt.getUTCMonth() !== month - 1) return null;   // 2/30
   return iso(y, month, day);
 }
 
+/**
+ * The school year a document is for, from a term or year written in its title or opening:
+ * "2026-2027" or "Fall 2026" → 2026; "Spring 2026" → 2025 (the year that school year started). Null when it doesn't say.
+ */
+export function schoolYearOf(title: string, text: string | null): number | null {
+  const head = `${title}\n${(text ?? '').slice(0, 3000)}`;
+  let m = /\b(20\d\d)\s*[-–—/]\s*(?:20)?(\d\d)\b/.exec(head);
+  if (m && (Number(m[2]) === (Number(m[1]) + 1) % 100)) return Number(m[1]);
+  if ((m = /\b(fall|autumn)\s*(?:semester|term)?\s*,?\s*(20\d\d)\b/i.exec(head))) return Number(m[2]);
+  if ((m = /\b(spring|summer)\s*(?:semester|term)?\s*,?\s*(20\d\d)\b/i.exec(head))) return Number(m[2]) - 1;
+  return null;
+}
+
 /** Check and tidy the dated work Gemini listed. Events (trips, speakers) are left out; only work with a date is kept. */
-export function normalizeItems(raw: unknown, today: string): DocItem[] {
+export function normalizeItems(raw: unknown, today: string, yearStart?: number | null): DocItem[] {
   const r = (raw ?? {}) as Record<string, unknown>;
   const out: DocItem[] = [];
   const seen = new Set<string>();
@@ -329,7 +342,7 @@ export function normalizeItems(raw: unknown, today: string): DocItem[] {
     if (o.kind === 'event') continue;
     const title = str(o.title, 200).replace(/\s+(?:is\s+)?due\b.*$/i, '').replace(/^due:?\s+/i, '').trim();
     if (title.length < 2) continue;
-    const due = itemDate(Number(o.month), Number(o.day), o.year == null ? null : Number(o.year), today);
+    const due = itemDate(Number(o.month), Number(o.day), o.year == null ? null : Number(o.year), today, yearStart);
     if (!due) continue;
     const key = title.toLowerCase() + '|' + due;
     if (seen.has(key)) continue;

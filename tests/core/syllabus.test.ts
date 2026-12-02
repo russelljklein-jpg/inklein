@@ -185,3 +185,19 @@ describe('dated work', () => {
     expect(policySig('weighted', [{ weight: 60 }, { weight: 40 }])).not.toBe(policySig('weighted', [{ weight: 50 }, { weight: 50 }]));
   });
 });
+
+import { schoolYearOf } from '../../supabase/functions/_shared/core/syllabus';
+
+describe('the school year a document is for', () => {
+  it('reads it from the title or opening', () => {
+    expect(schoolYearOf('Dalton Driver Education, Spring 2026.docx', 'DRIVER EDUCATION\nSpring 2026')).toBe(2025);
+    expect(schoolYearOf('Course Expectations', 'AT New York City in US History\n2026-2027 Course Expectations')).toBe(2026);
+    expect(schoolYearOf('Chem syllabus', 'Fall 2026 semester')).toBe(2026);
+    expect(schoolYearOf('Syllabus', 'Call 212-423-5252')).toBeNull();
+    expect(schoolYearOf('Syllabus', null)).toBeNull();
+  });
+  it('puts a past term\'s dates in the past, so they are not added', () => {
+    expect(itemDate(4, 11, null, '2026-12-01', 2025)).toBe('2026-04-11');
+    expect(normalizeItems({ items: [{ title: 'Midterm Exam', month: 4, day: 11, kind: 'assessment' }] }, '2026-12-01', 2025)).toEqual([{ title: 'Midterm Exam', due: '2026-04-11', kind: 'assessment' }]);
+  });
+});
