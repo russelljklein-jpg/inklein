@@ -8,6 +8,7 @@ import { startConnect, finishConnect, disconnect } from '../_shared/oauth.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect } from '../_shared/db.ts';
+import { enqueueSyllabi, runSyllabusJobs } from '../_shared/docs.ts';
 
 const cfg = () => ({ redirectUri: `${env('SUPABASE_URL')}/functions/v1/google/callback`, appUrl: env('APP_URL') });
 
@@ -21,8 +22,14 @@ serve('google', async (req, sql, path) => {
       background((async () => {
         const s = connect();
         try {
+          const until = Date.now() + 140_000;
           if (svc === 'classroom') await syncClassroom(s, uid, 'connect', d);
           if (svc === 'calendar') await refreshCalendar(s, uid, d, new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5));
+          // Classroom or Drive just connected: read syllabi for classes that have no grading setup yet.
+          if (svc === 'classroom' || svc === 'drive') {
+            await enqueueSyllabi(s, uid).catch(() => {});
+            await runSyllabusJobs(s, d, { until, userId: uid }).catch(() => {});
+          }
         } finally { await s.end({ timeout: 5 }); }
       })());
     }

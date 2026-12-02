@@ -5,8 +5,9 @@ import { serve, requireUser, json, body } from '../_shared/http.ts';
 import { defaultDeps } from '../_shared/google.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
-import { logError } from '../_shared/db.ts';
-import { checkGradebooks } from '../_shared/docs.ts';
+import { connect, logError } from '../_shared/db.ts';
+import { checkGradebooks, enqueueSyllabi, runSyllabusJobs, syllabusStatus } from '../_shared/docs.ts';
+import { background } from '../_shared/env.ts';
 
 const windowOf = () => [new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5)] as const;
 
@@ -44,7 +45,13 @@ serve('sync', async (req, sql, path) => {
         try { sheets += await checkGradebooks(sql, o.user_id, d); } catch (e) { await logError(sql, { category: 'job', service: 'drive', userId: o.user_id, message: (e as Error).message }); }
       }
     }
-    return json({ ran: done.length, due: due.length, sheets });
+    // Syllabus jobs (new classes, and retries for when Gemini was busy), with whatever time is left.
+    let syllabi = 0;
+    if (Date.now() - started < 95_000) {
+      try { syllabi = (await runSyllabusJobs(sql, d, { until: started + 140_000 })).ran; }
+      catch (e) { await logError(sql, { category: 'job', service: 'gemini', message: `Syllabus jobs: ${(e as Error).message}` }); }
+    }
+    return json({ ran: done.length, due: due.length, sheets, syllabi });
   }
   const user = await requireUser(req, sql);
   const b = await body<{ services?: string[] }>(req);
@@ -58,5 +65,18 @@ serve('sync', async (req, sql, path) => {
     out.calendar = await refreshCalendar(sql, user.id, d, a, z).then(r => ({ status: 'ok', ...r }), e => ({ status: 'error', error: (e as Error).message }));
   }
   await sql`insert into app_events (user_id, name) values (${user.id}, 'sync.manual')`;
+  // Read syllabi for classes without a grading setup, in the background so the sync answers right away.
+  await enqueueSyllabi(sql, user.id).catch(() => {});
+  const syl = await syllabusStatus(sql, user.id).catch(() => ({ reading: 0, needsDrive: false }));
+  out.syllabus = syl;
+  if (syl.reading > 0) {
+    const until = Date.now() + 140_000, uid = user.id;
+    background((async () => {
+      const s = connect();
+      try { await runSyllabusJobs(s, d, { until, userId: uid }); }
+      catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Syllabus jobs: ${(e as Error).message}` }); }
+      finally { await s.end({ timeout: 5 }); }
+    })());
+  }
   return json(out);
 });

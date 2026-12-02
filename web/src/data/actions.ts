@@ -243,11 +243,17 @@ export async function disconnectGoogle(service: 'classroom' | 'calendar' | 'driv
 export const syncing = { value: false };
 export async function syncNow(services?: string[]) {
   try {
-    const r = await backend.fn<Record<string, { status: string; error?: string; stats?: { created?: number } }>>('sync', '', { services });
+    const r = await backend.fn<{ classroom?: { status: string; error?: string }; syllabus?: { reading: number; needsDrive: boolean } }>('sync', '', { services });
     await reload();
-    const c = r.classroom;
+    const c = r.classroom, syl = r.syllabus;
     if (c?.status === 'error') toast(`Sync problem: ${c.error}`, { tone: 'error' });
     else if (c?.status === 'already_running') toast('A sync is already running.');
+    else if (syl?.reading) {
+      toast(`Up to date. Reading ${syl.reading === 1 ? 'a syllabus' : `${syl.reading} syllabi`} to set up grading.`, { ms: 6000 });
+      // The server reads them in the background; pick up what it set up.
+      for (const s of [20, 45, 90, 150]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
+    }
+    else if (syl?.needsDrive) toast('Up to date. Connect Google Drive in Settings so Kestrel can read your syllabi.', { ms: 6000 });
     else toast('Up to date');
   } catch (e) { fail(e); }
 }

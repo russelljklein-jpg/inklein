@@ -104,8 +104,10 @@ export function redact(text: string): string {
     .replace(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, '[phone]');
 }
 
-/** How likely a file is to be the syllabus, from its title. */
-export function syllabusScore(title: string): number {
+const COMMON = new Set(['the', 'and', 'for', 'class', 'course', 'period', 'section', 'honors', 'advanced', 'intro', 'introduction', 'grade', 'block', 'with']);
+
+/** How likely a file is to be the syllabus, from its title (and the class's name, when known). */
+export function syllabusScore(title: string, className?: string): number {
   const t = title.toLowerCase();
   let s = 0;
   if (/syllab/.test(t)) s += 10;
@@ -113,5 +115,117 @@ export function syllabusScore(title: string): number {
   if (/course (info|information|outline|overview|expectations|guide|description)|class (expectations|info)/.test(t)) s += 6;
   if (/welcome|policies|procedures|handbook|expectations/.test(t)) s += 3;
   if (/worksheet|homework|quiz|test|notes|lab\b|chapter|unit \d/.test(t)) s -= 4;
+  if (className) {
+    // "Dalton Driver Education, Spring 2026" in the class "Driver Education" is probably the class's own overview.
+    const words = className.toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 4 && !COMMON.has(w));
+    if (words.some(w => t.includes(w))) s += 3;
+    if (/\b(spring|fall|winter|semester|20\d\d)\b/.test(t)) s += 2;
+  }
   return s;
+}
+
+/** Cheap check before sending a document anywhere: does it talk about grades at all? */
+export function looksLikeGrading(text: string): boolean {
+  return /\d\s*%|percent|weight|grad(e|ing)|points|assessment/i.test(text);
+}
+
+const TERMS: [RegExp, string[]][] = [
+  [/test|exam|assessment|summative/i, ['test', 'exam', 'assessment']],
+  [/quiz/i, ['quiz']],
+  [/home ?work|\bhw\b/i, ['homework', 'hw']],
+  [/\blabs?\b/i, ['lab']],
+  [/project/i, ['project']],
+  [/essay|writing|paper/i, ['essay', 'paper', 'writing']],
+  [/participation|engagement|discussion/i, ['participation', 'discussion']],
+  [/class ?work|in.class|activit/i, ['classwork', 'activity']],
+  [/presentation/i, ['presentation']],
+  [/formative/i, ['formative', 'check']],
+];
+
+/** Words that sort assignments into a category, when the document didn't give any. */
+export function termsFor(name: string): string[] {
+  const base = name.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/s$/, '');
+  const out = new Set<string>(base ? [base] : []);
+  for (const [re, ts] of TERMS) if (re.test(name)) for (const x of ts) out.add(x);
+  return [...out].slice(0, 8);
+}
+
+const LETTER = /^(?:[A-F][+-]?|E)$/i;
+const NOT_A_CATEGORY = /^(total|overall|grade|grades|final grade|course grade|your grade|the grade|late|penalty|deduction|attendance policy)\b/i;
+const TRAIL = /\s+(?:is|are|will|be|count|counts|worth|weighted|weight|weighing|account|accounts|for|make|makes|up|at|equal|equals|of|the|total|final|overall|course|class|grade|your|approximately|approx)$/i;
+const LEAD = /^(?:of|the|your|final|total|overall|course|class|grade|is|are|for|from|toward|towards)\s+/i;
+
+function cleanName(raw: string): string {
+  let n = raw.replace(/\t/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/[(\[]/g, ' ').replace(/\s+/g, ' ').trim();
+  n = n.replace(/^[\s\-–—•*·▪●○◦►:=|.,]+|[\s\-–—:=|.,]+$/g, '').trim();
+  if (n.includes(':')) n = n.slice(n.lastIndexOf(':') + 1).trim();   // "Grades: Tests" → "Tests"
+  for (let i = 0; i < 6 && TRAIL.test(n); i++) n = n.replace(TRAIL, '').trim();
+  for (let i = 0; i < 6 && LEAD.test(n); i++) n = n.replace(LEAD, '').trim();
+  n = n.replace(/^[\s\-–—:=|.,]+|[\s\-–—:=|.,]+$/g, '').trim();
+  return n;
+}
+
+function validName(n: string): boolean {
+  if (n.length < 2 || n.length > 40 || /\d/.test(n) || LETTER.test(n) || NOT_A_CATEGORY.test(n)) return false;
+  if ((n.match(/[a-z]/gi) ?? []).length < 3) return false;
+  if (/\b(score|scores|students?|you|will|must|receive|earn|earns|gets?|need|needs|below|above|higher|lower|least|more|less|than|off|per|days?|if|when|deducted|reduced|lose|loses)\b/i.test(n)) return false;
+  return n.split(/\s+/).length <= 5;
+}
+
+/**
+ * Read a weighted grade breakdown straight from a document's text, without AI.
+ * Only answers when it finds a run of "Name … NN%" lines that add up to exactly 100%,
+ * so it is right when it answers. Handles "Tests 40%", "Tests: 40%", "Tests (40%)",
+ * "40% Tests", "Tests are worth 40% of the grade", one-line lists and two-cell table rows.
+ */
+export function localGrading(text: string): Proposal | null {
+  const lines = text.replace(/\r/g, '').split('\n');
+  type Hit = { line: number; name: string; weight: number; src: string };
+  const hits: Hit[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || !line.includes('%')) continue;
+    const segs = (line.match(/%/g) ?? []).length > 1 ? line.split(/\t|\s{3,}|[,;|]|\s+[–—]\s+(?=[A-Za-z])/) : [line];
+    for (const seg of segs) {
+      const s = seg.replace(/^\s*(?:[-–—•*·▪●○◦►✓]+|\(?\d{1,2}[.)]|\(?[a-z][.)])\s+/i, '');
+      const pct = [...s.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)];
+      if (pct.length !== 1) continue;
+      const w = parseFloat(pct[0][1]);
+      if (!(w > 0 && w <= 100)) continue;
+      const at = pct[0].index!;
+      const before = s.slice(0, at), after = s.slice(at + pct[0][0].length);
+      if (/\d\s*[-–]\s*$/.test(before)) continue;   // a range like "90-100%": a grade scale, not a category
+      let name = /[a-z]{2}/i.test(before) ? cleanName(before) : cleanName(after.replace(/^\s*\)?/, ''));
+      if (!name && !/[a-z]/i.test(before + after)) {
+        // A table row split across lines: "Homework" on one line, "20%" on the next.
+        const prev = lines.slice(Math.max(0, i - 2), i).map(x => x.trim()).filter(Boolean).pop() ?? '';
+        if (prev && !prev.includes('%')) name = cleanName(prev);
+      }
+      if (validName(name)) hits.push({ line: i, name, weight: w, src: line.slice(0, 140) });
+    }
+  }
+  // The first run of nearby hits that adds up to exactly 100%.
+  for (let a = 0; a < hits.length; a++) {
+    let sum = 0;
+    const names = new Set<string>();
+    for (let b = a; b < hits.length; b++) {
+      if (b > a && hits[b].line - hits[b - 1].line > 3) break;
+      const key = hits[b].name.toLowerCase();
+      if (names.has(key)) break;
+      names.add(key);
+      sum += hits[b].weight;
+      if (sum > 100.5) break;
+      if (Math.abs(sum - 100) <= 0.5 && b > a) {
+        const run = hits.slice(a, b + 1);
+        if (run.length > 12) break;
+        return {
+          method: 'weighted',
+          categories: run.map(h => ({ name: h.name.charAt(0).toUpperCase() + h.name.slice(1), weight: h.weight, multiplier: null, dropLowest: 0, extraCredit: false, terms: termsFor(h.name) })),
+          scale: null, missing: 'unknown', notes: [], confidence: 0.8,
+          evidence: [...new Set(run.map(h => h.src))].slice(0, 4),
+        };
+      }
+    }
+  }
+  return null;
 }

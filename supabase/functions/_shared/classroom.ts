@@ -9,6 +9,7 @@
  *  - Every change to a deadline, title or grade is recorded in `changes`.
  */
 import { logError, type Sql } from './db.ts';
+import { enqueueSyllabi } from './docs.ts';
 import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
 import { guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
@@ -135,6 +136,10 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
   }).catch(() => {});
 
   if (stats.errors.length && stats.errors.length >= courseRows.length && courseRows.length) return finish('error', stats.errors[0].message);
+
+  // Every class without a grading setup gets a syllabus job; the sync function works through them after this.
+  await enqueueSyllabi(sql, userId).catch(e => logError(sql, { severity: 'warning', category: 'job', service: 'classroom', userId, message: `Queueing syllabus reads failed: ${(e as Error).message}` }));
+
   return finish(stats.errors.length ? 'partial' : 'ok');
 }
 
