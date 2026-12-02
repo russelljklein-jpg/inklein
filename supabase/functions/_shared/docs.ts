@@ -6,15 +6,16 @@
  * Nothing here changes a grade or a grading policy. The student reviews and applies.
  */
 import { unzipSync, strFromU8 } from 'fflate';
-import type { Sql } from './db.ts';
+import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, gbytes, gfetch, GoogleError, gtext, type Deps } from './google.ts';
 import { optEnv } from './env.ts';
 import { HttpError } from './http.ts';
-import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, normalizeSyllabus, redact, syllabusScore, termsFor, SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type Proposal } from './core/syllabus.ts';
+import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, looksLikeSchedule, normalizeItems, normalizeSyllabus, policySig, redact, sameItem, syllabusScore, termsFor,
+  SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type DocItem, type Proposal } from './core/syllabus.ts';
 import { backoffMinutes, cooldownFor, FALLBACK_MODELS, rankModels } from './core/gemini.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { googleFileOf, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
-import { similarity } from './core/work.ts';
+import { estimateMinutes, guessDifficulty, guessImportance, guessKind, similarity } from './core/work.ts';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const CLASSROOM = 'https://classroom.googleapis.com/v1';
@@ -35,38 +36,51 @@ async function needDrive(sql: Sql, userId: string) {
   if (!i || i.status !== 'connected') throw new HttpError(409, 'Connect Google Drive so Kestrel can open course files.');
 }
 
-/** Files in a class that might be the syllabus, most likely first. */
-export async function candidates(sql: Sql, userId: string, courseId: string, d: Deps): Promise<Candidate[]> {
+type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } }; link?: { url: string; title?: string } };
+
+/** Files in a class that might be the syllabus, course expectations or a schedule, most likely first. */
+export async function candidates(sql: Sql, userId: string, courseId: string, d: Deps, token?: string): Promise<Candidate[]> {
   const c = await course(sql, userId, courseId);
   const out = new Map<string, Candidate>();
   const add = (fileId: string, title: string, url: string | null, from: string) => {
     if (!fileId || out.has(fileId)) return;
     out.set(fileId, { fileId, title, url, score: syllabusScore(title, c.name), from });
   };
+  const addMats = (mats: GMat[] | undefined, from: string) => {
+    for (const x of mats ?? []) {
+      const f = x.driveFile?.driveFile;
+      if (f?.id) add(f.id, f.title ?? from ?? 'Drive file', f.alternateLink ?? null, from);
+      else if (x.link?.url) { const g = googleFileOf(x.link.url); if (g) add(g.id, x.link.title ?? from, x.link.url, from); }
+    }
+  };
   if (c.source === 'classroom' && c.source_id) {
     const [conn] = await sql`select status from integrations where user_id = ${userId} and service = 'classroom'`;
     if (conn?.status === 'connected') {
-      const token = await accessToken(sql, userId, d);
-      type Mat = { title?: string; materials?: { driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } } }[] };
-      const mats = await allPages<Mat>(`${CLASSROOM}/courses/${c.source_id}/courseWorkMaterials?pageSize=100`, 'courseWorkMaterial', token, d, 10).catch(() => [] as Mat[]);
-      for (const m of mats) for (const x of m.materials ?? []) {
-        const f = x.driveFile?.driveFile;
-        if (f?.id) add(f.id, f.title ?? m.title ?? 'Drive file', f.alternateLink ?? null, m.title ?? 'Class materials');
-      }
+      token ??= await accessToken(sql, userId, d);
+      type Mat = { title?: string; materials?: GMat[] };
+      type Ann = { text?: string; materials?: GMat[] };
+      const [mats, anns] = await Promise.all([
+        allPages<Mat>(`${CLASSROOM}/courses/${c.source_id}/courseWorkMaterials?pageSize=100`, 'courseWorkMaterial', token, d, 10).catch(() => [] as Mat[]),
+        allPages<Ann>(`${CLASSROOM}/courses/${c.source_id}/announcements?pageSize=50`, 'announcements', token, d, 4).catch(() => [] as Ann[]),
+      ]);
+      for (const m of mats) addMats(m.materials, m.title ?? 'Class materials');
+      for (const an of anns) addMats(an.materials, (an.text ?? 'Announcement').split('\n')[0].slice(0, 80));
     }
   }
-  const work = await sql`select title, materials from assignments where course_id = ${courseId} and user_id = ${userId} and jsonb_array_length(materials) > 0`;
-  for (const w of work) for (const m of w.materials as { type: string; title: string; url: string | null; driveId?: string }[])
+  const work = await sql`select title, materials from assignments where course_id = ${courseId} and user_id = ${userId} and source = 'classroom' and jsonb_array_length(materials) > 0`;
+  for (const w of work) for (const m of w.materials as { type: string; title: string; url: string | null; driveId?: string }[]) {
     if (m.type === 'drive' && m.driveId) add(m.driveId, m.title, m.url, w.title);
+    else if (m.type === 'link') { const g = googleFileOf(m.url); if (g) add(g.id, m.title, m.url, w.title); }
+  }
   if (c.gradebook_url) { const g = googleFileOf(c.gradebook_url); if (g && g.kind === 'doc') add(g.id, 'Linked document', c.gradebook_url, 'Your link'); }
-  return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 25);
+  return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 40);
 }
 
-interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string }
+interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string }
 
 /** The document's contents in a form Gemini can take: plain text, or the PDF itself. */
 async function readFile(fileId: string, token: string, d: Deps): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
-  const meta = await gfetch<FileMeta>(`${DRIVE}/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,webViewLink&supportsAllDrives=true`, token, d);
+  const meta = await gfetch<FileMeta>(`${DRIVE}/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,webViewLink,modifiedTime&supportsAllDrives=true`, token, d);
   const id = encodeURIComponent(fileId);
   const m = meta.mimeType;
   if (m === 'application/vnd.google-apps.document' || m === 'application/vnd.google-apps.presentation')
@@ -202,13 +216,20 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
     proposal = local;
   } else {
     try {
-      const { raw } = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline: Date.now() + 50_000 });
+      const deadline = Date.now() + 50_000;
+      const first = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline });
       await aiCount(sql, userId);
-      proposal = chooseProposal(normalizeSyllabus(raw), local);
+      let ai = normalizeSyllabus(first.raw);
+      if (ai && ai.confidence < APPLY_AT && !local && Date.now() < deadline - 20_000 && !(await aiCapped(sql, userId))) {
+        // Incomplete (weights don't add up): ask a different model once.
+        const second = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline, exclude: [first.model] }).catch(() => null);
+        if (second) { await aiCount(sql, userId); const p2 = normalizeSyllabus(second.raw); if (p2 && p2.confidence > ai.confidence) ai = p2; }
+      }
+      proposal = chooseProposal(ai, local);
     } catch (e) {
       if (local && (e instanceof GeminiBusy || e instanceof GeminiRejected || (e instanceof HttpError && e.status === 503))) proposal = local;
       else if (e instanceof GeminiBusy) {
-        await queueSyllabus(sql, userId, courseId, fileId);
+        await queueDoc(sql, userId, courseId, fileId, doc.meta);
         throw new HttpError(503, 'Gemini is busy right now. Kestrel will keep trying this file in the background and set up the class when it gets through.');
       } else if (e instanceof GeminiRejected) throw new HttpError(422, 'Gemini couldn\'t read this file. Try another one.');
       else throw e;
@@ -223,176 +244,239 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
 }
 
 // ---------------------------------------------------------------------------
-// Automatic syllabus reading
+// Automatic reading of course documents
+//
+// Every sync lists the likely documents in each class (course_docs). Each one is read once, for the
+// grading policy and for dated work, then checked for edits every 15 minutes and read again when the
+// teacher changes it. When Gemini is busy, a document waits and is tried again with backoff; a clear
+// "Name … NN%" breakdown in the text sets up grading without waiting.
 // ---------------------------------------------------------------------------
 
-const MAX_FILES_PER_CLASS = 8;
-const MAX_SEARCHES = 8;
+const MIN_SCORE = 2;
+const WATCH_USEFUL_MIN = 15;
+const WATCH_OTHER_MIN = 360;
+const REREAD_GAP_MIN = 20;
 
-/** Make sure every Classroom class without a grading setup has a job. Cheap; called on every sync. */
-export async function enqueueSyllabi(sql: Sql, userId: string): Promise<void> {
-  await sql`insert into syllabus_jobs (course_id, user_id)
-    select c.id, c.user_id from courses c join grading_policies g on g.course_id = c.id
-    where c.user_id = ${userId} and c.source = 'classroom' and not c.archived and g.method = 'unset'
-    on conflict (course_id) do update set status = 'pending', next_at = now(), updated_at = now()
-      where syllabus_jobs.status = 'skipped'`;
+/** List each active Classroom class's likely documents and remember the new ones. Never throws. */
+export async function discoverDocs(sql: Sql, userId: string, d: Deps): Promise<number> {
+  let found = 0;
+  try {
+    const classes = await sql`select id from courses where user_id = ${userId} and source = 'classroom' and not archived`;
+    if (!classes.length) return 0;
+    const token = await accessToken(sql, userId, d);
+    await Promise.all([0, 1, 2].map(async lane => { for (let k = lane; k < classes.length; k += 3) { const c = classes[k];
+      try {
+        const cands = (await candidates(sql, userId, c.id, d, token)).filter(x => x.score >= MIN_SCORE);
+        for (const x of cands) {
+          const [r] = await sql`insert into course_docs (user_id, course_id, file_id, title, url, score)
+            values (${userId}, ${c.id}, ${x.fileId}, ${x.title.slice(0, 300)}, ${x.url && /^https?:\/\//i.test(x.url) ? x.url : null}, ${x.score})
+            on conflict (course_id, file_id) do update set title = excluded.title, score = greatest(course_docs.score, excluded.score), updated_at = now()
+            returning (xmax = 0) as inserted`;
+          if (r?.inserted) found++;
+        }
+      } catch (e) {
+        await logError(sql, { severity: 'warning', category: 'import', service: 'classroom', userId, message: `Finding course documents: ${(e as Error).message}` });
+      }
+    } }));
+  } catch (e) {
+    await logError(sql, { severity: 'warning', category: 'import', service: 'classroom', userId, message: `Finding course documents: ${(e as Error).message}` });
+  }
+  return found;
 }
 
-/** A file the student picked by hand while Gemini was busy: try it first, soon. */
-export async function queueSyllabus(sql: Sql, userId: string, courseId: string, fileId: string | null): Promise<void> {
-  await sql`insert into syllabus_jobs (course_id, user_id, prefer_file, next_at) values (${courseId}, ${userId}, ${fileId}, now() + interval '2 minutes')
-    on conflict (course_id) do update set status = 'pending', prefer_file = coalesce(excluded.prefer_file, syllabus_jobs.prefer_file),
-      tried = array_remove(syllabus_jobs.tried, ${fileId ?? ''}), next_at = least(syllabus_jobs.next_at, excluded.next_at), updated_at = now()`;
+/** A file the student picked by hand while Gemini was busy: read it first, soon. */
+export async function queueDoc(sql: Sql, userId: string, courseId: string, fileId: string, meta?: FileMeta): Promise<void> {
+  await sql`insert into course_docs (user_id, course_id, file_id, title, url, score, next_at)
+    values (${userId}, ${courseId}, ${fileId}, ${meta?.name?.slice(0, 300) ?? null}, ${meta?.webViewLink ?? null}, 99, now() + interval '2 minutes')
+    on conflict (course_id, file_id) do update set status = 'pending', score = 99, next_at = least(course_docs.next_at, excluded.next_at), updated_at = now()`;
 }
 
-/** Jobs for this student that will run now (Drive connected) or are stuck waiting for Drive. */
-export async function syllabusStatus(sql: Sql, userId: string): Promise<{ reading: number; needsDrive: boolean }> {
-  const [r] = await sql`select count(*) filter (where j.status in ('pending', 'running') and j.next_at <= now() + interval '1 minute')::int as due,
-      bool_or(coalesce(i.status, '') = 'connected') as drive
-    from syllabus_jobs j left join integrations i on i.user_id = j.user_id and i.service = 'drive'
-    where j.user_id = ${userId}`;
+/** Documents waiting to be read for this student, and whether they're stuck waiting for Drive. */
+export async function docStatus(sql: Sql, userId: string): Promise<{ reading: number; needsDrive: boolean }> {
+  const [r] = await sql`select count(*) filter (where status in ('pending', 'reading') and next_at <= now() + interval '1 minute')::int as due,
+      (select status from integrations where user_id = ${userId} and service = 'drive') as drive
+    from course_docs where user_id = ${userId}`;
   const due = r?.due ?? 0;
-  return { reading: r?.drive ? due : 0, needsDrive: due > 0 && !r?.drive };
+  return { reading: r?.drive === 'connected' ? due : 0, needsDrive: due > 0 && r?.drive !== 'connected' };
 }
 
-type Job = { course_id: string; user_id: string; attempts: number; searches: number; tried: string[]; prefer_file: string | null };
+/** Check read documents for edits (one cheap Drive call each); edited ones go back in line to be read. */
+export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?: number; until: number }): Promise<number> {
+  const due = await sql`select cd.id, cd.user_id, cd.file_id, cd.read_modified, cd.read_at, cd.items, cd.policy_sig from course_docs cd
+    join integrations i on i.user_id = cd.user_id and i.service = 'drive' and i.status = 'connected'
+    join courses c on c.id = cd.course_id and not c.archived
+    where cd.status in ('read', 'skip') and coalesce(cd.check_at, now()) <= now() ${o.userId ? sql`and cd.user_id = ${o.userId}` : sql``}
+    order by cd.check_at nulls first limit ${o.limit ?? 60}`;
+  const tokens = new Map<string, string>();
+  let changed = 0;
+  for (const doc of due) {
+    if (Date.now() > o.until - 15_000) break;
+    try {
+      if (!tokens.has(doc.user_id)) tokens.set(doc.user_id, await accessToken(sql, doc.user_id, d));
+      const m = await gfetch<{ modifiedTime?: string }>(`${DRIVE}/${encodeURIComponent(doc.file_id)}?fields=modifiedTime&supportsAllDrives=true`, tokens.get(doc.user_id)!, d);
+      const mod = m.modifiedTime ? new Date(m.modifiedTime) : null;
+      const useful = (doc.items ?? 0) > 0 || !!doc.policy_sig;
+      if (mod && (!doc.read_modified || +mod > +new Date(doc.read_modified))) {
+        const soonest = doc.read_at ? +new Date(doc.read_at) + REREAD_GAP_MIN * 60_000 : 0;   // a teacher typing doesn't cost a read per keystroke
+        await sql`update course_docs set status = 'pending', modified_at = ${mod}, next_at = ${new Date(Math.max(Date.now(), soonest))}, updated_at = now() where id = ${doc.id}`;
+        changed++;
+      } else {
+        await sql`update course_docs set modified_at = ${mod}, check_at = now() + make_interval(mins => ${useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), updated_at = now() where id = ${doc.id}`;
+      }
+    } catch (e) {
+      if (e instanceof GoogleError && e.kind === 'auth') { tokens.delete(doc.user_id); continue; }
+      await sql`update course_docs set check_at = now() + interval '1 day', last_error = ${(e as Error).message.slice(0, 500)}, updated_at = now() where id = ${doc.id}`;
+    }
+  }
+  return changed;
+}
+
+type Doc = { id: string; course_id: string; user_id: string; file_id: string; title: string | null; attempts: number; policy_sig: string | null; read_at: string | null; items: number };
+type Budget = { docs: number; geminiDown: boolean };
 
 /**
- * Work through due jobs until `until` (epoch ms). Safe to run from several places at once: each job is
- * claimed with a lock. Once Gemini is busy everywhere, the rest of the run only sets up classes whose
- * syllabus text is clear enough on its own; the others wait for the next try.
+ * Read due documents until `until` (epoch ms). Safe to run from several places at once: each document is
+ * claimed with a lock. Once Gemini is busy everywhere, the rest of the run only does what the text alone
+ * allows (a clear grading breakdown); everything else waits for the next try.
  */
-export async function runSyllabusJobs(sql: Sql, d: Deps, o: { until: number; userId?: string; maxDocs?: number }): Promise<{ applied: string[]; ran: number }> {
-  const out = { applied: [] as string[], ran: 0 };
+export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?: string; maxDocs?: number }): Promise<{ ran: number; applied: string[]; added: number }> {
+  const out = { ran: 0, applied: [] as string[], added: 0 };
   const [flags] = await sql`select value from app_settings where key = 'features'`;
   if (!flags?.value?.syllabus_ai) return out;
-  const budget = { docs: o.maxDocs ?? 8, geminiDown: false };
+  const budget: Budget = { docs: o.maxDocs ?? 10, geminiDown: false };
   while (Date.now() < o.until - 20_000 && budget.docs > 0) {
-    const [job] = await sql`update syllabus_jobs j set status = 'running', locked_until = now() + interval '4 minutes', updated_at = now()
-      where j.course_id = (
-        select s.course_id from syllabus_jobs s
-        join integrations i on i.user_id = s.user_id and i.service = 'drive' and i.status = 'connected'
-        join profiles p on p.id = s.user_id and p.status = 'active'
-        where (s.status = 'pending' or (s.status = 'running' and s.locked_until < now())) and s.next_at <= now()
-          ${o.userId ? sql`and s.user_id = ${o.userId}` : sql``}
-        order by s.next_at limit 1 for update of s skip locked)
-      returning j.course_id, j.user_id, j.attempts, j.searches, j.tried, j.prefer_file`;
-    if (!job) break;
+    const [doc] = await sql`update course_docs cd set status = 'reading', locked_until = now() + interval '4 minutes', updated_at = now()
+      where cd.id = (
+        select x.id from course_docs x
+        join integrations i on i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'
+        join profiles p on p.id = x.user_id and p.status = 'active'
+        where (x.status = 'pending' or (x.status = 'reading' and x.locked_until < now())) and x.next_at <= now()
+          ${o.userId ? sql`and x.user_id = ${o.userId}` : sql``}
+        order by x.score desc, x.next_at limit 1 for update of x skip locked)
+      returning cd.id, cd.course_id, cd.user_id, cd.file_id, cd.title, cd.attempts, cd.policy_sig, cd.read_at, cd.items`;
+    if (!doc) break;
     out.ran++;
-    let r: { applied?: string; stop?: boolean };
-    try { r = await runJob(sql, job as unknown as Job, d, o.until, budget); }
-    catch (e) {
+    try {
+      const r = await readDoc(sql, doc as unknown as Doc, d, o.until, budget);
+      if (r.applied) out.applied.push(r.applied);
+      out.added += r.added ?? 0;
+    } catch (e) {
       const msg = (e as Error).message ?? String(e);
-      await sql`update syllabus_jobs set status = 'pending', attempts = attempts + 1, next_at = now() + make_interval(mins => ${backoffMinutes(job.attempts + 1)}),
-        last_error = ${msg.slice(0, 500)}, locked_until = null, updated_at = now() where course_id = ${job.course_id}`;
-      await sql`insert into error_logs (severity, category, service, user_id, message) values ('warning', 'import', 'gemini', ${job.user_id}, ${('Auto syllabus: ' + msg).slice(0, 2000)})`.catch(() => {});
-      r = {};
+      await sql`update course_docs set status = 'pending', attempts = attempts + 1, next_at = now() + make_interval(mins => ${backoffMinutes(doc.attempts + 1)}),
+        last_error = ${msg.slice(0, 500)}, locked_until = null, updated_at = now() where id = ${doc.id}`;
+      await logError(sql, { severity: 'warning', category: 'import', service: 'gemini', userId: doc.user_id, message: `Reading course document: ${msg}` });
     }
-    if (r.applied) out.applied.push(r.applied);
-    if (r.stop) break;
   }
   return out;
 }
 
-async function runJob(sql: Sql, job: Job, d: Deps, until: number, budget: { docs: number; geminiDown: boolean }): Promise<{ applied?: string; stop?: boolean }> {
-  const id = job.course_id, userId = job.user_id;
-  const finish = (status: string, result: string) =>
-    sql`update syllabus_jobs set status = ${status}, result = ${result.slice(0, 300)}, locked_until = null, updated_at = now() where course_id = ${id}`;
-  const later = (minutes: number, err: string | null, busy: boolean) =>
-    sql`update syllabus_jobs set status = 'pending', attempts = attempts + ${busy ? 1 : 0}, next_at = now() + make_interval(mins => ${minutes}),
-      last_error = ${err ? err.slice(0, 500) : null}, locked_until = null, updated_at = now() where course_id = ${id}`;
-  const markTried = async (fileId: string) => {
-    job.tried = [...job.tried, fileId];
-    await sql`update syllabus_jobs set tried = array_append(tried, ${fileId}), prefer_file = case when prefer_file = ${fileId} then null else prefer_file end where course_id = ${id}`;
-  };
+async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budget): Promise<{ applied?: string; added?: number }> {
+  const userId = doc.user_id;
+  const done = (o: { status: 'read' | 'skip'; modified: string | null; useful: boolean; items?: number; sig?: string | null }) =>
+    sql`update course_docs set status = ${o.status}, read_modified = ${o.modified}, modified_at = coalesce(${o.modified}, modified_at), read_at = now(),
+      check_at = now() + make_interval(mins => ${o.useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), attempts = 0, last_error = null, locked_until = null,
+      items = ${o.items ?? 0}, policy_sig = coalesce(${o.sig ?? null}, policy_sig), updated_at = now() where id = ${doc.id}`;
+  const later = (minutes: number, err: string, busy: boolean) =>
+    sql`update course_docs set status = 'pending', attempts = attempts + ${busy ? 1 : 0}, next_at = now() + make_interval(mins => ${minutes}),
+      last_error = ${err.slice(0, 500)}, locked_until = null, updated_at = now() where id = ${doc.id}`;
 
-  const [c] = await sql`select c.id, c.name, c.archived, g.method, (select count(*)::int from grading_categories x where x.course_id = c.id) as ncat
-    from courses c join grading_policies g on g.course_id = c.id where c.id = ${id} and c.user_id = ${userId}`;
-  if (!c || c.archived || c.method !== 'unset') { await finish('skipped', 'Grading was already set up.'); return {}; }
-
-  const cands = await candidates(sql, userId, id, d);
-  if (job.prefer_file && !cands.some(x => x.fileId === job.prefer_file)) cands.unshift({ fileId: job.prefer_file, title: 'Chosen file', url: null, score: 99, from: 'You' });
-  const todo = cands
-    .map(x => (x.fileId === job.prefer_file ? { ...x, score: 99 } : x))
-    .filter(x => !job.tried.includes(x.fileId) && x.score >= 2)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-  if (!todo.length) {
-    const n = job.searches + 1;
-    if (n >= MAX_SEARCHES || job.tried.length >= MAX_FILES_PER_CLASS) await finish('none', 'No syllabus with a grading policy was found in this class.');
-    else await sql`update syllabus_jobs set status = 'pending', searches = ${n}, next_at = now() + interval '2 days', locked_until = null, updated_at = now() where course_id = ${id}`;
-    return {};
-  }
+  const [c] = await sql`select c.id, c.name, c.archived from courses c where c.id = ${doc.course_id} and c.user_id = ${userId}`;
+  if (!c || c.archived) { await done({ status: 'skip', modified: null, useful: false }); return {}; }
 
   const token = await accessToken(sql, userId, d);
-  for (const f of todo) {
-    if (Date.now() > until - 15_000 || budget.docs <= 0) { await later(0, null, false); return { stop: true }; }
-    let doc: Awaited<ReturnType<typeof readFile>>;
-    try { doc = await readFile(f.fileId, token, d); }
-    catch (e) {
-      if (e instanceof GoogleError && e.kind === 'auth') throw e;
-      await markTried(f.fileId); continue;   // not shared with the student, deleted, or a kind Kestrel can't read
-    }
-    if (doc.text != null && (doc.text.trim().length < 40 || !looksLikeGrading(doc.text))) { await markTried(f.fileId); continue; }
-
-    const local = doc.text ? localGrading(doc.text) : null;
-    let ai: Proposal | null = null;
-    const models: string[] = [];
-    if (budget.geminiDown) {
-      // Gemini was busy everywhere a moment ago in this run: don't wait on it again, use the text if it's enough.
-      if (!local) { await later(backoffMinutes(job.attempts + 1), 'Gemini was busy', true); return {}; }
-    } else if (await aiCapped(sql, userId)) {
-      if (!local) { await later(minutesToTomorrow(), 'Daily document limit reached', false); return {}; }
-    } else {
-      // Up to two Gemini answers from different models; a second only when the first was incomplete and there's no text fallback.
-      for (let ask = 0; ask < 2; ask++) {
-        if (ask === 1 && (local || (ai && ai.confidence >= APPLY_AT) || budget.docs <= 0 || Date.now() > until - 30_000)) break;
-        budget.docs--;
-        try {
-          const r = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline: Math.min(until - 10_000, Date.now() + 60_000), exclude: models });
-          models.push(r.model);
-          await aiCount(sql, userId);
-          const p = normalizeSyllabus(r.raw);
-          if (p && (!ai || p.confidence > ai.confidence)) ai = p;
-          if (!p && ask === 0) break;   // "not a grading document": a second opinion isn't worth the quota
-        } catch (e) {
-          const busy = e instanceof GeminiBusy, config = e instanceof HttpError && e.status === 503;
-          if (!busy && !config && !(e instanceof GeminiRejected)) throw e;
-          if (ask === 1) break;
-          if (busy || config) budget.geminiDown = true;
-          if (!local) {
-            if (e instanceof GeminiRejected) break;
-            await later(config ? 360 : backoffMinutes(job.attempts + 1), (e as Error).message, true);
-            return {};
-          }
-          break;
-        }
-      }
-    }
-    const proposal = chooseProposal(ai, local);
-    const how: 'ai' | 'text' = proposal && proposal === ai ? 'ai' : 'text';
-    if (!proposal) {
-      await markTried(f.fileId);
-      await saveRead(sql, userId, id, f.fileId, doc.meta, 'not_found', {});
-      continue;
-    }
-    const meta = doc.meta;
-    if (proposal.confidence >= APPLY_AT && c.ncat === 0 && await applyProposal(sql, userId, id, proposal, meta.webViewLink ?? null, how)) {
-      await saveRead(sql, userId, id, f.fileId, meta, 'applied', proposal);
-      await notifySetUp(sql, userId, c.id, c.name, meta.name, proposal);
-      await finish('done', `Set up from "${meta.name}" (${how === 'ai' ? models.join(', ') : models.length ? 'text; Gemini was incomplete' : 'text'}).`);
-      await sql`insert into app_events (user_id, name, props) values (${userId}, 'syllabus.auto', ${sql.json({ method: proposal.method, categories: proposal.categories.length, how, models } as never)})`;
-      return { applied: c.name };
-    }
-    // Found something, but not sure enough (or the class already has categories): leave it for the student.
-    await saveRead(sql, userId, id, f.fileId, meta, 'ok', proposal);
-    await notify(sql, userId, 'syllabus', `Check the grading for ${c.name}`,
-      `Kestrel read "${meta.name}" but parts were unclear. Open the class and choose Read the syllabus to review it.`, `/grades/${c.id}`, `syllabus:review:${c.id}`);
-    await finish('done', 'Found a policy that needs review.');
+  let file: Awaited<ReturnType<typeof readFile>>;
+  try { file = await readFile(doc.file_id, token, d); }
+  catch (e) {
+    if (e instanceof GoogleError && e.kind === 'auth') throw e;
+    await done({ status: 'skip', modified: null, useful: false });   // not shared with the student, deleted, or a kind Kestrel can't read
     return {};
   }
-  await sql`update syllabus_jobs set status = 'pending', next_at = now(), locked_until = null, updated_at = now() where course_id = ${id}`;
-  return {};
+  const meta = file.meta, modified = meta.modifiedTime ?? null;
+  const text = file.text?.trim() ?? null;
+  const grading = text == null || looksLikeGrading(text), schedule = text == null || looksLikeSchedule(text);
+  if (text != null && (text.length < 40 || (!grading && !schedule))) { await done({ status: 'skip', modified, useful: false }); return {}; }
+
+  const local = text ? localGrading(text) : null;
+  const pol = await policyState(sql, c.id);
+  const ownsPolicy = !!doc.policy_sig && doc.policy_sig === pol.sig;           // Kestrel set it from this file and the student hasn't changed it
+  const wantsPolicy = pol.method === 'unset' || ownsPolicy;
+  const needsAi = schedule || (grading && wantsPolicy && !local);
+
+  let ai: Proposal | null = null, raw: unknown = null, aiOk = false;
+  const models: string[] = [];
+  if (needsAi && !budget.geminiDown && !(await aiCapped(sql, userId))) {
+    for (let ask = 0; ask < 2; ask++) {
+      if (ask === 1 && (local || !wantsPolicy || !ai || ai.confidence >= APPLY_AT || budget.docs <= 0 || Date.now() > until - 30_000)) break;
+      budget.docs--;
+      try {
+        const r = await askGemini({ title: meta.name, text: file.text, pdf: file.pdf }, c.name, d, { deadline: Math.min(until - 10_000, Date.now() + 60_000), exclude: models });
+        models.push(r.model);
+        await aiCount(sql, userId);
+        if (!aiOk) raw = r.raw;
+        aiOk = true;
+        const p = normalizeSyllabus(r.raw);
+        if (p && (!ai || p.confidence > ai.confidence)) ai = p;
+      } catch (e) {
+        const busy = e instanceof GeminiBusy, config = e instanceof HttpError && e.status === 503;
+        if (!busy && !config && !(e instanceof GeminiRejected)) throw e;
+        if (ask === 0 && (busy || config)) budget.geminiDown = true;
+        if (ask === 0 && e instanceof GeminiRejected) aiOk = true;   // the file can't be read by Gemini: don't keep trying it
+        break;
+      }
+    }
+  }
+
+  // Grading.
+  let applied: string | undefined, sig: string | null = null;
+  const proposal = chooseProposal(ai, local);
+  if (proposal && wantsPolicy) {
+    const how: 'ai' | 'text' = proposal === ai ? 'ai' : 'text';
+    const newSig = sigOf(proposal);
+    if (proposal.confidence >= APPLY_AT && newSig !== pol.sig && (pol.method === 'unset' ? pol.ncat === 0 : ownsPolicy)) {
+      if (await applyProposal(sql, userId, c.id, proposal, meta.webViewLink ?? null, how, pol.method === 'unset' ? null : pol.sig)) {
+        sig = newSig;
+        applied = c.name;
+        await saveRead(sql, userId, c.id, doc.file_id, meta, 'applied', proposal);
+        await notifySetUp(sql, userId, c.id, c.name, meta.name, proposal, pol.method !== 'unset');
+        await sql`insert into app_events (user_id, name, props) values (${userId}, 'syllabus.auto', ${sql.json({ method: proposal.method, categories: proposal.categories.length, how, models, update: pol.method !== 'unset' } as never)})`;
+      }
+    } else if (proposal.confidence < APPLY_AT && pol.method === 'unset' && (aiOk || !needsAi)) {
+      await saveRead(sql, userId, c.id, doc.file_id, meta, 'ok', proposal);
+      await notify(sql, userId, 'syllabus', `Check the grading for ${c.name}`,
+        `Kestrel read "${meta.name}" but parts were unclear. Open the class and choose Read the syllabus to review it.`, `/grades/${c.id}`, `syllabus:review:${doc.id}`);
+    }
+  }
+
+  // Dated work.
+  let items = doc.items, added = 0;
+  if (aiOk && raw) {
+    const r = await importItems(sql, userId, { id: c.id, name: c.name }, doc, meta, normalizeItems(raw, today(d)), today(d));
+    items = r.total; added = r.added;
+  }
+
+  if (needsAi && !aiOk) {
+    // Gemini was busy (or the daily limit was reached): grading may already be set from the text; the rest waits.
+    const capped = !budget.geminiDown && await aiCapped(sql, userId);
+    if (sig) await sql`update course_docs set policy_sig = ${sig} where id = ${doc.id}`;
+    await later(capped ? minutesToTomorrow() : backoffMinutes(doc.attempts + 1), capped ? 'Daily document limit reached' : 'Gemini was busy', !capped);
+    return { applied, added };
+  }
+  await done({ status: 'read', modified, useful: !!(sig ?? (ownsPolicy ? doc.policy_sig : null)) || items > 0 || (text != null && schedule), items, sig });
+  return { applied, added };
+}
+
+const today = (d: Deps) => new Date(d.now()).toISOString().slice(0, 10);
+
+function sigOf(p: Proposal): string {
+  const method = p.method === 'unknown' ? 'weighted' : p.method;
+  return policySig(method, p.categories.map(c => ({ weight: method === 'weighted' ? c.weight : null, multiplier: c.multiplier ?? 1, isExtraCredit: c.extraCredit })));
+}
+
+async function policyState(sql: Sql, courseId: string): Promise<{ method: string; ncat: number; sig: string }> {
+  const [g] = await sql`select method from grading_policies where course_id = ${courseId}`;
+  const cats = await sql`select weight, multiplier, is_extra_credit from grading_categories where course_id = ${courseId}`;
+  const method = g?.method ?? 'unset';
+  return { method, ncat: cats.length, sig: policySig(method, cats.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit }))) };
 }
 
 function minutesToTomorrow(): number {
@@ -409,29 +493,38 @@ async function saveRead(sql: Sql, userId: string, courseId: string, fileId: stri
 async function notify(sql: Sql, userId: string, kind: string, title: string, body: string, url: string, key: string) {
   const [p] = await sql`select prefs from profiles where id = ${userId}`;
   if ((p?.prefs?.notifications ?? {})[kind] === false) return;
-  await sql`insert into notifications (user_id, kind, title, body, url, dedupe_key) values (${userId}, ${kind}, ${title.slice(0, 200)}, ${body}, ${url}, ${key})
+  await sql`insert into notifications (user_id, kind, title, body, url, dedupe_key) values (${userId}, ${kind}, ${title.slice(0, 200)}, ${body.slice(0, 500)}, ${url}, ${key})
     on conflict (user_id, dedupe_key) do nothing`;
 }
 
-function notifySetUp(sql: Sql, userId: string, courseId: string, name: string, file: string, p: Proposal) {
+function notifySetUp(sql: Sql, userId: string, courseId: string, name: string, file: string, p: Proposal, update: boolean) {
   const cats = p.method === 'points' ? 'Total points'
     : p.method === 'standards' ? p.categories.map(x => `${x.name} ×${x.multiplier ?? 1}`).join(', ')
     : p.categories.map(x => `${x.name} ${x.weight ?? '?'}%`).join(', ');
-  return notify(sql, userId, 'syllabus', `Grading set up: ${name}`, `${cats}. From "${file}". Tap to check it.`.slice(0, 400), `/grades/${courseId}`, `syllabus:set:${courseId}:${Date.now()}`);
+  return notify(sql, userId, 'syllabus', `${update ? 'Grading updated' : 'Grading set up'}: ${name}`,
+    `${cats}. From "${file}". Tap to check it; you can change anything.`, `/grades/${courseId}`, `syllabus:set:${courseId}:${Date.now()}`);
 }
 
 /**
- * Set up a class's grading from a proposal: categories, method, scale, missing-work rule, then sort
- * the class's work into the new categories. Only when the class is still unset, checked inside the
- * transaction, so a student's own setup is never overwritten. Work the student sorted by hand stays put.
+ * Set up a class's grading from a proposal: categories, method, scale, missing-work rule, then sort the
+ * class's work into the new categories. Checked inside the transaction: the class must still be unset, or
+ * (when `replaceSig` is given) still exactly the setup Kestrel made, so a student's own changes are never
+ * overwritten. Work the student sorted by hand stays put.
  */
-async function applyProposal(sql: Sql, userId: string, courseId: string, p: Proposal, url: string | null, how: 'ai' | 'text'): Promise<boolean> {
+async function applyProposal(sql: Sql, userId: string, courseId: string, p: Proposal, url: string | null, how: 'ai' | 'text', replaceSig: string | null = null): Promise<boolean> {
   const method = p.method === 'unknown' ? 'weighted' : p.method;
   const scale = p.scale?.map(s => ({ ...s, gpa: DEFAULT_SCALE.find(x => x.letter === s.letter)?.gpa ?? null })) ?? null;
   const notes = [...(how === 'text' ? ['Read from the grade breakdown in the syllabus.'] : []), ...p.notes].join('\n') || null;
   return await sql.begin(async tx => {
     const [pol] = await tx`select method from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
-    if (!pol || pol.method !== 'unset') return false;
+    if (!pol) return false;
+    const cur = await tx`select weight, multiplier, is_extra_credit from grading_categories where course_id = ${courseId}`;
+    if (replaceSig == null) { if (pol.method !== 'unset' || cur.length) return false; }
+    else {
+      const now = policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
+      if (now !== replaceSig) return false;
+      await tx`delete from grading_categories where course_id = ${courseId}`;
+    }
     const made: { id: string; name: string; match_terms: string[] }[] = [];
     for (const [i, cat] of p.categories.entries()) {
       const terms = cat.terms.length ? cat.terms : termsFor(cat.name);
@@ -458,6 +551,82 @@ async function applyProposal(sql: Sql, userId: string, courseId: string, p: Prop
     }
     return true;
   }) as boolean;
+}
+
+const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+
+/**
+ * Turn a document's dated work into Kestrel assignments (source "syllabus"), and keep them in step with
+ * the document: a moved date updates the assignment, a new line adds one. Work already in Classroom isn't
+ * added twice. Past work isn't added. The first read of a document sends one summary notification.
+ */
+async function importItems(sql: Sql, userId: string, course: { id: string; name: string }, doc: Doc, meta: FileMeta, items: DocItem[], day: string): Promise<{ added: number; total: number }> {
+  const first = !doc.read_at;
+  const prefix = doc.file_id + ':';
+  const mine = (await sql`select id, title, source_id, due_date::text as due_date, hidden, source_removed from assignments
+    where user_id = ${userId} and course_id = ${course.id} and source = 'syllabus' and starts_with(source_id, ${prefix})`) as unknown as
+    { id: string; title: string; source_id: string; due_date: string | null; hidden: boolean; source_removed: boolean }[];
+  const classroom = await sql`select title, coalesce(due_date, (due_at at time zone 'UTC')::date)::text as due from assignments
+    where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`;
+  const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
+  const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
+  const used = new Set<string>(), keys = new Set<string>();
+  const daysApart = (a: string, b: string) => Math.abs(+new Date(a) - +new Date(b)) / 864e5;
+  let added = 0;
+  for (const it of items) {
+    let key = prefix + slug(it.title);
+    for (let n = 2; keys.has(key); n++) key = prefix + slug(it.title) + '-' + n;
+    keys.add(key);
+    const ex = mine.find(m => !used.has(m.id) && m.source_id === key)
+      ?? mine.find(m => !used.has(m.id) && sameItem(m.title, it.title) >= 0.75 && (m.due_date === it.due || !items.some(o => o !== it && o.due === m.due_date && sameItem(o.title, m.title) >= 0.75)));
+    if (ex) {
+      used.add(ex.id);
+      if (ex.due_date !== it.due || ex.title !== it.title || ex.source_removed) {
+        await sql`update assignments set title = ${it.title}, due_date = ${it.due}, due_at = null, source_removed = false, last_synced_at = now() where id = ${ex.id}`;
+        if (ex.due_date !== it.due) {
+          await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${ex.id}, ${course.id}, 'due_changed',
+            ${sql.json({ due_date: ex.due_date } as never)}, ${sql.json({ due_date: it.due } as never)}, 'extraction')`;
+          if (!ex.hidden) await notify(sql, userId, 'due_changed', `Deadline changed: ${it.title}`, `${course.name}. Now due ${dayText(it.due, tz)}. From "${meta.name}".`, `/assignments/${ex.id}`, `due:${ex.id}:${it.due}`);
+        }
+      }
+      continue;
+    }
+    if (it.due < day) continue;   // past work isn't added
+    if (classroom.some(w => sameItem(w.title, it.title) >= 0.75 && (!w.due || daysApart(w.due, it.due) <= 7))) continue;   // Classroom has it
+    const kindGuess = guessKind(it.title).kind;
+    const kind = kindGuess === 'assignment' && it.kind === 'assessment' ? 'test' : kindGuess;
+    const catId = guessCategory(it.title, cats.map(x => ({ id: x.id, name: x.name, matchTerms: x.match_terms })));
+    const cw = catId ? Number(cats.find(x => x.id === catId)?.weight ?? 0) : null;
+    const imp = guessImportance({ title: it.title, kind, categoryWeight: cw });
+    const diff = guessDifficulty({ kind });
+    const est = estimateMinutes({ title: it.title, courseId: course.id, kind, difficulty: diff.value });
+    const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, link, kind, due_date, category_id, category_source,
+        difficulty, difficulty_source, importance, importance_source, est_minutes, est_source, status, last_synced_at)
+      values (${userId}, ${course.id}, 'syllabus', ${key}, ${it.title}, ${`From "${meta.name}".`}, ${meta.webViewLink ?? null}, ${kind}, ${it.due}, ${catId}, ${catId ? 'auto' : null},
+        ${diff.value}, 'estimated', ${imp.value}, 'estimated', ${est.minutes}, 'estimated', 'todo', now())
+      on conflict (user_id, source, source_id) do nothing returning id`;
+    if (!row) continue;
+    added++;
+    await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${row.id}, ${course.id}, 'created', ${sql.json({ title: it.title, due_date: it.due } as never)}, 'extraction')`;
+    if (!first) await notify(sql, userId, 'new_assignment', `New in ${course.name}: ${it.title}`, `${dayText(it.due, tz)}. From "${meta.name}".`, `/assignments/${row.id}`, `new:${row.id}`);
+  }
+  // Upcoming work that's no longer in the document: marked removed (kept, never deleted). Skipped when this
+  // read found far fewer items than last time, which is more likely a misread than a teacher deleting half the list.
+  const gone = mine.filter(m => !used.has(m.id) && !m.source_removed && m.due_date && m.due_date >= day);
+  if (gone.length && items.length >= Math.ceil(doc.items / 2)) {
+    for (const m of gone) {
+      await sql`update assignments set source_removed = true, last_synced_at = now() where id = ${m.id}`;
+      await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${m.id}, ${course.id}, 'removed', ${sql.json({ title: m.title } as never)}, 'extraction')`;
+    }
+  }
+  if (first && added) await notify(sql, userId, 'new_assignment', `Added ${added} assignment${added === 1 ? '' : 's'} to ${course.name}`,
+    `Dates from "${meta.name}". Kestrel checks it for changes every 15 minutes.`, `/grades/${course.id}`, `syllabus:items:${doc.id}`);
+  return { added, total: items.length };
+}
+
+function dayText(day: string, tz: string): string {
+  void tz;
+  return 'due ' + new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 export interface GradebookRow extends Pasted { match: { id: string; title: string } | null; current: { earned: number | null; possible: number | null } | null; change: 'new' | 'changed' | 'same' }

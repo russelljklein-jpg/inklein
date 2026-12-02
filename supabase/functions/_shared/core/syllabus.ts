@@ -17,16 +17,17 @@ export interface Proposal {
   evidence: string[];
 }
 
-export const SYLLABUS_PROMPT = `You read high school course documents (syllabi, course expectations, grading policies) and extract ONLY how the course grade is calculated.
+export const SYLLABUS_PROMPT = `You read high school course documents (syllabi, course expectations, grading policies, course calendars and schedules) and extract two things: how the course grade is calculated, and the dated work students must do.
 Rules:
 - Report only what the document states. Never guess or fill in typical values. If something isn't stated, leave it out or use "unknown".
 - method: "weighted" if categories have percentage weights; "points" if the grade is total points earned over total possible; "standards" if summative and formative assessments count with multipliers (for example summatives count twice); "unknown" if the document doesn't say.
-- categories: each graded category exactly as named, with its weight in percent (weighted) or its multiplier (standards, e.g. 2 for "counts double"). dropLowest is how many lowest scores are dropped if stated, else 0. extraCredit true only if the document says it's extra credit. terms: words that identify assignments in this category (e.g. "quiz", "lab").
+- categories: EVERY graded category exactly as named (short name, not its description), with its weight in percent (weighted) or its multiplier (standards, e.g. 2 for "counts double"). Percentages are often on their own line right after a long description (for example "Level 1: Engagement Are you present…" then "10%"), or in a table. Regular category weights normally add up to 100: if yours don't, read the document again for the category you missed. dropLowest is how many lowest scores are dropped if stated, else 0. extraCredit true only if the document says it's extra credit. terms: words that identify assignments in this category (e.g. "quiz", "lab", "memo").
 - scale: the letter-grade cutoffs (minimum percent for each letter) only if the document lists them.
 - missing: "zero" if missing work counts as zero, "exclude" if it doesn't count until submitted, else "unknown".
 - notes: up to 4 short plain sentences about late work, retakes, or rounding, only if stated.
 - evidence: up to 4 short exact quotes (under 15 words each) from the document showing the weights.
-- isGradingDocument: false if this document doesn't describe how the grade is calculated.`;
+- isGradingDocument: false if this document doesn't describe how the grade is calculated.
+- items: every piece of work with a specific date written in the document: papers, essays, projects, tests, quizzes, exams, presentations, memos, drafts, homework. title: a short name as written (e.g. "Source Paper #3", "Film memo"). month and day as numbers; year only if it is written next to that date. kind: "assessment" for tests, quizzes, exams and presentations; "assignment" for anything handed in; "event" for field trips, visits, tours, speakers, holidays and class activities with nothing to hand in. If one line gives two dates for the same work (e.g. presentations on two days), list it once per date. Leave out anything without a specific date. Never invent dates.`;
 
 /** Gemini responseSchema (OpenAPI subset). */
 export const SYLLABUS_SCHEMA = {
@@ -42,8 +43,12 @@ export const SYLLABUS_SCHEMA = {
     missing: { type: 'STRING', enum: ['zero', 'exclude', 'unknown'] },
     notes: { type: 'ARRAY', items: { type: 'STRING' } },
     evidence: { type: 'ARRAY', items: { type: 'STRING' } },
+    items: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      title: { type: 'STRING' }, month: { type: 'INTEGER' }, day: { type: 'INTEGER' }, year: { type: 'INTEGER', nullable: true },
+      kind: { type: 'STRING', enum: ['assignment', 'assessment', 'event'] },
+    }, required: ['title', 'month', 'day', 'kind'] } },
   },
-  required: ['isGradingDocument', 'method', 'categories'],
+  required: ['isGradingDocument', 'method', 'categories', 'items'],
 } as const;
 
 const LETTERS = /^(A\+|A|A-|B\+|B|B-|C\+|C|C-|D\+|D|D-|F|E)$/;
@@ -128,6 +133,7 @@ export function syllabusScore(title: string, className?: string): number {
   if (/grading|grade (policy|breakdown|scale)|assessment policy/.test(t)) s += 7;
   if (/course (info|information|outline|overview|expectations|guide|description)|class (expectations|info)/.test(t)) s += 6;
   if (/welcome|policies|procedures|handbook|expectations/.test(t)) s += 3;
+  if (/schedule|calendar|agenda|pacing|timeline|unit plan|planner|due dates|assignment (list|sheet)|play.by.play|course map|scope and sequence/.test(t)) s += 6;
   if (/worksheet|homework|quiz|test|notes|lab\b|chapter|unit \d/.test(t)) s -= 4;
   if (className) {
     // "Dalton Driver Education, Spring 2026" in the class "Driver Education" is probably the class's own overview.
@@ -136,6 +142,14 @@ export function syllabusScore(title: string, className?: string): number {
     if (/\b(spring|fall|winter|semester|20\d\d)\b/.test(t)) s += 2;
   }
   return s;
+}
+
+const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const DATE_RE = new RegExp(`\\b(?:(?:${MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}\\s*/\\s*\\d{1,2}(?!\\s*/\\s*\\d{3}))\\b`, 'gi');
+
+/** Does a document list dated work? Two or more dates is enough to be worth reading for assignments. */
+export function looksLikeSchedule(text: string): boolean {
+  return (text.match(DATE_RE) ?? []).length >= 2;
 }
 
 /** Cheap check before sending a document anywhere: does it talk about grades at all? */
@@ -172,11 +186,41 @@ const LEAD = /^(?:of|the|your|final|total|overall|course|class|grade|is|are|for|
 function cleanName(raw: string, after = false): string {
   let n = raw.replace(/\t/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/[(\[]/g, ' ').replace(/\s+/g, ' ').trim();
   n = n.replace(/^[\s\-–—•*·▪●○◦►:=|.,]+|[\s\-–—:=|.,]+$/g, '').trim();
-  if (n.includes(':')) n = n.slice(n.lastIndexOf(':') + 1).trim();   // "Grades: Tests" → "Tests"
+  if (n.includes(':')) {
+    // "Grades: Tests" → "Tests", but "Formative Assessments: memos and reflections" → "Formative Assessments".
+    const head = n.slice(0, n.indexOf(':')).trim(), tail = n.slice(n.lastIndexOf(':') + 1).trim();
+    n = head && /^[a-z]/.test(tail) ? head : tail;
+  }
   for (let i = 0; i < 6 && TRAIL.test(n); i++) n = n.replace(TRAIL, '').trim();
   if (after) for (let i = 0; i < 6 && LEAD.test(n); i++) n = n.replace(LEAD, '').trim();   // "40% of the final grade is tests"
   n = n.replace(/^[\s\-–—:=|.,]+|[\s\-–—:=|.,]+$/g, '').trim();
   return n;
+}
+
+const PREFIX = /^(?:level|category|part|tier|section|component)\s*[A-Za-z0-9]{1,3}\s*[:.)\-–—]\s*/i;
+const HEAD_STOP = new Set(['are', 'is', 'do', 'does', 'did', 'have', 'has', 'will', 'you', 'your', 'the', 'this', 'these', 'those', 'in', 'on', 'all', 'students', 'student', 'we', 'our', 'each', 'every', 'includes', 'including', 'that', 'a', 'an', 'what', 'how', 'when', 'for', 'to', 'with', 'at', 'there', 'it', 'they', 'see', 'note']);
+
+/** The category name at the start of a longer description: "Level 1: Engagement Are you present…" → "Engagement". */
+function headName(raw: string): string {
+  const t = raw.replace(/\t/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[\s\-–—•*·▪●○◦►]+/, '').replace(PREFIX, '');
+  const m = /^(.{2,50}?)\s*(?::|\s[-–—]\s)/.exec(t);   // "Formative Assessments: almost all memos…"
+  if (m) return cleanName(m[1]);
+  const out: string[] = [];
+  for (const w of t.split(' ')) {
+    const bare = w.replace(/[^A-Za-z&/'’-]/g, '');
+    if (!bare || (HEAD_STOP.has(bare.toLowerCase()) && !/^[&/]$/.test(bare))) break;
+    if (out.length && /^[a-z]/.test(bare) && !/^(and|or|of|&)$/.test(bare)) break;
+    out.push(w.replace(/[.,;!?]+$/, ''));
+    if (/[.,;!?]$/.test(w) || out.length >= 5) break;
+  }
+  return cleanName(out.join(' '));
+}
+
+/** A category name from the text beside a percentage: a short label as is, or the head of a description. */
+function nameFrom(text: string, after: boolean): string {
+  if (PREFIX.test(text.trim().replace(/^[\s\-–—•*·▪●○◦►]+/, ''))) return headName(text);   // "Level 2: Formative Assessments: …"
+  const n = cleanName(text, after);
+  return validName(n) ? n : headName(text);
 }
 
 function validName(n: string): boolean {
@@ -209,11 +253,20 @@ export function localGrading(text: string): Proposal | null {
       const at = pct[0].index!;
       const before = s.slice(0, at), after = s.slice(at + pct[0][0].length);
       if (/\d\s*[-–]\s*$/.test(before)) continue;   // a range like "90-100%": a grade scale, not a category
-      let name = /[a-z]{2}/i.test(before) ? cleanName(before) : cleanName(after.replace(/^\s*\)?/, ''), true);
-      if (!name && !/[a-z]/i.test(before + after)) {
-        // A table row split across lines: "Homework" on one line, "20%" on the next.
-        const prev = lines.slice(Math.max(0, i - 2), i).map(x => x.trim()).filter(Boolean).pop() ?? '';
-        if (prev && !prev.includes('%')) name = cleanName(prev);
+      let name = '';
+      if (/[a-z]{2}/i.test(before)) name = nameFrom(before, false);
+      else if (/[a-z]{2}/i.test(after)) name = nameFrom(after.replace(/^\s*\)?/, ''), true);
+      else {
+        // The percentage sits on its own line under its label, which may be a long description:
+        // "Level 1: Engagement Are you present in class…" then "10%". Look back up to three lines.
+        for (let k = i - 1, seen = 0; k >= 0 && seen < 3; k--) {
+          const prev = lines[k].trim();
+          if (!prev) continue;
+          if (prev.includes('%')) break;
+          seen++;
+          name = nameFrom(prev, false);
+          if (validName(name)) break;
+        }
       }
       if (validName(name)) hits.push({ line: i, name, weight: w, src: line.slice(0, 140) });
     }
@@ -242,4 +295,65 @@ export function localGrading(text: string): Proposal | null {
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Dated work from syllabi and course calendars
+// ---------------------------------------------------------------------------
+
+export interface DocItem { title: string; due: string; kind: 'assignment' | 'assessment' }
+
+const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+/**
+ * A real date for "October 13th" in a school document. The school year runs August to July:
+ * with no year written, August to December are the year it started and January to July the next.
+ */
+export function itemDate(month: number, day: number, year: number | null | undefined, today: string): string | null {
+  if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const [ty, tm] = today.split('-').map(Number);
+  const start = tm >= 7 ? ty : ty - 1;
+  const y = year && year >= ty - 1 && year <= ty + 1 ? year : month >= 7 ? start : start + 1;
+  const dt = new Date(Date.UTC(y, month - 1, day));
+  if (dt.getUTCMonth() !== month - 1) return null;   // 2/30
+  return iso(y, month, day);
+}
+
+/** Check and tidy the dated work Gemini listed. Events (trips, speakers) are left out; only work with a date is kept. */
+export function normalizeItems(raw: unknown, today: string): DocItem[] {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const out: DocItem[] = [];
+  const seen = new Set<string>();
+  for (const x of Array.isArray(r.items) ? r.items.slice(0, 80) : []) {
+    const o = (x ?? {}) as Record<string, unknown>;
+    if (o.kind === 'event') continue;
+    const title = str(o.title, 200).replace(/\s+(?:is\s+)?due\b.*$/i, '').replace(/^due:?\s+/i, '').trim();
+    if (title.length < 2) continue;
+    const due = itemDate(Number(o.month), Number(o.day), o.year == null ? null : Number(o.year), today);
+    if (!due) continue;
+    const key = title.toLowerCase() + '|' + due;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, due, kind: o.kind === 'assessment' ? 'assessment' : 'assignment' });
+  }
+  return out;
+}
+
+const ITEM_STOP = new Set(['the', 'a', 'an', 'and', 'of', 'to', 'for', 'in', 'on', 'due', 'is', 'by', 'your']);
+const itemTokens = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w && !ITEM_STOP.has(w)));
+
+/** How alike two work titles are, 0-1. Unlike a plain word match, "Source Paper #1" and "Source Paper #2" never match. */
+export function sameItem(a: string, b: string): number {
+  const A = itemTokens(a), B = itemTokens(b);
+  if (!A.size || !B.size) return 0;
+  const na = [...A].filter(t => /\d/.test(t)).sort().join(','), nb = [...B].filter(t => /\d/.test(t)).sort().join(',');
+  if (na !== nb) return 0;
+  let both = 0;
+  for (const t of A) if (B.has(t)) both++;
+  return both / (A.size + B.size - both);
+}
+
+/** A fingerprint of a grading setup's shape (method and weights), to tell whether a student has changed it. */
+export function policySig(method: string, cats: { weight: number | null; multiplier?: number | null; isExtraCredit?: boolean }[]): string {
+  return method + ':' + cats.map(c => `${c.weight == null ? '-' : Math.round(Number(c.weight) * 100) / 100}x${c.multiplier ?? 1}${c.isExtraCredit ? 'e' : ''}`).sort().join(',');
 }

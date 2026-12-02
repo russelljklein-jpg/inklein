@@ -132,3 +132,56 @@ describe('choosing between Gemini and the text', () => {
     expect(chooseProposal(null, null)).toBeNull();
   });
 });
+
+import { readFileSync } from 'node:fs';
+import { itemDate, looksLikeSchedule, normalizeItems, policySig, sameItem } from '../../supabase/functions/_shared/core/syllabus';
+
+describe('course expectations with long descriptions', () => {
+  it('reads "Level 1: Engagement … " then "10%" on the next line', () => {
+    const t = readFileSync(new URL('../server/fixtures/at-nyc-course-expectations.txt', import.meta.url), 'utf8');
+    expect(localGrading(t)!.categories.map(c => [c.name, c.weight])).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
+    expect(looksLikeSchedule(t)).toBe(true);
+  });
+  it('reads a label and its percentage separated by a description on the same line', () => {
+    expect(localGrading('Level 1: Engagement – present, on time, contributing. 20%\nLevel 2: Formative Assessments: memos and reflections 80%')!.categories.map(c => c.name))
+      .toEqual(['Engagement', 'Formative Assessments']);
+  });
+});
+
+describe('dated work', () => {
+  it('puts dates without a year in the right school year', () => {
+    expect(itemDate(10, 13, null, '2026-12-01')).toBe('2026-10-13');
+    expect(itemDate(1, 12, null, '2026-12-01')).toBe('2027-01-12');
+    expect(itemDate(3, 1, null, '2027-02-10')).toBe('2027-03-01');
+    expect(itemDate(9, 5, null, '2027-02-10')).toBe('2026-09-05');
+    expect(itemDate(1, 12, 2027, '2026-12-01')).toBe('2027-01-12');
+    expect(itemDate(1, 12, 1999, '2026-12-01')).toBe('2027-01-12');   // a wrong year is ignored
+    expect(itemDate(2, 30, null, '2026-12-01')).toBeNull();
+  });
+  it('keeps work with dates and drops events', () => {
+    expect(normalizeItems({ items: [
+      { title: 'Tenement Museum', month: 9, day: 22, kind: 'event' },
+      { title: 'Source Paper #3 Due', month: 12, day: 17, kind: 'assignment' },
+      { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
+      { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
+      { title: 'Final paper', month: 13, day: 1, kind: 'assignment' },
+    ] }, '2026-12-01')).toEqual([
+      { title: 'Source Paper #3', due: '2026-12-17', kind: 'assignment' },
+      { title: 'Presentations', due: '2027-01-14', kind: 'assessment' },
+    ]);
+    expect(normalizeItems(null, '2026-12-01')).toEqual([]);
+  });
+  it('matches titles without mixing up numbered work', () => {
+    expect(sameItem('Source Paper #1', 'Source Paper #2')).toBe(0);
+    expect(sameItem('Source Paper #3 Due', 'Source paper #3')).toBe(1);
+    expect(sameItem('Film memo', 'Unit 2 test')).toBe(0);
+  });
+  it('spots documents with a schedule', () => {
+    expect(looksLikeSchedule('Tuesday, 9/22 Tenement Museum\nSource Paper #1 Due October 13th')).toBe(true);
+    expect(looksLikeSchedule('Tests 50%, homework 50%')).toBe(false);
+  });
+  it('fingerprints a grading setup by its weights, not its names', () => {
+    expect(policySig('weighted', [{ weight: 60 }, { weight: 40 }])).toBe(policySig('weighted', [{ weight: 40 }, { weight: 60 }]));
+    expect(policySig('weighted', [{ weight: 60 }, { weight: 40 }])).not.toBe(policySig('weighted', [{ weight: 50 }, { weight: 50 }]));
+  });
+});

@@ -8,7 +8,7 @@ import { startConnect, finishConnect, disconnect } from '../_shared/oauth.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect } from '../_shared/db.ts';
-import { enqueueSyllabi, runSyllabusJobs } from '../_shared/docs.ts';
+import { discoverDocs, runDocJobs } from '../_shared/docs.ts';
 
 const cfg = () => ({ redirectUri: `${env('SUPABASE_URL')}/functions/v1/google/callback`, appUrl: env('APP_URL') });
 
@@ -25,10 +25,10 @@ serve('google', async (req, sql, path) => {
           const until = Date.now() + 140_000;
           if (svc === 'classroom') await syncClassroom(s, uid, 'connect', d);
           if (svc === 'calendar') await refreshCalendar(s, uid, d, new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5));
-          // Classroom or Drive just connected: read syllabi for classes that have no grading setup yet.
+          // Classroom or Drive just connected: find every class's syllabus, course expectations and calendars, and read them.
           if (svc === 'classroom' || svc === 'drive') {
-            await enqueueSyllabi(s, uid).catch(() => {});
-            await runSyllabusJobs(s, d, { until, userId: uid }).catch(() => {});
+            await discoverDocs(s, uid, d);
+            await runDocJobs(s, d, { until, userId: uid }).catch(() => {});
           }
         } finally { await s.end({ timeout: 5 }); }
       })());

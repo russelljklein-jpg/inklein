@@ -94,6 +94,10 @@ function ClassGrade({ courseId }: { courseId: string }) {
         <button class="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />{g.skills ? 'Add scores' : 'Add grade'}</button>
         <button class="iconbtn" aria-label="More for this class" onClick={moreMenu}><Icon name="more" /></button>
       </div>
+      {g.policy?.source === 'extracted' && !g.skills && <div class="gb-row">
+        {g.policy.document_url ? <a class="gb-link" href={g.policy.document_url} target="_blank" rel="noopener"><Icon name="external" />Set up from the syllabus</a> : <span class="gb-link">Set up from the syllabus</span>}
+        <button class="gb-link" onClick={() => setPolicyOpen(true)}><Icon name="scale" />Change it</button>
+      </div>}
       {gb && <div class="gb-row"><a class="gb-link" href={gb} target="_blank" rel="noopener"><Icon name="external" />Teacher's gradebook</a>{googleFileOf(gb) && <button class="gb-link" onClick={() => setChecking(true)}><Icon name="sync" />Check it for new grades</button>}</div>}
 
       {miss.map(m => <div key={m.key} style={{ marginTop: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button>{syllabusOn() && m.key !== 'missing' && <> or <button class="link" onClick={() => setReading(true)}>read the syllabus</button></>}</>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button> or <button class="link" onClick={() => setPasting(true)}>paste them</button></>}</Callout></div>)}

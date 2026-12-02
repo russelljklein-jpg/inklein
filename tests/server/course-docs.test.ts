@@ -1,0 +1,200 @@
+// Automatic reading of course documents against a fake Google + Gemini and a real Postgres (`npm run test:db` first).
+import { readFileSync } from 'node:fs';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FakeGoogle, work } from './fake-google';
+import { syncClassroom } from '../../supabase/functions/_shared/classroom';
+import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs } from '../../supabase/functions/_shared/docs';
+import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
+
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+process.env.GEMINI_API_KEY = 'test-gemini-key';
+resetKeyForTests();
+const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'kestrel', onnotice: () => {} }) as never as Parameters<typeof syncClassroom>[0];
+const q = sql as unknown as postgres.Sql;
+const U = '00000000-0000-0000-0000-0000000000c2';
+
+const DRIVER_ED = `DRIVER EDUCATION
+Spring 2026
+Course Requirements
+Attendance – No more than 2 absences permitted (lecture or driving).
+Class Participation – Active involvement in discussions and activities is expected.
+Midterm Exam – A DMV-based state assessment covering the first half of the semester (must pass to continue).
+Final Exam – A cumulative DMV-based assessment (must pass to complete course).
+Grading Policy
+Attendance – 25%
+Class Participation – 25%
+Midterm Exam – 25%
+Final Exam – 25%`;
+const AT_NYC = readFileSync(new URL('./fixtures/at-nyc-course-expectations.txt', import.meta.url), 'utf8');
+const HIST = 'f-hist-0000000000000000000';
+
+const files: Record<string, { name: string; mimeType: string; text?: string; modifiedTime: string }> = {
+  'f-drv': { name: 'Driver Education Syllabus', mimeType: 'application/vnd.google-apps.document', text: DRIVER_ED, modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-notes': { name: 'Unit 1 Notes', mimeType: 'application/vnd.google-apps.document', text: 'Chapter 1 vocabulary.', modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-chem': { name: 'Chemistry Course Info', mimeType: 'application/pdf', modifiedTime: '2026-09-01T00:00:00Z' },
+  [HIST]: { name: 'Course Expectations', mimeType: 'application/vnd.google-apps.document', text: AT_NYC, modifiedTime: '2026-09-01T00:00:00Z' },
+};
+const mats: Record<string, unknown[]> = {
+  drv: [{ title: 'Start here', materials: [{ driveFile: { driveFile: { id: 'f-drv', title: 'Driver Education Syllabus' } } }, { driveFile: { driveFile: { id: 'f-notes', title: 'Unit 1 Notes' } } }] }],
+  chem: [{ title: 'Course info', materials: [{ driveFile: { driveFile: { id: 'f-chem', title: 'Chemistry Course Info' } } }] }],
+};
+const anns: Record<string, unknown[]> = { hist: [{ text: 'Welcome back! Here are the course expectations.', materials: [{ link: { url: `https://docs.google.com/document/d/${HIST}/edit`, title: 'Course Expectations' } }] }] };
+
+type Reply = { status: number; body: unknown };
+let gemini: Reply[] = [];                         // in order, for any document…
+const byDoc: Record<string, Reply[]> = {};         // …or for one document, by its title
+const busy: Reply = { status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } };
+const geminiCalls: string[] = [];
+const answer = (o: unknown): Reply => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] } });
+
+const g = new FakeGoogle();
+const base = g.fetch;
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+g.fetch = async (input, init = {}) => {
+  const url = new URL(String(input)), p = url.pathname;
+  let m: RegExpExecArray | null;
+  if (url.host === 'generativelanguage.googleapis.com') {
+    if (p === '/v1beta/models') return reply({ models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
+    if ((m = /^\/v1beta\/models\/([^:]+):generateContent$/.exec(p))) {
+      geminiCalls.push(m[1]);
+      const title = /\\nDocument: ([^\\]+)/.exec(String(init.body))?.[1] ?? '';   // the header line, not the prompt
+      const r = byDoc[title]?.shift() ?? gemini.shift() ?? busy;
+      return reply(r.body, r.status);
+    }
+  }
+  if ((m = /^\/v1\/courses\/([^/]+)\/courseWorkMaterials$/.exec(p))) return reply({ courseWorkMaterial: mats[m[1]] ?? [] });
+  if ((m = /^\/v1\/courses\/([^/]+)\/announcements$/.exec(p))) return reply({ announcements: anns[m[1]] ?? [] });
+  if ((m = /^\/drive\/v3\/files\/([^/]+)(\/export)?$/.exec(p))) {
+    const f = files[decodeURIComponent(m[1])];
+    if (!f) return reply({ error: { message: 'File not found' } }, 404);
+    if (m[2]) return new Response(f.text ?? '', { status: 200 });
+    if (url.searchParams.get('alt') === 'media') return new Response(new Uint8Array([37, 80, 68, 70, 45, 49]), { status: 200 });
+    return reply({ id: m[1], name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, webViewLink: `https://drive.google.com/file/d/${m[1]}/view` });
+  }
+  return base(input, init);
+};
+const run = () => runDocJobs(sql, g.deps(), { until: Date.now() + 120_000, userId: U });
+const check = () => checkDocs(sql, g.deps(), { userId: U, until: Date.now() + 60_000 });
+const teacherEdits = async (at: string) => {
+  files[HIST].modifiedTime = at;
+  await q`update course_docs set check_at = now(), read_at = now() - interval '1 hour' where user_id = ${U}`;
+  return check();
+};
+const cid = async (sid: string) => (await q`select id from courses where user_id = ${U} and source_id = ${sid}`)[0].id as string;
+const doc = async (file: string) => (await q`select * from course_docs where user_id = ${U} and file_id = ${file}`)[0];
+const policy = async (sid: string) => (await q`select * from grading_policies where course_id = ${await cid(sid)}`)[0];
+const cats = async (sid: string) => (await q`select name, weight::float as weight from grading_categories where course_id = ${await cid(sid)} order by sort`).map(r => [r.name, r.weight]);
+const work_ = async (sid: string) => (await q`select title, due_date::text as due, hidden, source_removed from assignments where course_id = ${await cid(sid)} and source = 'syllabus' order by due_date, title`)
+  .map(r => [r.title, r.due, r.hidden ? 'hidden' : r.source_removed ? 'removed' : 'shown']);
+const titles = async () => (await q`select title from notifications where user_id = ${U} order by created_at, title`).map(n => n.title);
+const histAnswer = (over: Record<string, unknown> = {}) => ({
+  isGradingDocument: true, method: 'weighted', missing: 'unknown',
+  categories: [{ name: 'Engagement', weight: 10 }, { name: 'Formative Assessments', weight: 30 }, { name: 'Source Papers / Final Assessment', weight: 60 }],
+  items: [
+    { title: 'Tenement Museum', month: 9, day: 22, kind: 'event' },
+    { title: 'Source Paper #1', month: 10, day: 13, kind: 'assignment' },
+    { title: 'Source Paper #3', month: 12, day: 17, kind: 'assignment' },
+    { title: 'Film memo', month: 1, day: 12, kind: 'assignment' },
+    { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
+    { title: 'Presentations', month: 1, day: 15, kind: 'assessment' },
+  ],
+  ...over,
+});
+
+let features: unknown = null;
+beforeAll(async () => {
+  features = (await q`select value from app_settings where key = 'features'`)[0]?.value ?? null;
+  await q`insert into app_settings (key, value) values ('features', '{"syllabus_ai": true}'::jsonb)
+    on conflict (key) do update set value = app_settings.value || '{"syllabus_ai": true}'::jsonb`;
+  await q`delete from auth.users where id = ${U}`;
+  await q`insert into auth.users (id, email) values (${U}, 'student2@school.edu')`;
+  await q`insert into google_tokens (user_id, refresh_token_enc) values (${U}, ${await seal('rt-2')})`;
+  await q`insert into integrations (user_id, service, status) values (${U}, 'classroom', 'connected'), (${U}, 'drive', 'connected')`;
+  g.courses = [{ id: 'drv', name: 'Driver Education' }, { id: 'chem', name: 'Chemistry' }, { id: 'hist', name: 'AT New York City in US History' }];
+  g.works.set('drv', [work('drv', 'd1', 'Midterm Exam', { maxPoints: 100 }), work('drv', 'd2', 'Final Exam Review', { maxPoints: 50 })]);
+  g.works.set('chem', [work('chem', 'c1', 'Lab 2: Density', { maxPoints: 20 })]);
+  g.works.set('hist', [work('hist', 'h1', 'Source Paper #2', { maxPoints: 100, dueDate: { year: 2026, month: 11, day: 4 } })]);
+  resetGeminiForTests();
+});
+afterAll(async () => {
+  if (features == null) await q`delete from app_settings where key = 'features'`;
+  else await q`update app_settings set value = ${q.json(features as never)} where key = 'features'`;
+  await q.end();
+});
+
+describe('course documents', () => {
+  it('finds syllabi and course expectations (also linked in announcements), and skips ordinary handouts', async () => {
+    expect((await syncClassroom(sql, U, 'connect', g.deps())).status).toBe('ok');
+    expect(await discoverDocs(sql, U, g.deps())).toBe(3);
+    expect((await q`select file_id from course_docs where user_id = ${U} order by file_id`).map(r => r.file_id)).toEqual(['f-chem', 'f-drv', HIST]);
+  });
+
+  it('sets up grading from the text while every Gemini model is overloaded, and keeps the rest in line', async () => {
+    const r = await run();
+    expect(r.applied.sort()).toEqual(['AT New York City in US History', 'Driver Education']);
+    expect(await cats('drv')).toEqual([['Attendance', 25], ['Class Participation', 25], ['Midterm Exam', 25], ['Final Exam', 25]]);
+    expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
+    expect(geminiCalls).not.toContain('gemini-2.5-pro');
+    // Driver Ed has no dates, so it's done. The course expectations have a schedule and the PDF needs Gemini: both wait.
+    expect(await doc('f-drv')).toMatchObject({ status: 'read' });
+    expect(await doc(HIST)).toMatchObject({ status: 'pending', attempts: 1 });
+    expect(await doc('f-chem')).toMatchObject({ status: 'pending', attempts: 1 });
+    expect((await policy('chem')).method).toBe('unset');
+  });
+
+  it('adds dated work when Gemini gets through, skipping trips and past dates, and leaves its own matching setup alone', async () => {
+    resetGeminiForTests();
+    geminiCalls.length = 0;
+    await q`update course_docs set next_at = now() where user_id = ${U}`;
+    byDoc['Course Expectations'] = [answer(histAnswer())];
+    byDoc['Chemistry Course Info'] = [{ status: 503, body: { error: { message: 'overloaded' } } },
+      answer({ isGradingDocument: true, method: 'weighted', missing: 'zero', items: [], categories: [{ name: 'Tests', weight: 60 }, { name: 'Labs', weight: 40 }] })];
+    const r = await run();
+    expect(r.applied).toEqual(['Chemistry']);
+    expect(await work_('hist')).toEqual([
+      ['Source Paper #3', '2026-12-17', 'shown'], ['Film memo', '2027-01-12', 'shown'], ['Presentations', '2027-01-14', 'shown'], ['Presentations', '2027-01-15', 'shown']]);
+    expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
+    expect(await cats('chem')).toEqual([['Tests', 60], ['Labs', 40]]);
+    expect(await titles()).toEqual(expect.arrayContaining(['Added 4 assignments to AT New York City in US History', 'Grading set up: Chemistry']));
+    expect(await doc(HIST)).toMatchObject({ status: 'read', items: 5 });
+  });
+
+  it('never reads an unchanged document again', async () => {
+    geminiCalls.length = 0;
+    await q`update course_docs set check_at = now() where user_id = ${U}`;
+    expect(await check()).toBe(0);
+    await run();
+    expect(geminiCalls).toHaveLength(0);
+  });
+
+  it('follows the teacher\'s edits: moved dates, new work, and Classroom posting the same thing', async () => {
+    expect(await teacherEdits('2026-12-01T16:00:00Z')).toBe(1);
+    const items = histAnswer().items.map(i => (i.title === 'Film memo' ? { ...i, day: 13 } : i));
+    byDoc['Course Expectations'] = [answer(histAnswer({ items: [...items, { title: 'Draft of presentation', month: 2, day: 1, kind: 'assignment' }] }))];
+    await run();
+    expect(await work_('hist')).toEqual([
+      ['Source Paper #3', '2026-12-17', 'shown'], ['Film memo', '2027-01-13', 'shown'], ['Presentations', '2027-01-14', 'shown'], ['Presentations', '2027-01-15', 'shown'],
+      ['Draft of presentation', '2027-02-01', 'shown']]);
+    expect(await titles()).toEqual(expect.arrayContaining(['Deadline changed: Film memo', 'New in AT New York City in US History: Draft of presentation']));
+
+    g.works.set('hist', [...g.works.get('hist')!, work('hist', 'h2', 'Source Paper #3', { maxPoints: 100, dueDate: { year: 2026, month: 12, day: 17 } })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    expect((await work_('hist'))[0]).toEqual(['Source Paper #3', '2026-12-17', 'hidden']);
+  });
+
+  it('updates grading it set up when the document changes, but never a setup the student changed', async () => {
+    await teacherEdits('2026-12-01T16:30:00Z');
+    byDoc['Course Expectations'] = [answer(histAnswer({ categories: [{ name: 'Engagement', weight: 20 }, { name: 'Formative Assessments', weight: 20 }, { name: 'Source Papers / Final Assessment', weight: 60 }] }))];
+    await run();
+    expect(await cats('hist')).toEqual([['Engagement', 20], ['Formative Assessments', 20], ['Source Papers / Final Assessment', 60]]);
+    expect(await titles()).toContain('Grading updated: AT New York City in US History');
+
+    await q`update grading_categories set weight = 25 where course_id = ${await cid('hist')} and name = 'Engagement'`;
+    await q`update grading_categories set weight = 15 where course_id = ${await cid('hist')} and name = 'Formative Assessments'`;
+    await teacherEdits('2026-12-01T16:45:00Z');
+    byDoc['Course Expectations'] = [answer(histAnswer())];
+    await run();
+    expect(await cats('hist')).toEqual([['Engagement', 25], ['Formative Assessments', 15], ['Source Papers / Final Assessment', 60]]);
+  });
+});

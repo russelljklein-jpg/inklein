@@ -9,9 +9,9 @@
  *  - Every change to a deadline, title or grade is recorded in `changes`.
  */
 import { logError, type Sql } from './db.ts';
-import { enqueueSyllabi } from './docs.ts';
 import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
 import { guessCategory } from './core/grades.ts';
+import { sameItem } from './core/syllabus.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
 
 const API = 'https://classroom.googleapis.com/v1';
@@ -137,9 +137,6 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
 
   if (stats.errors.length && stats.errors.length >= courseRows.length && courseRows.length) return finish('error', stats.errors[0].message);
 
-  // Every class without a grading setup gets a syllabus job; the sync function works through them after this.
-  await enqueueSyllabi(sql, userId).catch(e => logError(sql, { severity: 'warning', category: 'job', service: 'classroom', userId, message: `Queueing syllabus reads failed: ${(e as Error).message}` }));
-
   return finish(stats.errors.length ? 'partial' : 'ok');
 }
 
@@ -156,6 +153,9 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
     from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => [r.source_id as string, r]));
   const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
+  // Work Kestrel added from the syllabus: when the teacher posts the same thing in Classroom, Classroom's copy wins.
+  const fromSyllabus = await sql`select id, title, status, completed_at, planned_on from assignments
+    where user_id = ${userId} and course_id = ${course.id} and source = 'syllabus' and not hidden`;
   const now = d.now();
 
   for (const w of works) {
@@ -182,6 +182,13 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       if (!row) continue;   // a parallel run added it a moment ago
       assignmentId = row.id;
       stats.created++;
+      const twin = fromSyllabus.find(x => sameItem(x.title, w.title) >= 0.75);
+      if (twin) {
+        fromSyllabus.splice(fromSyllabus.indexOf(twin), 1);
+        await sql`update assignments set hidden = true, last_synced_at = now() where id = ${twin.id}`;
+        if (!turnedIn && (twin.status !== 'todo' || twin.planned_on))
+          await sql`update assignments set status = ${twin.status}, completed_at = ${twin.completed_at}, planned_on = ${twin.planned_on} where id = ${assignmentId}`;
+      }
       await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'created', ${sql.json({ title: w.title, ...due } as never)}, 'sync')`;
       if (!quiet) await notify(sql, userId, 'new_assignment', `New in ${course.name}: ${w.title}`, dueText(due, tz), `/assignments/${assignmentId}`, `new:${assignmentId}`);
     } else {
