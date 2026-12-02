@@ -13,14 +13,18 @@ const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'k
 const q = sql as unknown as postgres.Sql;
 const U = '00000000-0000-0000-0000-0000000000c2';
 
-const DRIVER_ED = `Dalton Driver Education, Spring 2026
-Welcome! Course outline and expectations.
-Grading
-Tests 25%
-Quizzes 25%
-Homework 25%
-Participation 25%
-Late work loses 10% per day.`;
+const DRIVER_ED = `DRIVER EDUCATION
+Spring 2026
+Course Requirements
+Attendance – No more than 2 absences permitted (lecture or driving).
+Class Participation – Active involvement in discussions and activities is expected.
+Midterm Exam – A DMV-based state assessment covering the first half of the semester (must pass to continue).
+Final Exam – A cumulative DMV-based assessment (must pass to complete course).
+Grading Policy
+Attendance – 25%
+Class Participation – 25%
+Midterm Exam – 25%
+Final Exam – 25%`;
 
 type Reply = { status: number; body: unknown };
 const files: Record<string, { name: string; mimeType: string; text?: string }> = {
@@ -77,7 +81,7 @@ beforeAll(async () => {
   await q`insert into google_tokens (user_id, refresh_token_enc) values (${U}, ${await seal('rt-2')})`;
   await q`insert into integrations (user_id, service, status) values (${U}, 'classroom', 'connected'), (${U}, 'drive', 'connected')`;
   g.courses = [{ id: 'drv', name: 'Driver Education' }, { id: 'chem', name: 'Chemistry' }];
-  g.works.set('drv', [work('drv', 'd1', 'Chapter 3 Quiz', { maxPoints: 10 }), work('drv', 'd2', 'Rules of the Road Test', { maxPoints: 50 })]);
+  g.works.set('drv', [work('drv', 'd1', 'Midterm Exam', { maxPoints: 100 }), work('drv', 'd2', 'Final Exam Review', { maxPoints: 50 })]);
   g.works.set('chem', [work('chem', 'c1', 'Lab 2: Density', { maxPoints: 20 })]);
   resetGeminiForTests();
 });
@@ -99,10 +103,10 @@ describe('automatic syllabus reading', () => {
     expect(r.applied).toEqual(['Driver Education']);
     expect(geminiCalls).not.toContain('gemini-2.5-pro');                       // only Flash models are used
     expect(new Set(geminiCalls)).toEqual(new Set(['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.0-flash', 'gemini-2.0-flash-lite']));
-    expect(await cats('drv')).toEqual([['Tests', 25], ['Quizzes', 25], ['Homework', 25], ['Participation', 25]]);
+    expect(await cats('drv')).toEqual([['Attendance', 25], ['Class Participation', 25], ['Midterm Exam', 25], ['Final Exam', 25]]);
     expect(await policy('drv')).toMatchObject({ method: 'weighted', source: 'extracted' });
     const sorted = await q`select a.title, x.name from assignments a join grading_categories x on x.id = a.category_id where a.user_id = ${U} order by a.title`;
-    expect(sorted.map(s => [s.title, s.name])).toEqual([['Chapter 3 Quiz', 'Quizzes'], ['Rules of the Road Test', 'Tests']]);
+    expect(sorted.map(s => [s.title, s.name])).toEqual([['Final Exam Review', 'Final Exam'], ['Midterm Exam', 'Midterm Exam']]);
     expect((await q`select title from notifications where user_id = ${U}`).map(n => n.title)).toEqual(['Grading set up: Driver Education']);
     expect((await job('drv')).status).toBe('done');
 
@@ -136,6 +140,39 @@ describe('automatic syllabus reading', () => {
     expect((await job('chem')).status).toBe('done');
   });
 
+  it('uses the full breakdown from the text when Gemini answers with only part of it', async () => {
+    await q`update grading_policies set method = 'unset', source = 'manual' where course_id = (select id from courses where user_id = ${U} and source_id = 'drv')`;
+    await q`delete from grading_categories where course_id = (select id from courses where user_id = ${U} and source_id = 'drv')`;
+    await q`update syllabus_jobs set status = 'pending', next_at = now() where course_id = (select id from courses where user_id = ${U} and source_id = 'drv')`;
+    resetGeminiForTests();
+    geminiCalls.length = 0;
+    gemini = [{ status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify({ isGradingDocument: true, method: 'weighted', missing: 'zero', categories: [{ name: 'Attendance', weight: 25 }] }) }] } }] } }];
+    expect((await run()).applied).toEqual(['Driver Education']);
+    expect(geminiCalls).toHaveLength(1);                                         // the text was enough; no second model needed
+    expect(await cats('drv')).toEqual([['Attendance', 25], ['Class Participation', 25], ['Midterm Exam', 25], ['Final Exam', 25]]);
+    expect(await policy('drv')).toMatchObject({ method: 'weighted', missing_policy: 'zero' });
+    expect((await job('drv')).result).toMatch(/Gemini was incomplete/);
+  });
+
+  it('asks a second model when an answer is incomplete and there is no text to fall back on, and leaves it for review if still unclear', async () => {
+    g.courses.push({ id: 'spa', name: 'Spanish' });
+    files['f-spa'] = { name: 'Spanish Syllabus', mimeType: 'application/pdf' };
+    const prev = g.fetch;
+    g.fetch = async (input, init) => new URL(String(input)).pathname === '/v1/courses/spa/courseWorkMaterials'
+      ? reply({ courseWorkMaterial: [{ title: 'Syllabus', materials: [{ driveFile: { driveFile: { id: 'f-spa', title: 'Spanish Syllabus' } } }] }] }) : prev(input, init);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    resetGeminiForTests();
+    geminiCalls.length = 0;
+    const partial = { status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify({ isGradingDocument: true, method: 'weighted', categories: [{ name: 'Tests', weight: 50 }, { name: 'Homework' }] }) }] } }] } };
+    gemini = [partial, partial];
+    expect((await run()).applied).toEqual([]);
+    expect(geminiCalls).toHaveLength(2);
+    expect(new Set(geminiCalls).size).toBe(2);
+    expect((await policy('spa')).method).toBe('unset');                         // never applied half a policy
+    expect((await q`select title from notifications where user_id = ${U} and dedupe_key = ${'syllabus:review:' + (await job('spa')).course_id}`)).toHaveLength(1);
+    expect(await job('spa')).toMatchObject({ status: 'done' });
+  });
+
   it('never touches a class the student set up, and never sends the same file twice', async () => {
     await q`update grading_policies set method = 'points' where course_id = (select id from courses where user_id = ${U} and source_id = 'drv')`;
     g.courses.push({ id: 'art', name: 'Studio Art' });
@@ -159,7 +196,7 @@ describe('automatic syllabus reading', () => {
     expect(geminiCalls).toHaveLength(1);                                         // the same file is never sent again
     expect(await job('art')).toMatchObject({ status: 'pending', searches: 2 });
     await enqueueSyllabi(sql, U);
-    expect((await q`select count(*)::int as n from syllabus_jobs where user_id = ${U}`)[0].n).toBe(3);
+    expect((await q`select count(*)::int as n from syllabus_jobs where user_id = ${U}`)[0].n).toBe(4);
     expect((await policy('drv')).method).toBe('points');
   });
 });

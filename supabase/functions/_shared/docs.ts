@@ -10,7 +10,7 @@ import type { Sql } from './db.ts';
 import { accessToken, allPages, gbytes, gfetch, GoogleError, gtext, type Deps } from './google.ts';
 import { optEnv } from './env.ts';
 import { HttpError } from './http.ts';
-import { localGrading, looksLikeGrading, normalizeSyllabus, redact, syllabusScore, termsFor, SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type Proposal } from './core/syllabus.ts';
+import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, normalizeSyllabus, redact, syllabusScore, termsFor, SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type Proposal } from './core/syllabus.ts';
 import { backoffMinutes, cooldownFor, FALLBACK_MODELS, rankModels } from './core/gemini.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { googleFileOf, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
@@ -118,7 +118,9 @@ async function geminiModels(key: string, d: Pick<Deps, 'fetch'>): Promise<string
  * Rotates through every free Flash model (each has its own quota), skipping ones that are cooling down,
  * and makes up to three passes before `deadline`. Throws GeminiBusy when nothing got through in time.
  */
-export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8Array }, className: string, d: Pick<Deps, 'fetch'> & Partial<Pick<Deps, 'sleep'>>, deadline = Date.now() + 55_000): Promise<unknown> {
+export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8Array }, className: string, d: Pick<Deps, 'fetch'> & Partial<Pick<Deps, 'sleep'>>,
+  o: { deadline?: number; exclude?: string[] } = {}): Promise<{ raw: unknown; model: string }> {
+  const deadline = o.deadline ?? Date.now() + 55_000;
   const key = optEnv('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'Syllabus reading isn\'t set up yet.');
   const header = `Class: ${className}\nDocument: ${doc.title}\n\n`;
@@ -131,7 +133,8 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
     generationConfig: { responseMimeType: 'application/json', responseSchema: SYLLABUS_SCHEMA, temperature: 0 },
   });
   const models = await geminiModels(key, d);
-  const refused = new Set<string>();
+  const refused = new Set<string>(o.exclude ?? []);
+  const excluded = refused.size;
   let last = '', tried = 0;
   for (let pass = 0; pass < 3; pass++) {
     if (pass) {
@@ -156,7 +159,7 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
       }
       if (r.ok) {
         const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('') ?? '';
-        try { return JSON.parse(text); } catch { last = `${model}: unreadable answer`; continue; }
+        try { return { raw: JSON.parse(text), model }; } catch { last = `${model}: unreadable answer`; continue; }
       }
       const msg = j?.error?.message ?? String(r.status);
       if ((r.status === 400 || r.status === 401 || r.status === 403) && /api.?key|API_KEY|has not been used|is disabled|permission/i.test(msg))
@@ -167,7 +170,7 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
       last = `${model}: ${msg.slice(0, 160)}`;
     }
   }
-  if (tried > 0 && refused.size > 0 && refused.size >= tried) throw new GeminiRejected(last);
+  if (tried > 0 && refused.size - excluded >= tried) throw new GeminiRejected(last);
   throw new GeminiBusy(last || 'every Gemini model is resting after recent errors');
 }
 
@@ -199,10 +202,9 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
     proposal = local;
   } else {
     try {
-      const raw = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, Date.now() + 50_000);
+      const { raw } = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline: Date.now() + 50_000 });
       await aiCount(sql, userId);
-      proposal = normalizeSyllabus(raw);
-      if ((!proposal || proposal.confidence < 0.5) && local) proposal = local;
+      proposal = chooseProposal(normalizeSyllabus(raw), local);
     } catch (e) {
       if (local && (e instanceof GeminiBusy || e instanceof GeminiRejected || (e instanceof HttpError && e.status === 503))) proposal = local;
       else if (e instanceof GeminiBusy) {
@@ -334,41 +336,52 @@ async function runJob(sql: Sql, job: Job, d: Deps, until: number, budget: { docs
     if (doc.text != null && (doc.text.trim().length < 40 || !looksLikeGrading(doc.text))) { await markTried(f.fileId); continue; }
 
     const local = doc.text ? localGrading(doc.text) : null;
-    let proposal: Proposal | null = null, how: 'ai' | 'text' = 'ai';
+    let ai: Proposal | null = null;
+    const models: string[] = [];
     if (budget.geminiDown) {
       // Gemini was busy everywhere a moment ago in this run: don't wait on it again, use the text if it's enough.
       if (!local) { await later(backoffMinutes(job.attempts + 1), 'Gemini was busy', true); return {}; }
     } else if (await aiCapped(sql, userId)) {
       if (!local) { await later(minutesToTomorrow(), 'Daily document limit reached', false); return {}; }
     } else {
-      budget.docs--;
-      try {
-        const raw = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, Math.min(until - 10_000, Date.now() + 60_000));
-        await aiCount(sql, userId);
-        proposal = normalizeSyllabus(raw);
-      } catch (e) {
-        const busy = e instanceof GeminiBusy, config = e instanceof HttpError && e.status === 503;
-        if (!busy && !config && !(e instanceof GeminiRejected)) throw e;
-        if (busy || config) budget.geminiDown = true;
-        if (!local) {
-          if (e instanceof GeminiRejected) { await markTried(f.fileId); continue; }
-          await later(config ? 360 : backoffMinutes(job.attempts + 1), (e as Error).message, true);
-          return {};
+      // Up to two Gemini answers from different models; a second only when the first was incomplete and there's no text fallback.
+      for (let ask = 0; ask < 2; ask++) {
+        if (ask === 1 && (local || (ai && ai.confidence >= APPLY_AT) || budget.docs <= 0 || Date.now() > until - 30_000)) break;
+        budget.docs--;
+        try {
+          const r = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline: Math.min(until - 10_000, Date.now() + 60_000), exclude: models });
+          models.push(r.model);
+          await aiCount(sql, userId);
+          const p = normalizeSyllabus(r.raw);
+          if (p && (!ai || p.confidence > ai.confidence)) ai = p;
+          if (!p && ask === 0) break;   // "not a grading document": a second opinion isn't worth the quota
+        } catch (e) {
+          const busy = e instanceof GeminiBusy, config = e instanceof HttpError && e.status === 503;
+          if (!busy && !config && !(e instanceof GeminiRejected)) throw e;
+          if (ask === 1) break;
+          if (busy || config) budget.geminiDown = true;
+          if (!local) {
+            if (e instanceof GeminiRejected) break;
+            await later(config ? 360 : backoffMinutes(job.attempts + 1), (e as Error).message, true);
+            return {};
+          }
+          break;
         }
       }
     }
-    if ((!proposal || proposal.confidence < 0.5) && local) { proposal = local; how = 'text'; }
+    const proposal = chooseProposal(ai, local);
+    const how: 'ai' | 'text' = proposal && proposal === ai ? 'ai' : 'text';
     if (!proposal) {
       await markTried(f.fileId);
       await saveRead(sql, userId, id, f.fileId, doc.meta, 'not_found', {});
       continue;
     }
     const meta = doc.meta;
-    if (proposal.confidence >= 0.5 && c.ncat === 0 && await applyProposal(sql, userId, id, proposal, meta.webViewLink ?? null, how)) {
+    if (proposal.confidence >= APPLY_AT && c.ncat === 0 && await applyProposal(sql, userId, id, proposal, meta.webViewLink ?? null, how)) {
       await saveRead(sql, userId, id, f.fileId, meta, 'applied', proposal);
       await notifySetUp(sql, userId, c.id, c.name, meta.name, proposal);
-      await finish('done', `Set up from "${meta.name}" (${how === 'ai' ? 'Gemini' : 'text'}).`);
-      await sql`insert into app_events (user_id, name, props) values (${userId}, 'syllabus.auto', ${sql.json({ method: proposal.method, categories: proposal.categories.length, how } as never)})`;
+      await finish('done', `Set up from "${meta.name}" (${how === 'ai' ? models.join(', ') : models.length ? 'text; Gemini was incomplete' : 'text'}).`);
+      await sql`insert into app_events (user_id, name, props) values (${userId}, 'syllabus.auto', ${sql.json({ method: proposal.method, categories: proposal.categories.length, how, models } as never)})`;
       return { applied: c.name };
     }
     // Found something, but not sure enough (or the class already has categories): leave it for the student.
@@ -404,7 +417,7 @@ function notifySetUp(sql: Sql, userId: string, courseId: string, name: string, f
   const cats = p.method === 'points' ? 'Total points'
     : p.method === 'standards' ? p.categories.map(x => `${x.name} ×${x.multiplier ?? 1}`).join(', ')
     : p.categories.map(x => `${x.name} ${x.weight ?? '?'}%`).join(', ');
-  return notify(sql, userId, 'syllabus', `Grading set up: ${name}`, `${cats}. From "${file}". Tap to check it.`.slice(0, 400), `/grades/${courseId}`, `syllabus:set:${courseId}`);
+  return notify(sql, userId, 'syllabus', `Grading set up: ${name}`, `${cats}. From "${file}". Tap to check it.`.slice(0, 400), `/grades/${courseId}`, `syllabus:set:${courseId}:${Date.now()}`);
 }
 
 /**

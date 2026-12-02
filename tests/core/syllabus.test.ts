@@ -105,3 +105,30 @@ describe('Gemini model choice', () => {
     expect([1, 2, 3, 9].map(backoffMinutes)).toEqual([2, 5, 15, 360]);
   });
 });
+
+import { APPLY_AT, chooseProposal } from '../../supabase/functions/_shared/core/syllabus';
+
+describe('choosing between Gemini and the text', () => {
+  const dalton = 'Course Requirements\nAttendance – No more than 2 absences permitted (lecture or driving).\nClass Participation – Active involvement in discussions.\nMidterm Exam – A DMV-based state assessment (must pass to continue).\nFinal Exam – A cumulative DMV-based assessment.\n\nGrading Policy\n\nAttendance – 25%\nClass Participation – 25%\nMidterm Exam – 25%\nFinal Exam – 25%';
+  const local = localGrading(dalton)!;
+  it('reads the Dalton Driver Education breakdown', () => {
+    expect(local.categories.map(c => [c.name, c.weight])).toEqual([['Attendance', 25], ['Class Participation', 25], ['Midterm Exam', 25], ['Final Exam', 25]]);
+    expect(local.confidence).toBeGreaterThanOrEqual(APPLY_AT);
+  });
+  it('uses the full text breakdown when Gemini only returns part of it, keeping its scale and missing rule', () => {
+    const partial = normalizeSyllabus({ isGradingDocument: true, method: 'weighted', missing: 'zero', categories: [{ name: 'Attendance', weight: 25 }],
+      scale: [{ letter: 'A', min: 90 }, { letter: 'B', min: 80 }, { letter: 'C', min: 70 }] })!;
+    expect(partial.confidence).toBeLessThan(APPLY_AT);
+    const p = chooseProposal(partial, local)!;
+    expect(p.categories).toHaveLength(4);
+    expect(p.missing).toBe('zero');
+    expect(p.scale).toHaveLength(3);
+  });
+  it('keeps a complete Gemini answer, and never promotes an incomplete one', () => {
+    const full = normalizeSyllabus({ isGradingDocument: true, method: 'weighted', categories: [{ name: 'Tests', weight: 70 }, { name: 'HW', weight: 30 }] })!;
+    expect(chooseProposal(full, local)).toBe(full);
+    const partial = normalizeSyllabus({ isGradingDocument: true, method: 'weighted', categories: [{ name: 'Attendance', weight: 25 }] })!;
+    expect(chooseProposal(partial, null)!.confidence).toBeLessThan(APPLY_AT);
+    expect(chooseProposal(null, null)).toBeNull();
+  });
+});

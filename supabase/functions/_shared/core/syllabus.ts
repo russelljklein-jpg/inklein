@@ -97,6 +97,20 @@ export function normalizeSyllabus(raw: unknown): Proposal | null {
   return { method, categories, scale, missing, notes: notes.slice(0, 6), confidence: Math.max(0.05, Math.min(1, Math.round(confidence * 100) / 100)), evidence };
 }
 
+/** Confidence needed to set up a class without the student checking first: a complete, consistent policy. */
+export const APPLY_AT = 0.8;
+
+/**
+ * Pick between what Gemini read and what the text parser read. Gemini wins when its answer is complete.
+ * Otherwise the parser's breakdown (which only exists when it adds up to exactly 100%) wins, keeping
+ * Gemini's grade scale and missing-work rule when it gave them.
+ */
+export function chooseProposal(ai: Proposal | null, local: Proposal | null): Proposal | null {
+  if (ai && ai.confidence >= APPLY_AT) return ai;
+  if (local) return { ...local, scale: ai?.scale ?? local.scale, missing: ai && ai.missing !== 'unknown' ? ai.missing : local.missing };
+  return ai;
+}
+
 /** Strip email addresses and phone numbers before a document leaves for the model. */
 export function redact(text: string): string {
   return text
@@ -152,15 +166,15 @@ export function termsFor(name: string): string[] {
 
 const LETTER = /^(?:[A-F][+-]?|E)$/i;
 const NOT_A_CATEGORY = /^(total|overall|grade|grades|final grade|course grade|your grade|the grade|late|penalty|deduction|attendance policy)\b/i;
-const TRAIL = /\s+(?:is|are|will|be|count|counts|worth|weighted|weight|weighing|account|accounts|for|make|makes|up|at|equal|equals|of|the|total|final|overall|course|class|grade|your|approximately|approx)$/i;
+const TRAIL = /\s+(?:is|are|will|be|count|counts|worth|weighted|weight|weighing|account|accounts|for|make|makes|up|at|equal|equals|of|the|grade|your|approximately|approx)$/i;
 const LEAD = /^(?:of|the|your|final|total|overall|course|class|grade|is|are|for|from|toward|towards)\s+/i;
 
-function cleanName(raw: string): string {
+function cleanName(raw: string, after = false): string {
   let n = raw.replace(/\t/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/[(\[]/g, ' ').replace(/\s+/g, ' ').trim();
   n = n.replace(/^[\s\-–—•*·▪●○◦►:=|.,]+|[\s\-–—:=|.,]+$/g, '').trim();
   if (n.includes(':')) n = n.slice(n.lastIndexOf(':') + 1).trim();   // "Grades: Tests" → "Tests"
   for (let i = 0; i < 6 && TRAIL.test(n); i++) n = n.replace(TRAIL, '').trim();
-  for (let i = 0; i < 6 && LEAD.test(n); i++) n = n.replace(LEAD, '').trim();
+  if (after) for (let i = 0; i < 6 && LEAD.test(n); i++) n = n.replace(LEAD, '').trim();   // "40% of the final grade is tests"
   n = n.replace(/^[\s\-–—:=|.,]+|[\s\-–—:=|.,]+$/g, '').trim();
   return n;
 }
@@ -195,7 +209,7 @@ export function localGrading(text: string): Proposal | null {
       const at = pct[0].index!;
       const before = s.slice(0, at), after = s.slice(at + pct[0][0].length);
       if (/\d\s*[-–]\s*$/.test(before)) continue;   // a range like "90-100%": a grade scale, not a category
-      let name = /[a-z]{2}/i.test(before) ? cleanName(before) : cleanName(after.replace(/^\s*\)?/, ''));
+      let name = /[a-z]{2}/i.test(before) ? cleanName(before) : cleanName(after.replace(/^\s*\)?/, ''), true);
       if (!name && !/[a-z]/i.test(before + after)) {
         // A table row split across lines: "Homework" on one line, "20%" on the next.
         const prev = lines.slice(Math.max(0, i - 2), i).map(x => x.trim()).filter(Boolean).pop() ?? '';
