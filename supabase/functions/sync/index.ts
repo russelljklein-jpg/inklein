@@ -74,6 +74,8 @@ serve('sync', async (req, sql, path) => {
   // Find course documents (syllabi, course expectations, calendars), then read them in the background so the sync answers right away.
   if (has.has('classroom')) await discoverDocs(sql, user.id, d);
   await sortUncategorized(sql, user.id).catch(() => 0);
+  // Every document already read: has the teacher edited it? One Drive call each, no AI; edited ones get read below.
+  if (has.has('drive')) await checkDocs(sql, d, { userId: user.id, until: Date.now() + 23_000, now: true }).catch(() => 0);
   const docs = await docStatus(sql, user.id).catch(() => ({ reading: 0, needsDrive: false }));
   out.syllabus = docs;
   if (has.has('drive')) {
@@ -81,7 +83,6 @@ serve('sync', async (req, sql, path) => {
     background((async () => {
       const s = connect();
       try {
-        await checkDocs(s, d, { userId: uid, until: Date.now() + 30_000 });
         await runDocJobs(s, d, { until, userId: uid });
       } catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
       finally { await s.end({ timeout: 5 }); }

@@ -4,7 +4,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs, sortUncategorized } from '../../supabase/functions/_shared/docs';
+import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs, sortUncategorized, uploadDoc } from '../../supabase/functions/_shared/docs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
@@ -214,5 +214,43 @@ describe('course documents', () => {
     byDoc['Course Expectations'] = [answer(histAnswer())];
     await run();
     expect(await cats('hist')).toEqual([['Engagement', 25], ['Formative Assessments', 15], ['Source Papers / Final Assessment', 60]]);
+  });
+
+  it('reads an uploaded syllabus right away: grading for an unset class, and its due dates', async () => {
+    g.courses.push({ id: 'art', name: 'Studio Art' });
+    g.works.set('art', []);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    resetGeminiForTests();
+    byDoc['art-syllabus.txt'] = [answer({ isGradingDocument: true, method: 'weighted', missing: 'exclude', categories: [{ name: 'Projects', weight: 70 }, { name: 'Sketchbook', weight: 30 }],
+      items: [{ title: 'Portfolio review', month: 12, day: 15, kind: 'assessment' }, { title: 'Gallery trip', month: 12, day: 10, kind: 'event' }] })];
+    const text = 'Studio Art syllabus\nGrading\nProjects 70%\nSketchbook 30%\nPortfolio review due December 15\nGallery trip December 10';
+    const r = await uploadDoc(sql, U, await cid('art'), { name: 'art-syllabus.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) }, g.deps());
+    expect(r).toMatchObject({ status: 'done', applied: true, added: 1 });
+    expect(await cats('art')).toEqual([['Projects', 70], ['Sketchbook', 30]]);
+    expect(await work_('art')).toEqual([['Portfolio review', '2026-12-15', 'shown']]);
+    // An upload is never checked for edits (it can't change).
+    await q`update course_docs set check_at = now() where user_id = ${U}`;
+    geminiCalls.length = 0;
+    await check();
+    expect(geminiCalls).toHaveLength(0);
+  });
+
+  it('offers an upload\'s grading for review when the class already has the student\'s own setup', async () => {
+    resetGeminiForTests();
+    const text = 'Studio Art, revised\nProjects 50%\nSketchbook 50%';
+    const r = await uploadDoc(sql, U, await cid('art'), { name: 'art-revised.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) }, g.deps());
+    expect(r.applied).toBe(false);
+    expect(r.review?.proposal.categories.map(c => [c.name, c.weight])).toEqual([['Projects', 50], ['Sketchbook', 50]]);
+    expect(await cats('art')).toEqual([['Projects', 70], ['Sketchbook', 30]]);   // nothing replaced until the student says so
+  });
+
+  it('keeps an uploaded PDF and tries again later when Gemini is busy', async () => {
+    resetGeminiForTests();
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 10, 37, 37, 69, 79, 70]);
+    const r = await uploadDoc(sql, U, await cid('chem'), { name: 'Chem syllabus.pdf', mime: 'application/pdf', bytes: pdf }, g.deps());
+    expect(r.status).toBe('waiting');
+    const row = (await q`select cd.status, cd.attempts, u.size from course_docs cd join course_uploads u on 'upload:' || u.id = cd.file_id where u.name = 'Chem syllabus.pdf'`)[0];
+    expect(row).toMatchObject({ status: 'pending', attempts: 1, size: pdf.length });
+    await expect(uploadDoc(sql, U, await cid('chem'), { name: 'notes.exe', mime: 'application/octet-stream', bytes: new Uint8Array([1, 2, 3]) }, g.deps())).rejects.toThrow(/PDF, a Word file/);
   });
 });

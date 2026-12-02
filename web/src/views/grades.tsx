@@ -82,7 +82,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
     { label: gb ? 'Change gradebook link' : 'Link teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null }); } },
     ...(gb && googleFileOf(gb) ? [{ label: 'Check teacher\'s sheet', icon: 'sync', run: () => setChecking(true) }] : []),
     { label: 'Paste grades', icon: 'doc', run: () => setPasting(true) },
-    ...(syllabusOn() ? [{ label: 'Read the syllabus', icon: 'scale', run: () => setReading(true) }] : []),
+    ...(syllabusOn() ? [{ label: 'Read or upload the syllabus', icon: 'scale', run: () => setReading(true) }] : []),
     ...(c.link ? [{ label: 'Open class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
   return (

@@ -87,14 +87,19 @@ async function readFile(fileId: string, token: string, d: Deps): Promise<{ meta:
     return { meta, text: await gtext(`${DRIVE}/${id}/export?mimeType=text/plain`, token, d) };
   if (m === 'application/vnd.google-apps.spreadsheet') return { meta, text: await gtext(`${DRIVE}/${id}/export?mimeType=text/csv`, token, d) };
   if (m === 'application/pdf') return { meta, pdf: await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES) };
-  if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-    const zip = unzipSync(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES));
-    const xml = zip['word/document.xml'];
-    if (!xml) throw new HttpError(422, 'That Word file looks damaged.');
-    return { meta, text: strFromU8(xml).replace(/<\/w:p>\s*<\/w:tc>/g, '\t').replace(/<\/w:tr>/g, '\n').replace(/<\/w:p>/g, '\n').replace(/<w:tab\/>/g, '\t').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, '\'') };
-  }
+  if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    return { meta, text: docxText(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
   if (m.startsWith('text/')) return { meta, text: new TextDecoder().decode(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
   throw new HttpError(422, 'Kestrel can read Google Docs, PDFs, Word files and Slides. This file is a different kind.');
+}
+
+/** The text of a Word (.docx) file. Table rows stay on one line, cells separated by tabs. */
+export function docxText(bytes: Uint8Array): string {
+  let zip: Record<string, Uint8Array>;
+  try { zip = unzipSync(bytes); } catch { throw new HttpError(422, 'That Word file looks damaged.'); }
+  const xml = zip['word/document.xml'];
+  if (!xml) throw new HttpError(422, 'That Word file looks damaged.');
+  return strFromU8(xml).replace(/<\/w:p>\s*<\/w:tc>/g, '\t').replace(/<\/w:tr>/g, '\n').replace(/<\/w:p>/g, '\n').replace(/<w:tab\/>/g, '\t').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, '\'');
 }
 
 function b64(bytes: Uint8Array): string {
@@ -303,6 +308,54 @@ export async function sortUncategorized(sql: Sql, userId: string): Promise<numbe
   return n;
 }
 
+async function readUpload(sql: Sql, userId: string, id: string): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
+  const [u] = await sql`select id, name, mime, text, pdf, created_at from course_uploads where id = ${id} and user_id = ${userId}`;
+  if (!u) throw new HttpError(404, 'That upload is gone.');
+  const meta: FileMeta = { id: 'upload:' + u.id, name: u.name, mimeType: u.mime, modifiedTime: new Date(u.created_at).toISOString() };
+  return u.pdf ? { meta, pdf: new Uint8Array(u.pdf) } : { meta, text: u.text };
+}
+
+export interface UploadResult { status: 'done' | 'waiting'; applied: boolean; added: number; review: { id: string; proposal: Proposal } | null; found: boolean }
+
+const UPLOAD_MAX = 6_000_000;
+
+/**
+ * A syllabus the student uploaded: keep it, then read it now, the same way as a Classroom document
+ * (grading set up when the class has none, dated work added). If Gemini is busy, it's tried again later.
+ */
+export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: { name: string; mime: string; bytes: Uint8Array }, d: Deps): Promise<UploadResult> {
+  const [flags] = await sql`select value from app_settings where key = 'features'`;
+  if (!flags?.value?.syllabus_ai) throw new HttpError(403, 'Syllabus reading is turned off.');
+  await course(sql, userId, courseId);
+  if (!f.bytes.length) throw new HttpError(400, 'That file is empty.');
+  if (f.bytes.length > UPLOAD_MAX) throw new HttpError(413, 'That file is over 6 MB. Try a smaller copy, or share it as a Google Doc link.');
+  const name = (f.name || 'Syllabus').replace(/[\u0000-\u001f]/g, '').slice(0, 300);
+  const pdf = f.mime === 'application/pdf' || /\.pdf$/i.test(name) || (f.bytes[0] === 0x25 && f.bytes[1] === 0x50 && f.bytes[2] === 0x44 && f.bytes[3] === 0x46);
+  const docx = /wordprocessingml/.test(f.mime) || /\.docx$/i.test(name);
+  let text: string | null = null;
+  if (docx) text = docxText(f.bytes);
+  else if (!pdf) {
+    if (!/^text\//.test(f.mime) && !/\.(txt|md|csv)$/i.test(name)) throw new HttpError(415, 'Upload a PDF, a Word file (.docx) or a text file.');
+    text = new TextDecoder().decode(f.bytes);
+  }
+  if (text != null && text.trim().length < 40) throw new HttpError(422, 'That file has almost no text to read.');
+  const [u] = await sql`insert into course_uploads (user_id, course_id, name, mime, size, text, pdf)
+    values (${userId}, ${courseId}, ${name}, ${pdf ? 'application/pdf' : docx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'text/plain'}, ${f.bytes.length}, ${text}, ${pdf ? f.bytes : null})
+    returning id`;
+  const fileId = 'upload:' + u.id;
+  const [doc] = await sql`insert into course_docs (user_id, course_id, file_id, title, score) values (${userId}, ${courseId}, ${fileId}, ${name}, 99) returning id`;
+  const r = await runDocJobs(sql, d, { until: Date.now() + 58_000, userId, docId: doc.id, maxDocs: 2 });
+  const [after] = await sql`select status, items from course_docs where id = ${doc.id}`;
+  const [read] = await sql`select id, status, result from doc_reads where user_id = ${userId} and file_id = ${fileId} order by created_at desc limit 1`;
+  await sql`insert into app_events (user_id, name, props) values (${userId}, 'syllabus.upload', ${sql.json({ pdf, applied: r.applied.length > 0, added: r.added } as never)})`;
+  return {
+    status: after?.status === 'read' || after?.status === 'skip' ? 'done' : 'waiting',
+    applied: r.applied.length > 0, added: r.added,
+    review: read?.status === 'ok' && read.result?.categories ? { id: read.id, proposal: read.result as Proposal } : null,
+    found: !!read || r.added > 0 || (after?.items ?? 0) > 0,
+  };
+}
+
 /** A file the student picked by hand while Gemini was busy: read it first, soon. */
 export async function queueDoc(sql: Sql, userId: string, courseId: string, fileId: string, meta?: FileMeta): Promise<void> {
   await sql`insert into course_docs (user_id, course_id, file_id, title, url, score, next_at)
@@ -319,12 +372,17 @@ export async function docStatus(sql: Sql, userId: string): Promise<{ reading: nu
   return { reading: r?.drive === 'connected' ? due : 0, needsDrive: due > 0 && r?.drive !== 'connected' };
 }
 
-/** Check read documents for edits (one cheap Drive call each); edited ones go back in line to be read. */
-export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?: number; until: number }): Promise<number> {
+/**
+ * Check read documents for edits: one cheap Drive call each, no AI. Only an edited document goes back in
+ * line to be read (and only then does Gemini see it). `now` (a Sync tap) checks every document right away
+ * and re-reads an edited one immediately; the background check spaces re-reads out.
+ */
+export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?: number; until: number; now?: boolean }): Promise<number> {
   const due = await sql`select cd.id, cd.user_id, cd.file_id, cd.read_modified, cd.read_at, cd.items, cd.policy_sig from course_docs cd
     join integrations i on i.user_id = cd.user_id and i.service = 'drive' and i.status = 'connected'
     join courses c on c.id = cd.course_id and not c.archived
-    where cd.status in ('read', 'skip') and coalesce(cd.check_at, now()) <= now() ${o.userId ? sql`and cd.user_id = ${o.userId}` : sql``}
+    where cd.status in ('read', 'skip') and not starts_with(cd.file_id, 'upload:') and (${!!o.now} or coalesce(cd.check_at, now()) <= now())
+      ${o.userId ? sql`and cd.user_id = ${o.userId}` : sql``}
     order by cd.check_at nulls first limit ${o.limit ?? 60}`;
   const tokens = new Map<string, string>();
   let changed = 0;
@@ -336,7 +394,7 @@ export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?:
       const mod = m.modifiedTime ? new Date(m.modifiedTime) : null;
       const useful = (doc.items ?? 0) > 0 || !!doc.policy_sig;
       if (mod && (!doc.read_modified || +mod > +new Date(doc.read_modified))) {
-        const soonest = doc.read_at ? +new Date(doc.read_at) + REREAD_GAP_MIN * 60_000 : 0;   // a teacher typing doesn't cost a read per keystroke
+        const soonest = !o.now && doc.read_at ? +new Date(doc.read_at) + REREAD_GAP_MIN * 60_000 : 0;   // a teacher typing doesn't cost a read per keystroke
         await sql`update course_docs set status = 'pending', modified_at = ${mod}, next_at = ${new Date(Math.max(Date.now(), soonest))}, updated_at = now() where id = ${doc.id}`;
         changed++;
       } else {
@@ -358,7 +416,7 @@ type Budget = { docs: number; geminiDown: boolean; why: string };
  * claimed with a lock. Once Gemini is busy everywhere, the rest of the run only does what the text alone
  * allows (a clear grading breakdown); everything else waits for the next try.
  */
-export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?: string; maxDocs?: number }): Promise<{ ran: number; applied: string[]; added: number }> {
+export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?: string; docId?: string; maxDocs?: number }): Promise<{ ran: number; applied: string[]; added: number }> {
   const out = { ran: 0, applied: [] as string[], added: 0 };
   const [flags] = await sql`select value from app_settings where key = 'features'`;
   if (!flags?.value?.syllabus_ai) return out;
@@ -367,10 +425,10 @@ export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?:
     const [doc] = await sql`update course_docs cd set status = 'reading', locked_until = now() + interval '4 minutes', updated_at = now()
       where cd.id = (
         select x.id from course_docs x
-        join integrations i on i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'
         join profiles p on p.id = x.user_id and p.status = 'active'
         where (x.status = 'pending' or (x.status = 'reading' and x.locked_until < now())) and x.next_at <= now()
-          ${o.userId ? sql`and x.user_id = ${o.userId}` : sql``}
+          and (starts_with(x.file_id, 'upload:') or exists (select 1 from integrations i where i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'))
+          ${o.userId ? sql`and x.user_id = ${o.userId}` : sql``} ${o.docId ? sql`and x.id = ${o.docId}` : sql``}
         order by x.score desc, x.next_at limit 1 for update of x skip locked)
       returning cd.id, cd.course_id, cd.user_id, cd.file_id, cd.title, cd.attempts, cd.policy_sig, cd.read_at, cd.items`;
     if (!doc) break;
@@ -391,9 +449,10 @@ export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?:
 
 async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budget): Promise<{ applied?: string; added?: number }> {
   const userId = doc.user_id;
+  const upload = doc.file_id.startsWith('upload:');
   const done = (o: { status: 'read' | 'skip'; modified: string | null; useful: boolean; items?: number; sig?: string | null }) =>
     sql`update course_docs set status = ${o.status}, read_modified = ${o.modified}, modified_at = coalesce(${o.modified}, modified_at), read_at = now(),
-      check_at = now() + make_interval(mins => ${o.useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), attempts = 0, last_error = null, locked_until = null,
+      check_at = now() + make_interval(mins => ${upload ? 525600 : o.useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), attempts = 0, last_error = null, locked_until = null,
       items = ${o.items ?? 0}, policy_sig = coalesce(${o.sig ?? null}, policy_sig), updated_at = now() where id = ${doc.id}`;
   const later = (minutes: number, err: string, busy: boolean) =>
     sql`update course_docs set status = 'pending', attempts = attempts + ${busy ? 1 : 0}, next_at = now() + make_interval(mins => ${minutes}),
@@ -402,9 +461,8 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   const [c] = await sql`select c.id, c.name, c.archived from courses c where c.id = ${doc.course_id} and c.user_id = ${userId}`;
   if (!c || c.archived) { await done({ status: 'skip', modified: null, useful: false }); return {}; }
 
-  const token = await accessToken(sql, userId, d);
   let file: Awaited<ReturnType<typeof readFile>>;
-  try { file = await readFile(doc.file_id, token, d); }
+  try { file = upload ? await readUpload(sql, userId, doc.file_id.slice(7)) : await readFile(doc.file_id, await accessToken(sql, userId, d), d); }
   catch (e) {
     if (e instanceof GoogleError && e.kind === 'auth') throw e;
     await done({ status: 'skip', modified: null, useful: false });   // not shared with the student, deleted, or a kind Kestrel can't read
@@ -423,7 +481,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   const pol = await policyState(sql, c.id);
   const ownsPolicy = !!doc.policy_sig && doc.policy_sig === pol.sig;           // Kestrel set it from this file and the student hasn't changed it
   const wantsPolicy = pol.method === 'unset' || ownsPolicy;
-  const needsAi = schedule || (grading && wantsPolicy && !local);
+  const needsAi = schedule || (grading && (wantsPolicy || upload) && !local);
 
   let ai: Proposal | null = null, raw: unknown = null, aiOk = false, aiError = budget.geminiDown ? budget.why : '';
   const models: string[] = [];
@@ -453,10 +511,10 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   // Grading.
   let applied: string | undefined, sig: string | null = null;
   const proposal = chooseProposal(ai, local);
-  if (proposal && wantsPolicy) {
+  if (proposal && (wantsPolicy || upload)) {
     const how: 'ai' | 'text' = proposal === ai ? 'ai' : 'text';
     const newSig = sigOf(proposal);
-    if (proposal.confidence >= APPLY_AT && newSig !== pol.sig && (pol.method === 'unset' ? pol.ncat === 0 : ownsPolicy)) {
+    if (wantsPolicy && proposal.confidence >= APPLY_AT && newSig !== pol.sig && (pol.method === 'unset' ? pol.ncat === 0 : ownsPolicy)) {
       if (await applyProposal(sql, userId, c.id, proposal, meta.webViewLink ?? null, how, pol.method === 'unset' ? null : pol.sig)) {
         sig = newSig;
         applied = c.name;
@@ -464,6 +522,8 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
         await notifySetUp(sql, userId, c.id, c.name, meta.name, proposal, pol.method !== 'unset');
         await sql`insert into app_events (user_id, name, props) values (${userId}, 'syllabus.auto', ${sql.json({ method: proposal.method, categories: proposal.categories.length, how, models, update: pol.method !== 'unset' } as never)})`;
       }
+    } else if (upload && proposal.confidence >= APPLY_AT && newSig !== pol.sig) {
+      await saveRead(sql, userId, c.id, doc.file_id, meta, 'ok', proposal);   // the class has the student's own setup: offer it, don't replace it
     } else if (proposal.confidence < APPLY_AT && pol.method === 'unset' && (aiOk || !needsAi)) {
       await saveRead(sql, userId, c.id, doc.file_id, meta, 'ok', proposal);
       await notify(sql, userId, 'syllabus', `Check the grading for ${c.name}`,
