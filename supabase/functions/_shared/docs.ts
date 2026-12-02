@@ -239,15 +239,35 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
   throw new GeminiBusy(reasons.length ? reasons.join(' | ').slice(0, 480) : 'every Gemini model is resting after recent errors');
 }
 
+/** SHA-256 of everything that decides the AI's answer: the instructions, the class, the title and the document. */
+async function answerKey(className: string, doc: { title: string; text?: string; pdf?: Uint8Array }): Promise<string> {
+  const head = new TextEncoder().encode(`${SYLLABUS_PROMPT}\n${JSON.stringify(SYLLABUS_SCHEMA)}\n${className}\n${doc.title}\n`);
+  const body = doc.text != null ? new TextEncoder().encode(doc.text) : (doc.pdf ?? new Uint8Array());
+  const all = new Uint8Array(head.length + body.length); all.set(head); all.set(body, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', all))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Read a document with AI: Gemini first, then any other provider that has a key (see ai.ts), logging
  * every attempt. Throws GeminiBusy when nobody answered in time, GeminiRejected when the file can't be read.
  */
 export async function askAI(sql: Sql, userId: string | null, task: string, doc: { title: string; text?: string; pdf?: Uint8Array }, className: string,
-  d: Pick<Deps, 'fetch'> & Partial<Pick<Deps, 'sleep'>>, o: { deadline?: number; exclude?: string[] } = {}): Promise<{ raw: unknown; model: string; provider: Provider }> {
+  d: Pick<Deps, 'fetch'> & Partial<Pick<Deps, 'sleep'>>, o: { deadline?: number; exclude?: string[]; fresh?: boolean } = {}): Promise<{ raw: unknown; model: string; provider: Provider | 'cache' }> {
   const deadline = o.deadline ?? Date.now() + 55_000;
   const order = providers();
   if (!order.length) throw new HttpError(503, 'Syllabus reading isn\'t set up yet.');
+  // A classmate's identical copy was already read: reuse that answer (a recheck or the accuracy check always asks again).
+  const key = o.exclude?.length || o.fresh ? null : await answerKey(className, doc);
+  if (key) {
+    const [hit] = await sql`select raw, model from ai_answer_cache where key = ${key} and created_at >= ${new Date(stateSince)}`.catch(() => []);
+    if (hit) {
+      await logCall(sql, { userId, provider: 'cache', model: hit.model, task, ok: true, ms: 0, inChars: 0, outChars: 0 });
+      return { raw: hit.raw, model: hit.model, provider: 'cache' };
+    }
+  }
+  const keep = async (raw: unknown, provider: string, model: string) => {
+    if (key) await sql`insert into ai_answer_cache (key, raw, provider, model) values (${key}, ${sql.json(raw as never)}, ${provider}, ${model}) on conflict (key) do nothing`.catch(() => {});
+  };
   // The instructions and answer format go with every request, so they count toward size and cost too.
   const inChars = SYLLABUS_PROMPT.length + JSON.stringify(SYLLABUS_SCHEMA).length + ((doc.text?.length ?? 0) || (doc.pdf ? Math.round(doc.pdf.length * 0.6) : 0));
   let busy = false, rejected = 0, tried = 0;
@@ -259,10 +279,12 @@ export async function askAI(sql: Sql, userId: string | null, task: string, doc: 
       if (p === 'gemini') {
         const r = await askGemini(doc, className, d, { ...o, deadline, sql });
         await logCall(sql, { userId, provider: p, model: r.model, task, ok: true, ms: Date.now() - t0, inChars, outChars: JSON.stringify(r.raw).length });
+        await keep(r.raw, p, r.model);
         return { ...r, provider: p };
       }
       const r = await askOther(p, doc, { system: SYLLABUS_PROMPT, schema: SYLLABUS_SCHEMA, header: `Class: ${className}\nDocument: ${doc.title}\n\n`, maxText: MAX_TEXT }, d, Math.min(45_000, deadline - Date.now()));
       await logCall(sql, { userId, provider: p, model: r.model, task, ok: true, ms: Date.now() - t0, inChars, outChars: r.outChars });
+      await keep(r.raw, p, r.model);
       return { raw: r.raw, model: r.model, provider: p };
     } catch (e) {
       await logCall(sql, { userId, provider: p, model: p, task, ok: false, ms: Date.now() - t0, inChars, outChars: 0, error: (e as Error).message });

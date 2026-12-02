@@ -31,6 +31,7 @@ beforeEach(async () => {
   resetGeminiForTests(); calls.length = 0;
   process.env.GEMINI_API_KEY = 'g'; delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY; delete process.env.GROQ_API_KEY; delete process.env.AI_PROVIDERS;
   await sql`delete from ai_calls where task like 'test-%'`;
+  await sql`delete from ai_answer_cache`;
 });
 afterAll(() => sql.end());
 
@@ -75,12 +76,25 @@ describe('AI providers', () => {
       return ok({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
     };
     const dd = { fetch: f as typeof globalThis.fetch, sleep: async () => {} };
-    expect((await askAI(db, null, 'test-shared', doc, 'Biology', dd, { deadline: Date.now() + 20_000 })).model).toBe('gemini-2.5-flash-lite');
+    expect((await askAI(db, null, 'test-shared', doc, 'Biology', dd, { deadline: Date.now() + 20_000, fresh: true })).model).toBe('gemini-2.5-flash-lite');
     expect(asked).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
     await new Promise(r => setTimeout(r, 50));   // the state is saved in the background
     newInstanceForTests(); asked.length = 0;
-    expect((await askAI(db, null, 'test-shared', doc, 'Biology', dd, { deadline: Date.now() + 20_000 })).model).toBe('gemini-2.5-flash-lite');
+    expect((await askAI(db, null, 'test-shared', doc, 'Biology', dd, { deadline: Date.now() + 20_000, fresh: true })).model).toBe('gemini-2.5-flash-lite');
     expect(asked).toEqual(['gemini-2.5-flash-lite']);
+  });
+
+  it('reuses the answer for a classmate\'s identical copy, and asks again for a recheck or a changed file', async () => {
+    gemini = 'ok';
+    await askAI(db, null, 'test-cache', doc, 'Biology', d, { deadline: Date.now() + 20_000 });
+    calls.length = 0;
+    const again = await askAI(db, null, 'test-cache', doc, 'Biology', d, { deadline: Date.now() + 20_000 });
+    expect(again).toMatchObject({ provider: 'cache', model: 'gemini-2.5-flash', raw: answer });
+    expect(calls).toEqual([]);
+    await askAI(db, null, 'test-cache', doc, 'Biology', d, { deadline: Date.now() + 20_000, fresh: true });
+    await askAI(db, null, 'test-cache', { ...doc, text: 'Tests 100%, quizzes 0%' }, 'Biology', d, { deadline: Date.now() + 20_000 });
+    expect(calls.filter(h => h === 'generativelanguage.googleapis.com').length).toBeGreaterThanOrEqual(2);
+    expect((await sql`select provider from ai_calls where task = 'test-cache' order by id`).map(x => x.provider)).toEqual(['gemini', 'cache', 'gemini', 'gemini']);
   });
 
   it('estimates cost from size', () => {

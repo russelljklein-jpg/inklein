@@ -17,7 +17,7 @@ export async function runEval(sql: Sql, userId: string, d: Deps, until: number) 
     const local = localGrading(f.text);
     const t0 = Date.now();
     try {
-      const r = await askAI(sql, userId, 'eval', { title: f.title, text: f.text }, f.className, d, { deadline: Math.min(until - 5_000, Date.now() + 25_000) });
+      const r = await askAI(sql, userId, 'eval', { title: f.title, text: f.text }, f.className, d, { deadline: Math.min(until - 5_000, Date.now() + 25_000), fresh: true });
       const chosen = chooseProposal(normalizeSyllabus(r.raw), local);
       const items = normalizeItems(r.raw, EVAL_TODAY, schoolYearOf(f.title, f.text));
       rows.push({ id: f.id, via: `${r.provider} ${r.model}`, ms: Date.now() - t0, ...scoreGrading(chosen, f.expected), items: scoreItems(items, f.expected, EVAL_TODAY), localOnly: scoreGrading(local, f.expected) });

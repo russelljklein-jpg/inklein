@@ -81,6 +81,8 @@ const run = () => runDocJobs(sql, g.deps(), { until: Date.now() + 120_000, userI
 const check = () => checkDocs(sql, g.deps(), { userId: U, until: Date.now() + 60_000 });
 const teacherEdits = async (at: string) => {
   files[HIST].modifiedTime = at;
+  // A real edit changes the text, so no saved answer applies; here the fake AI's answer changes instead.
+  await q`delete from ai_answer_cache`;
   await q`update course_docs set check_at = now(), read_at = now() - interval '1 hour' where user_id = ${U}`;
   return check();
 };
