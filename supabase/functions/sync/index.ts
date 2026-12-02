@@ -23,7 +23,7 @@ serve('sync', async (req, sql, path) => {
     const due = await sql`select i.user_id, i.service from integrations i join profiles p on p.id = i.user_id
       where i.status = 'connected' and p.status = 'active' and i.service in ('classroom', 'calendar')
         and (i.last_success_at is null or i.last_success_at < now() - make_interval(mins => ${minutes}))
-      order by i.last_success_at nulls first limit 12`;
+      order by i.last_success_at nulls first limit 40`;
     const done: unknown[] = [];
     for (const r of due) {
       if (Date.now() - started > 100_000) break;   // stay well inside the function time limit; the next tick continues
