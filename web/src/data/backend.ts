@@ -17,6 +17,8 @@ export interface Backend {
   insert<T>(table: Table, row: Partial<T>): Promise<T>;
   update<T>(table: Table, match: Record<string, string>, patch: Partial<T>): Promise<T>;
   remove(table: Table, match: Record<string, string>): Promise<void>;
+  /** One row, only the columns asked for. */
+  getOne<T>(table: Table, id: string, columns: string): Promise<T | null>;
   /** Call an edge function: fn('sync', '', {...}) → POST /functions/v1/sync */
   fn<T = unknown>(name: string, path: string, body?: unknown, method?: 'GET' | 'POST'): Promise<T>;
   track(name: string, props?: Record<string, unknown>): void;

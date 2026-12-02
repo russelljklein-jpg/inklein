@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz, notes } from './data/store';
-import { markRead } from './data/actions';
+import { markRead, moveDevicePhoto } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
 import { page } from './lib/look';
@@ -90,6 +90,7 @@ function Shell() {
     f(); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f);
   }, []);
   useAutoTour();
+  useEffect(() => { moveDevicePhoto().catch(() => {}); }, []);
   const unread = notifications.value.filter(n => !n.read_at).length;
   const initials = (profile.value?.display_name ?? profile.value?.email ?? '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('').toUpperCase();
   let view;

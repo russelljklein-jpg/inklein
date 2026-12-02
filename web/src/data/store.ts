@@ -35,6 +35,8 @@ export const photos = signal<UserPhoto[]>([]);
 export const now = signal(Date.now());
 let pinned = false;
 export function pinNow(ms: number) { pinned = true; now.value = ms; }
+/** This moment, to the millisecond (or the pinned time in tests). */
+export const nowMs = () => (pinned ? now.value : Date.now());
 setInterval(() => { if (!pinned) now.value = Date.now(); }, 60_000);
 
 export const tz = computed(() => profile.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone);

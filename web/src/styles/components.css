@@ -173,14 +173,19 @@ html[data-look="bold"] .qa { border-radius: var(--r-sm); }
 .pick:hover { background: var(--surface-2); }
 
 /* planning tools */
-.spread { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; align-items: end; }
-.sp-day { display: grid; justify-items: center; gap: 3px; font-size: 12px; }
+.spread { display: grid; grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr)); gap: 4px; align-items: start; }
+.sp-day { display: grid; justify-items: center; gap: 2px; min-width: 0; font-size: 12px; text-align: center; }
 .sp-day.past { opacity: .45; }
-.sp-bars { position: relative; width: 100%; height: 90px; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
-.sp-bars i { display: block; width: 40%; max-width: 22px; border-radius: min(3px, var(--radius)) min(3px, var(--radius)) 0 0; background: var(--ink-3); transition: height .5s var(--ease); }
-.sp-bars i.then { background: var(--accent); }
-.sp-bars i.then.down { background: var(--good); }
-.sp-day small { color: var(--ink-3); white-space: nowrap; font-size: 10.5px; }
+.sp-day.today b { color: var(--accent-text); }
+.sp-bars { position: relative; width: 100%; height: 96px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line-2); margin-bottom: 4px; }
+.sp-bars i, .sp-legend i { display: block; width: min(40%, 16px); border-radius: 4px 4px 0 0; background: var(--ink-3); transition: height .5s var(--ease); }
+.sp-bars i.after, .sp-legend i.after { background: var(--accent); }
+.sp-day b { font-size: 12px; }
+.sp-day small { color: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-day small.sp-new { color: var(--ink); font-weight: 700; }
+.sp-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); }
+.sp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sp-legend i { width: 10px; height: 10px; border-radius: 3px; }
 .sugs { display: grid; gap: 6px; }
 .sug { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: var(--r-sm); border: 1.5px dashed var(--c); background: var(--surface-solid, var(--surface)); animation: rise .35s var(--ease) both; }
 .sug b { display: block; font-size: 14px; }

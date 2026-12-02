@@ -29,6 +29,9 @@ function weekItems(days: string[]) {
     .map(a => ({ id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, minutes: a.est_minutes ?? 30, importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on }));
 }
 
+/** "40m", "2.5h": short enough for seven days side by side. */
+const short = (m: number) => !m ? '0' : m < 60 ? `${Math.round(m)}m` : `${Math.round(m / 6) / 10}h`;
+
 export function Spread({ days }: { days: string[] }) {
   const t = today.value;
   const r = spreadWork(weekItems(days), days, t);
@@ -37,21 +40,23 @@ export function Spread({ days }: { days: string[] }) {
   const move = (m: Move) => { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) { capture(document.querySelector('.page')); planFor(a, m.to); } };
   return (
     <div class="stack" style={{ gap: 14 }}>
-      <div class="spread" role="img" aria-label="Work per day, now and after spreading">
+      <div class="spread" style={{ '--n': r.before.length }} role="img" aria-label={`Work per day${r.moves.length ? ', now and after moving' : ''}: ${r.before.map((d, i) => `${weekdayShort(d.day)} ${mins(d.minutes) || 'none'}${r.after[i].minutes !== d.minutes ? ` to ${mins(r.after[i].minutes) || 'none'}` : ''}`).join(', ')}`}>
         {r.before.map((d, i) => {
           const after = r.after[i].minutes, changed = after !== d.minutes;
           return (
-            <div key={d.day} class={'sp-day' + (d.day < t ? ' past' : '')}>
+            <div key={d.day} class={'sp-day' + (d.day < t ? ' past' : '') + (d.day === t ? ' today' : '')} title={`${weekdayShort(d.day)}: ${mins(d.minutes) || 'nothing'} now${changed ? `, ${mins(after) || 'nothing'} after moving` : ''}`}>
               <div class="sp-bars">
                 <i class="now" style={{ height: `${(d.minutes / max) * 100}%` }} />
-                {changed && <i class={'then ' + (after > d.minutes ? 'up' : 'down')} style={{ height: `${(after / max) * 100}%` }} />}
+                {r.moves.length > 0 && <i class="after" style={{ height: `${(after / max) * 100}%` }} />}
               </div>
               <b>{weekdayShort(d.day)}</b>
-              <small>{changed ? <>{mins(d.minutes) || '0'}→{mins(after) || '0'}</> : d.minutes ? mins(d.minutes) : '–'}</small>
+              <small>{short(d.minutes)}</small>
+              {changed && <small class="sp-new">{short(after)}</small>}
             </div>
           );
         })}
       </div>
+      {r.moves.length > 0 && <div class="sp-legend" aria-hidden="true"><span><i class="now" />Now</span><span><i class="after" />After moving</span></div>}
       {!r.moves.length ? <p class="small">Your work is already spread out about as evenly as the due dates allow.</p> : (
         <div class="stack" style={{ gap: 8 }}>
           {r.moves.map(m => {

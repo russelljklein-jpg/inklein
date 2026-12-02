@@ -192,7 +192,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
   // The page scrolls, not a box inside it. On open, bring now (or 8 AM) into view if it's below the fold.
   useEffect(() => {
     const id = setTimeout(() => {
-      const el = scroller.current; if (!el) return;
+      const el = scroller.current; if (!el || scrollY > 40) return;   // never pull the page away from where the student scrolled
       const y = el.getBoundingClientRect().top + scrollY + (nowTop ?? (8 - H0) * HOUR);
       if (y > scrollY + innerHeight - 90) scrollTo({ top: y - innerHeight * 0.4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }, 380);

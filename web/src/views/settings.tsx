@@ -1,17 +1,17 @@
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
 import { useRef, useState } from 'preact/hooks';
-import { addCourse, connectGoogle, deletePeriod, disconnectGoogle, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
-import { backend, calendars, courses, now, periods, profile, runs, toast } from '../data/store';
+import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
+import { backend, calendars, courses, now, periods, photos, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
 import { courseColor, courseName, courseShort, visibleCourses } from '../lib/derive';
-import { look, myPhoto, photoUrl, PHOTOS, setMyPhoto, THEMES, type LookName, type LookPrefs } from '../lib/look';
+import { DEFAULT_LOOK, look, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
 import { Hero } from '../ui/bits';
 import { ago, mins } from '../lib/format';
 import { ACCENTS, COURSE_COLORS } from './colors';
 import { DEFAULT_PREFS } from '@core/plan';
 import { Icon } from '../ui/icons';
-import { Callout, Modal, Switch, askConfirm } from '../ui/kit';
+import { Callout, Modal, Switch, askConfirm, askText, openMenu } from '../ui/kit';
 import { href, route } from '../ui/router';
 import { integrationFor } from '../data/actions';
 import { DEFAULT_WIDGETS, WIDGETS } from './dashboard';
@@ -214,19 +214,21 @@ function Planning() {
         <h3 class="set-h" style={{ fontSize: 18 }}>When you study</h3>
         <p class="small muted" style={{ marginBottom: 6 }}>Find study times only suggests these hours.</p>
         {DAY_NAMES.map((d, i) => (
-          <div key={d} class="set-row" style={{ flexWrap: 'wrap' }}>
-            <b style={{ width: 100 }}>{d}</b>
-            <Switch label={`Study on ${d}`} on={!!windows[i]} onChange={v => save(windows.map((w, k) => (k === i ? (v ? [930, 1290] : null) : w)))} />
+          <div key={d} class="set-row study-day">
+            <b class="sd-name">{d}</b>
+            <span class="sd-sw"><Switch label={`Study on ${d}`} on={!!windows[i]} onChange={v => save(windows.map((w, k) => (k === i ? (v ? [930, 1290] : null) : w)))} /></span>
             {windows[i] ? <>
-              <input class="input" type="time" style={{ width: 120 }} value={hm(windows[i]![0])} aria-label={`${d} start`} onChange={e => save(windows.map((w, k) => (k === i ? [toM((e.target as HTMLInputElement).value), w![1]] : w)))} />
-              <span class="faint">to</span>
-              <input class="input" type="time" style={{ width: 120 }} value={hm(windows[i]![1])} aria-label={`${d} end`} onChange={e => save(windows.map((w, k) => (k === i ? [w![0], toM((e.target as HTMLInputElement).value)] : w)))} />
-            </> : <span class="small muted">Off</span>}
+              <input class="input sd-time sd-start" type="time" value={hm(windows[i]![0])} aria-label={`${d} start`} onChange={e => save(windows.map((w, k) => (k === i ? [toM((e.target as HTMLInputElement).value), w![1]] : w)))} />
+              <span class="faint sd-to">to</span>
+              <input class="input sd-time sd-end" type="time" value={hm(windows[i]![1])} aria-label={`${d} end`} onChange={e => save(windows.map((w, k) => (k === i ? [w![0], toM((e.target as HTMLInputElement).value)] : w)))} />
+            </> : <span class="small muted sd-off">Off</span>}
           </div>
         ))}
       </div>
-      <div class="card pad set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Break between things</b></div>
-        <div class="seg">{[0, 10, 15, 30].map(b => <button key={b} aria-pressed={brk === b} onClick={() => updatePrefs({ planning: { ...plan, breakMin: b } })}>{b ? `${b} min` : 'None'}</button>)}</div></div>
+      <div class="card pad">
+        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Break between things</b><p class="small muted">Free time Find study times leaves between study blocks.</p></div>
+          <div class="seg">{[0, 10, 15, 30].map(b => <button key={b} aria-pressed={brk === b} onClick={() => updatePrefs({ planning: { ...plan, breakMin: b } })}>{b ? `${b} min` : 'None'}</button>)}</div></div>
+      </div>
     </div>
   );
 }
@@ -253,15 +255,9 @@ const DENS: [LookPrefs['density'], string][] = [['compact', 'Compact'], ['regula
 function Look() {
   const p = look.value;
   const save = (patch: Partial<LookPrefs>) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), ...patch } });
-  const fileIn = useRef<HTMLInputElement>(null);
-  const pick = async (f: File) => {
-    const img = await createImageBitmap(f), w = 1400, h = Math.round(img.height * w / img.width);
-    const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
-    c.getContext('2d')!.drawImage(img, 0, 0, w, h);
-    setMyPhoto(c.toDataURL('image/jpeg', 0.78)); save({ photo: 'mine' });
-  };
   return (
     <div class="stack" style={{ gap: 26 }}>
+      <SavedLooks />
       <div>
         <h3 class="set-h">Look</h3>
         <p class="small muted" style={{ marginBottom: 12 }}>Each look changes layout, type and color.</p>
@@ -281,6 +277,10 @@ function Look() {
           <div class="swatches">
             <button class="swatch" style={{ '--sw': THEMES[p.theme].accent }} aria-pressed={!p.accent} aria-label="Look default" onClick={() => save({ accent: null })} />
             {ACCENTS.filter(a => a !== THEMES[p.theme].accent).map(a => <button key={a} class="swatch" style={{ '--sw': a }} aria-pressed={p.accent === a} aria-label={a} onClick={() => save({ accent: a })} />)}
+            <label class={'swatch custom' + (p.accent && !ACCENTS.includes(p.accent) ? ' on' : '')} style={p.accent && !ACCENTS.includes(p.accent) ? { '--sw': p.accent } : undefined} title="Pick any color">
+              <input type="color" aria-label="Pick any accent color" value={p.accent ?? THEMES[p.theme].accent} onChange={e => save({ accent: (e.target as HTMLInputElement).value })} />
+              <Icon name="plus" />
+            </label>
           </div></div>
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Headings</b></div>
           <div class="seg">{FONTS.map(([v, l]) => <button key={v} aria-pressed={p.font === v} onClick={() => save({ font: v })}>{l}</button>)}</div></div>
@@ -291,17 +291,7 @@ function Look() {
             onInput={e => document.documentElement.style.setProperty('--radius', (e.target as HTMLInputElement).value + 'px')} onChange={e => save({ radius: +(e.target as HTMLInputElement).value })} /></label>
           {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
       </div>
-      <div>
-        <h3 class="set-h">Header photo</h3>
-        <p class="small muted" style={{ marginBottom: 12 }}>Bold, Glass and Classic only. Your own photo stays on this device.</p>
-        <div class="photos">
-          <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save({ photo: 'pages' })} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
-          {PHOTOS.map(ph => <button key={ph.id} class="photo-pick" aria-pressed={p.photo === ph.id} aria-label={ph.label} onClick={() => save({ photo: ph.id })} style={{ backgroundImage: `url(${photoUrl(ph.id, true)})` }} />)}
-          <button class="photo-pick" aria-pressed={p.photo === 'mine'} onClick={() => fileIn.current?.click()} style={myPhoto.value ? { backgroundImage: `url(${myPhoto.value})` } : undefined}><span>{myPhoto.value ? 'Your photo' : 'Add yours'}</span></button>
-          <button class="photo-pick" aria-pressed={p.photo === 'none'} onClick={() => save({ photo: 'none' })}><span>None</span></button>
-        </div>
-        <input ref={fileIn} type="file" accept="image/*" hidden onChange={e => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) pick(f); }} />
-      </div>
+      <Photos />
       <div class="card pad">
         <h3 class="set-h" style={{ fontSize: 18 }}>Class colors</h3>
         <p class="small muted" style={{ marginBottom: 6 }}>Red always means something needs attention.</p>
@@ -318,6 +308,89 @@ function Look() {
       </div>
       <DashboardPrefs />
       <div class="card pad"><div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages' })}>Reset</button></div></div>
+    </div>
+  );
+}
+
+/** Looks saved by name. Tap one to switch; the menu renames, copies, updates or deletes it. */
+function SavedLooks() {
+  const list = profile.value?.prefs?.themes ?? [];
+  const p = look.value;
+  const same = (l: LookPrefs) => (Object.keys(DEFAULT_LOOK) as (keyof LookPrefs)[]).every(k => (l[k] ?? DEFAULT_LOOK[k]) === p[k]);
+  const put = (next: typeof list) => updatePrefs({ themes: next });
+  const apply = (l: LookPrefs) => updatePrefs({ look: { ...l } });
+  const saveNew = async () => {
+    const name = await askText('Name this look', `My ${THEMES[p.theme].name.toLowerCase()} look`);
+    if (!name) return;
+    put([...list, { id: crypto.randomUUID(), name: name.slice(0, 40), look: { ...p } }]);
+    toast(`Saved ${name}`);
+  };
+  const menu = (e: MouseEvent, t: (typeof list)[number]) => openMenu(e, [
+    { label: 'Rename', icon: 'edit', run: async () => { const n = await askText('Rename look', t.name); if (n) put(list.map(x => x.id === t.id ? { ...x, name: n.slice(0, 40) } : x)); } },
+    { label: 'Duplicate', icon: 'plus', run: () => put([...list, { ...t, id: crypto.randomUUID(), name: `${t.name} copy`.slice(0, 40) }]) },
+    ...(!same(t.look) ? [{ label: 'Update to how things look now', icon: 'sync', run: () => { put(list.map(x => x.id === t.id ? { ...x, look: { ...p } } : x)); toast(`Updated ${t.name}`); } }] : []),
+    { sep: true, label: '' },
+    { label: 'Delete', icon: 'trash', danger: true, run: () => { put(list.filter(x => x.id !== t.id)); toast(`Deleted ${t.name}`, { action: { label: 'Undo', run: () => put(list) } }); } },
+  ]);
+  return (
+    <div>
+      <h3 class="set-h">Saved looks</h3>
+      <p class="small muted" style={{ marginBottom: 12 }}>Save how Inklein looks now, then switch back any time. They follow you to every device.</p>
+      <div class="saved-looks">
+        {list.map(t => {
+          const ph = t.look.photo?.startsWith('user:') ? photos.value.find(x => 'user:' + x.id === t.look.photo)?.thumb : PHOTOS.find(x => x.id === t.look.photo) ? photoUrl(t.look.photo, true) : null;
+          return (
+            <div key={t.id} class="saved-look" aria-current={same(t.look) ? 'true' : undefined}>
+              <button class="sl-main" onClick={() => apply(t.look)} aria-label={`Use ${t.name}`}>
+                <span class="sl-pv" style={{ '--sw': t.look.accent ?? THEMES[t.look.theme].accent, backgroundImage: ph ? `url(${ph})` : undefined }}><i /></span>
+                <span class="sl-text"><b>{t.name}</b><small>{THEMES[t.look.theme].name}, {t.look.mode === 'auto' ? 'matches device' : t.look.mode}</small></span>
+              </button>
+              <button class="iconbtn" aria-label={`More for ${t.name}`} onClick={e => menu(e, t)}><Icon name="more" /></button>
+            </div>
+          );
+        })}
+        <button class="saved-look add" onClick={saveNew}><Icon name="plus" /><span>Save this look</span></button>
+      </div>
+    </div>
+  );
+}
+
+/** Header photos: the built-in ones, plus any the student adds (kept with their account). */
+function Photos() {
+  const p = look.value;
+  const save = (photo: string) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), photo } });
+  const fileIn = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(0);
+  const add = async (files: FileList | null) => {
+    const list = [...(files ?? [])].filter(f => f.type.startsWith('image/'));
+    if (!list.length) return;
+    setBusy(list.length);
+    let last = null;
+    for (const f of list) { last = (await addPhoto(f, f.name.replace(/\.[a-z0-9]+$/i, ''))) ?? last; setBusy(n => n - 1); }
+    if (last) save('user:' + last.id);
+  };
+  return (
+    <div>
+      <h3 class="set-h">Header photo</h3>
+      <p class="small muted" style={{ marginBottom: 12 }}>Bold, Glass and Classic only. Photos you add are saved with your account, so every device has them.</p>
+      <div class="photos">
+        <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save('pages')} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
+        {photos.value.map(ph => (
+          <div key={ph.id} class="photo-wrap">
+            <button class="photo-pick" aria-pressed={p.photo === 'user:' + ph.id} aria-label={ph.label || 'Your photo'} onClick={() => save('user:' + ph.id)} style={{ backgroundImage: `url(${ph.thumb})` }} />
+            <button class="photo-x" aria-label={`Remove ${ph.label || 'this photo'}`} onClick={async () => {
+              if (!(await askConfirm('Remove this photo?', { body: 'It comes off every device. The photo on your computer or phone isn\'t touched.', ok: 'Remove', danger: true }))) return;
+              if (p.photo === 'user:' + ph.id) save('pages');
+              removePhoto(ph);
+            }}><Icon name="close" /></button>
+          </div>
+        ))}
+        {PHOTOS.map(ph => <button key={ph.id} class="photo-pick" aria-pressed={p.photo === ph.id} aria-label={ph.label} onClick={() => save(ph.id)} style={{ backgroundImage: `url(${photoUrl(ph.id, true)})` }} />)}
+        {p.photo === 'mine' && myPhoto.value && <button class="photo-pick" aria-pressed style={{ backgroundImage: `url(${myPhoto.value})` }}><span>This device</span></button>}
+        <button class="photo-pick add" onClick={() => fileIn.current?.click()} disabled={busy > 0}><span>{busy ? 'Adding…' : <><Icon name="plus" />Add photos</>}</span></button>
+        <button class="photo-pick" aria-pressed={p.photo === 'none'} onClick={() => save('none')}><span>None</span></button>
+      </div>
+      <input ref={fileIn} type="file" accept="image/*" multiple hidden onChange={e => { const el = e.target as HTMLInputElement; add(el.files); el.value = ''; }} />
     </div>
   );
 }
@@ -341,9 +414,13 @@ function Privacy() {
         <h3>What Inklein keeps</h3>
         <p class="small muted">Your classes, work, grades, plans and settings. Only you can see them. Inklein never posts or changes anything in Google Classroom.</p>
       </div>
-      <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b>Download your data</b><p class="small muted">Everything stored about you, as a JSON file.</p></div><button class="btn" onClick={exportData}><Icon name="download" />Download</button></div>
-      <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b>Sign out</b></div><button class="btn" onClick={() => backend.signOut()}><Icon name="logout" />Sign out</button></div>
-      <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger" onClick={() => setDel(true)}>Delete…</button></div>
+      <div class="card pad">
+        <div class="set-row"><div class="grow"><b>Download your data</b><p class="small muted">Everything stored about you, as a JSON file.</p></div><button class="btn set-btn" onClick={exportData}><Icon name="download" />Download</button></div>
+        <div class="set-row"><div class="grow"><b>Sign out</b><p class="small muted">Your work stays saved. Sign back in with the same Google account.</p></div><button class="btn set-btn" onClick={() => backend.signOut()}><Icon name="logout" />Sign out</button></div>
+      </div>
+      <div class="card pad">
+        <div class="set-row"><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger set-btn" onClick={() => setDel(true)}><Icon name="trash" />Delete…</button></div>
+      </div>
       {del && <Modal title="Delete your account?" onClose={() => setDel(false)} foot={<><button class="btn ghost" onClick={() => setDel(false)}>Cancel</button><button class="btn primary" style={{ background: 'var(--bad)' }} disabled={typed !== 'DELETE'} onClick={async () => { await backend.fn('account', '/delete', { confirm: 'DELETE' }); await backend.signOut(); location.hash = '/'; location.reload(); }}>Delete everything</button></>}>
         <p class="small">All classes, assignments, grades, plans and settings will be permanently deleted, and Inklein's access to your Google account will be revoked.</p>
         <label class="field"><span>Type DELETE to confirm</span><input class="input" value={typed} onInput={e => setTyped((e.target as HTMLInputElement).value)} /></label>

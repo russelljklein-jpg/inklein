@@ -5,6 +5,7 @@ from playwright.async_api import async_playwright, expect
 BASE = 'http://localhost:4173/inklein/?now=2026-12-01T15:00:00-05:00&agreed&notips'
 results = []
 
+PAGE = None
 ONLY = [a.lower() for a in sys.argv[1:]]   # run just the steps whose names contain these words
 
 async def step(name, coro):
@@ -13,6 +14,9 @@ async def step(name, coro):
   try:
     await coro; results.append((name, 'ok'))
   except Exception as e:
+    if PAGE:   # a picture of the moment it failed
+      try: await PAGE.screenshot(path=f'/tmp/flow-fail-{len(results)}.png')
+      except Exception: pass
     results.append((name, 'FAIL: ' + (str(e)[:3000] if ONLY else str(e).split('\n')[0][:200])))
 
 async def main():
@@ -20,6 +24,7 @@ async def main():
     b = await p.chromium.launch()
     ctx = await b.new_context(viewport={'width': 1360, 'height': 900})
     pg = await ctx.new_page()
+    global PAGE; PAGE = pg
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
 
@@ -302,6 +307,76 @@ async def main():
       assert inner == 'visible', 'calendar should scroll with the page, got ' + inner
       await m.close()
     await step('phone: Classroom link without hover; calendar scrolls with the page', phone_link_and_calendar())
+
+    async def notes_flow():
+      await pg.goto(BASE + '#/notes'); await pg.wait_for_timeout(500)
+      await pg.locator('.notes-tools .btn', has_text='New note').click()
+      await pg.locator('.note-ed-title').fill('Field trip')
+      await pg.locator('.note-ed-body').fill('Permission slip due Friday')
+      await pg.wait_for_timeout(900)
+      await expect(pg.locator('.panel-head')).to_contain_text('Saved')
+      await pg.locator('.sw[aria-label=Green]').click()
+      await pg.locator('.panel button[aria-label=Close]').click()
+      card = pg.locator('.note-card', has_text='Field trip')
+      await expect(card).to_have_class(re.compile('tinted'))
+      await pg.locator('.notes-search input').fill('permission')
+      await expect(pg.locator('.note-card')).to_have_count(1)
+      await pg.locator('.notes-search input').fill('')
+      await card.locator('.note-more').click()
+      await pg.locator('.menu button', has_text='Delete').click()
+      await expect(pg.locator('.note-card', has_text='Field trip')).to_have_count(0)
+      await pg.locator('.toast button', has_text='Undo').click()
+      await expect(pg.locator('.note-card', has_text='Field trip')).to_have_count(1)
+    await step('notes: write one, it saves as you type, color, search, delete and undo', notes_flow())
+
+    async def folders_flow():
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      # A folder shows on Today even when only one of its parts falls on a day.
+      await expect(pg.locator('.task.folder', has_text='Gilded Age DBQ').first).to_be_visible()
+      await pg.goto(BASE + '#/notes'); await pg.wait_for_timeout(400)
+      await pg.locator('.side-item.add').click()
+      await pg.locator('.modal input').first.fill('Science fair')
+      await pg.locator('.modal input[type=checkbox]').first.check()
+      await pg.locator('.modal-foot button', has_text='Make folder').click(); await pg.wait_for_timeout(400)
+      link = pg.locator('.side-item', has_text='Science fair')
+      await expect(link).to_be_visible()
+      await link.click(); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.hero h1')).to_have_text('Science fair')
+      await expect(pg.locator('.folder-tasks .task')).to_have_count(1)
+      await pg.locator('.notes-tools .btn', has_text='New note').click()
+      await pg.locator('.note-ed-title').fill('Hypothesis'); await pg.wait_for_timeout(900)
+      await pg.locator('.panel button[aria-label=Close]').click()
+      await expect(pg.locator('.note-card', has_text='Hypothesis')).to_be_visible()
+      # Still there after leaving and coming back.
+      await pg.goto(BASE + '#/calendar'); await pg.wait_for_timeout(300)
+      await pg.goto(BASE + '#/notes'); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.side-item', has_text='Science fair')).to_be_visible()
+    await step('folders: make one, find it in Notes with its tasks and notes, still there after navigating', folders_flow())
+
+    async def done_today():
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      row = pg.locator('.day.today .task', has_text='Read Act III')
+      await row.locator('.check').click(); await pg.wait_for_timeout(900)
+      fold = pg.locator('.done-today')
+      await expect(fold).to_have_class(re.compile('shut'))
+      await expect(fold.locator('.done-toggle')).to_contain_text('1 done today')
+      await fold.locator('.done-toggle').click()
+      await expect(fold.locator('.task', has_text='Read Act III')).to_be_visible()
+      await fold.locator('.task', has_text='Read Act III').locator('.check').click(); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.day.today .day-body > .task', has_text='Read Act III')).to_be_visible()
+    await step('Today: finished tasks fold away and can be reopened', done_today())
+
+    async def saved_looks():
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(500)
+      await pg.locator('.saved-look.add').click()
+      await pg.locator('.modal input').fill('Glass night'); await pg.locator('.modal button', has_text='Save').click()
+      await pg.locator('.theme-card', has_text='Data').click(); await pg.wait_for_timeout(300)
+      assert await pg.evaluate('document.documentElement.dataset.look') == 'data'
+      await pg.locator('.saved-look .sl-main', has_text='Glass night').click(); await pg.wait_for_timeout(300)
+      assert await pg.evaluate('document.documentElement.dataset.look') == 'bold'
+      await pg.reload(); await pg.wait_for_timeout(600)
+      await expect(pg.locator('.saved-look', has_text='Glass night')).to_have_attribute('aria-current', 'true')
+    await step('saved looks: save, switch away, switch back, survives a reload', saved_looks())
 
     async def onboarding():
       o = await ctx.new_page()

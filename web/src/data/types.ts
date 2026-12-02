@@ -28,6 +28,8 @@ export interface Prefs {
   tips?: Record<string, boolean>;
   dismissed?: Record<string, boolean>;
   look?: Partial<import('../lib/look').LookPrefs>;
+  /** Looks the student saved by name, to switch between. */
+  themes?: { id: string; name: string; look: import('../lib/look').LookPrefs }[];
   /** What each task row shows. */
   show?: { priority?: boolean; time?: boolean; worth?: boolean };
 }

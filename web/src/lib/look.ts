@@ -4,7 +4,7 @@
  * paints before anything loads.
  */
 import { computed, effect, signal } from '@preact/signals';
-import { profile } from '../data/store';
+import { backend, photos, profile } from '../data/store';
 import { route } from '../ui/router';
 
 export type LookName = 'bold' | 'glass' | 'classic' | 'data';
@@ -12,7 +12,7 @@ export type Mode = 'auto' | 'light' | 'dark';
 export interface LookPrefs {
   theme: LookName; mode: Mode; accent: string | null; font: 'theme' | 'sans' | 'serif' | 'condensed';
   density: 'compact' | 'regular' | 'roomy'; radius: number | null;
-  /** 'pages' = a different photo per page; a photo id; 'mine' = the student's own (kept on this device); 'none'. */
+  /** 'pages' = a different photo per page; a built-in photo id; 'user:<id>' = one the student added (synced); 'mine' = an older device-only photo; 'none'. */
   photo: string;
 }
 export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages' };
@@ -67,10 +67,32 @@ export const page = computed<Page>(() => {
   return p === 'calendar' || p === 'grades' || p === 'insights' || p === 'notes' || p === 'settings' ? p : 'today';
 });
 
+/** Full-size copies of the student's own photos, fetched once and kept on this device. */
+export const photoData = signal<Record<string, string>>({});
+const fetching = new Set<string>();
+export function loadPhoto(id: string) {
+  if (photoData.value[id] || fetching.has(id)) return;
+  const cached = (() => { try { return localStorage.getItem('inklein.photo.' + id); } catch { return null; } })();
+  if (cached) { photoData.value = { ...photoData.value, [id]: cached }; return; }
+  fetching.add(id);
+  backend.getOne<{ data: string }>('user_photos', id, 'data').then(r => {
+    if (!r?.data) return;
+    photoData.value = { ...photoData.value, [id]: r.data };
+    try { localStorage.setItem('inklein.photo.' + id, r.data); } catch { /* the preview still shows until storage frees up */ }
+  }).catch(() => { /* keep showing the preview */ }).finally(() => fetching.delete(id));
+}
+
 /** The header photo for a page, or null for none. */
 export function photoFor(pg: Page): { src: string; small: string; pos: string } | null {
   const p = look.value.photo;
   if (p === 'none') return null;
+  if (p.startsWith('user:')) {
+    const id = p.slice(5), row = photos.value.find(x => x.id === id);
+    if (!row) return null;
+    const full = photoData.value[id];
+    if (!full) queueMicrotask(() => loadPhoto(id));
+    return { src: full ?? row.thumb, small: row.thumb, pos: 'center' };
+  }
   if (p === 'mine') return myPhoto.value ? { src: myPhoto.value, small: myPhoto.value, pos: 'center' } : null;
   const id = p === 'pages' ? PAGE_PHOTO[pg] : p;
   const ph = PHOTOS.find(x => x.id === id) ?? PHOTOS[0];

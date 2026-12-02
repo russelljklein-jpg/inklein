@@ -21,6 +21,11 @@ async function makeBackend(): Promise<Backend> {
   return supabaseBackend(url, key);
 }
 
+// The browser would put a reloaded page back where it was scrolled, but our content arrives a moment
+// later, so the jump lands after the page has drawn (it looked like the app snapping down when a laptop
+// woke up and the tab reloaded). Inklein decides where each page opens instead.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
 async function boot() {
   const root = document.getElementById('app')!;
   try {
@@ -32,7 +37,8 @@ async function boot() {
   }
   addEventListener('error', e => backend.reportError(String(e.message), { src: e.filename, line: e.lineno }));
   addEventListener('unhandledrejection', e => backend.reportError(String((e.reason as Error)?.message ?? e.reason)));
-  backend.onAuthChange(u => { const was = user.value?.id; user.value = u; if (u && u.id !== was) reload(); });
+  // Session refreshes (common when a laptop wakes) report the same person again; only a real change re-renders.
+  backend.onAuthChange(u => { const was = user.value?.id ?? null; if ((u?.id ?? null) === was) return; user.value = u; if (u) reload(); });
   const u = await backend.currentUser();
   user.value = u;
   if (u) await reload();

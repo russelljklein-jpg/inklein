@@ -2,8 +2,8 @@
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
  * message if the server refuses. Reversible changes offer Undo.
  */
-import { assignments, backend, categories, courses, drop, grades, integrations, notifications, policies, profile, put, reload, sessions, skillScores, toast, calendars, periods } from './store';
-import type { Assignment, Category, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow } from './types';
+import { assignments, backend, categories, courses, drop, grades, integrations, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, calendars, periods } from './store';
+import type { Assignment, Category, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
 import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
 import type { Proposal } from '@core/syllabus';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
@@ -26,7 +26,7 @@ export async function updateAssignment(id: string, patch: Partial<Assignment>, o
 
 export function setDone(a: Assignment, done: boolean) {
   backend.track(done ? 'assignment.done' : 'assignment.undone');
-  return updateAssignment(a.id, { status: done ? 'done' : 'todo', completed_at: done ? new Date().toISOString() : null }, { undo: done ? `Done: ${a.title}` : undefined });
+  return updateAssignment(a.id, { status: done ? 'done' : 'todo', completed_at: done ? new Date(nowMs()).toISOString() : null }, { undo: done ? `Done: ${a.title}` : undefined });
 }
 
 /** Planning work for after its deadline is allowed, but only on purpose. The deadline itself never moves. */
@@ -197,6 +197,48 @@ export async function updateProfile(patch: Partial<Profile>) {
   try { profile.value = await backend.update<Profile>('profiles', { id: prev.id }, patch); } catch (e) { profile.value = prev; fail(e); }
 }
 export const updatePrefs = (patch: Partial<Prefs>) => updateProfile({ prefs: { ...(profile.value?.prefs ?? {}), ...patch } });
+
+// ---------- the student's own photos ----------
+/** Scale a picture down to `width` and encode it, so a phone photo doesn't weigh megabytes. */
+async function shrink(src: Blob, width: number, quality: number): Promise<string> {
+  const img = await createImageBitmap(src);
+  const w = Math.min(width, img.width), h = Math.round(img.height * w / img.width);
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  c.getContext('2d')!.drawImage(img, 0, 0, w, h);
+  const webp = c.toDataURL('image/webp', quality);
+  return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', quality);
+}
+
+/** Adds a photo to the account (a small preview plus a full copy) and returns it. */
+export async function addPhoto(file: Blob, label = ''): Promise<UserPhoto | null> {
+  try {
+    let data = await shrink(file, 1600, 0.8);
+    if (data.length > 1_150_000) data = await shrink(file, 1280, 0.7);
+    const thumb = await shrink(file, 360, 0.7);
+    const row = await backend.insert<UserPhoto>('user_photos', { label: label.slice(0, 80), thumb, data });
+    put(photos, { ...row, data: undefined });
+    try { localStorage.setItem('inklein.photo.' + row.id, data); } catch { /* fetched again when needed */ }
+    return row;
+  } catch (e) { fail(e); return null; }
+}
+
+export async function removePhoto(p: UserPhoto) {
+  drop(photos, p.id);
+  try { localStorage.removeItem('inklein.photo.' + p.id); } catch { /* fine */ }
+  try { await backend.remove('user_photos', { id: p.id }); } catch (e) { put(photos, p); fail(e); }
+}
+
+/** Photos used to live on one device only. Move one into the account the first time it's seen. */
+export async function moveDevicePhoto() {
+  const look = profile.value?.prefs?.look;
+  let mine: string | null = null;
+  try { mine = localStorage.getItem('inklein.photo'); mine = mine ? JSON.parse(mine) : null; } catch { return; }
+  if (!mine || look?.photo !== 'mine') return;
+  const row = await addPhoto(await (await fetch(mine)).blob(), 'My photo');
+  if (!row) return;
+  try { localStorage.removeItem('inklein.photo'); } catch { /* fine */ }
+  await updatePrefs({ look: { ...(profile.value?.prefs?.look ?? {}), photo: 'user:' + row.id } });
+}
 
 export async function savePeriod(p: Partial<Period>) {
   try { const row = p.id ? await backend.update<Period>('grading_periods', { id: p.id }, p) : await backend.insert<Period>('grading_periods', p); put(periods, row); }

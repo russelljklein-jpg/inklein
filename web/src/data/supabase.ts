@@ -51,7 +51,13 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
   const b: Backend = {
     kind: 'supabase',
     async currentUser() { await signingIn; const { data } = await sb.auth.getUser(); const u = toUser(data.user); uid = u?.id ?? null; return u; },
-    onAuthChange(cb) { sb.auth.onAuthStateChange((_e, s) => { const u = toUser(s?.user); uid = u?.id ?? null; cb(u); }); },
+    onAuthChange(cb) {
+      sb.auth.onAuthStateChange((e, s) => {
+        // A refresh in flight can briefly report no session; only an actual sign-out signs you out here.
+        if (!s?.user && e !== 'SIGNED_OUT') return;
+        const u = toUser(s?.user); uid = u?.id ?? null; cb(u);
+      });
+    },
     async signInWithGoogle() {
       // Through Inklein's own address (not Supabase's), so Google's screen can say Inklein.
       const r = await fetch(`${url}/functions/v1/google/signin`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: '{}' })
@@ -93,6 +99,11 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       const { data, error } = await q.select().single();
       if (error) throw new BackendError(friendly(error), error.code);
       return data;
+    },
+    async getOne(table, id, columns) {
+      const { data, error } = await sb.from(table).select(columns).eq('id', id).maybeSingle();
+      if (error) throw new BackendError(friendly(error), error.code);
+      return data as never;
     },
     async remove(table: Table, match) {
       let q = sb.from(table).delete();

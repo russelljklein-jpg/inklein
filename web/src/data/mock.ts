@@ -56,6 +56,11 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       else Object.assign(row, p, { updated_at: iso(Date.now()) });
       return structuredClone(row) as T;
     },
+    async getOne<T>(table: Table, id: string) {
+      await delay();
+      const r = list(table).find(x => x.id === id);
+      return r ? structuredClone(r) as T : null;
+    },
     async remove(table: Table, match: Record<string, string>) {
       await delay();
       const l = list(table), i = l.findIndex(r => matches(r, match));

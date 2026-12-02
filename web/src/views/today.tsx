@@ -292,7 +292,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const lp = useLongPress(e => openMenu(e, assignmentMenu(a), true));
   const test = testFlag(r, t);
   const shown = done || leaving;
-  const late = !done && !!r.day && !!r.due && r.day > r.due;
+  const late = !done && !!a.planned_on && !!r.day && !!r.due && r.day > r.due && !r.overdue;
   const sel = selected.value.has(a.id);
   const toggle = () => {
     if (done) { setDone(a, false); return; }
