@@ -6,7 +6,8 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { addGradeEntry, applyProposal, connectGoogle, integrationFor, saveGrade } from '../data/actions';
-import { assignments, backend, reload, settings, toast } from '../data/store';
+import { assignments, backend, settings, toast } from '../data/store';
+import { JobSteps, jobs, resultText, shownInline, uploadSyllabus } from './jobs';
 import type { Proposal } from '@core/syllabus';
 import { courseById, courseShort, today } from '../lib/derive';
 import { num } from '../lib/format';
@@ -18,7 +19,6 @@ export const syllabusOn = () => !!(settings.value.features as Record<string, boo
 
 interface Candidate { fileId: string; title: string; url: string | null; score: number; from: string }
 interface ReadResult { id: string; status: string; proposal: Proposal | null; title: string; url: string | null }
-interface UploadResult { status: 'done' | 'waiting'; applied: boolean; added: number; review: { id: string; proposal: Proposal } | null; found: boolean }
 
 function DriveNeeded({ courseId, msg, retry }: { courseId: string; msg: string; retry: () => void }) {
   const needs = /Connect Google Drive/i.test(msg) || integrationFor('drive')?.status !== 'connected';
@@ -56,23 +56,21 @@ export function SyllabusReader({ courseId, onClose }: { courseId: string; onClos
   };
   const p = res?.proposal;
   const apply = async () => { if (!p || !res) return; setBusy(true); await applyProposal(courseId, p, { readId: res.id, url: res.url }); setBusy(false); onClose(); };
+  const [jobId, setJobId] = useState<number | null>(null);
+  useEffect(() => () => { shownInline.value = null; }, []);
+  const job = jobs.value.find(j => j.id === jobId) ?? null;
   const upload = async (f: File | undefined) => {
     if (!f) return;
     if (f.size > 6_000_000) { setErr('That file is over 6 MB. Try a smaller copy, or paste a Google Doc link.'); return; }
-    setBusy(true); setErr('');
-    try {
-      const data = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => bad(new Error('Couldn\'t read that file.')); r.readAsDataURL(f); });
-      const r = await backend.fn<UploadResult>('docs', '/upload', { courseId, name: f.name, mime: f.type, data });
-      await reload();
-      const work = r.added ? `added ${r.added} assignment${r.added === 1 ? '' : 's'} with due dates` : '';
-      if (r.review) { setRes({ id: r.review.id, status: 'ok', proposal: r.review.proposal, title: f.name, url: null }); if (work) toast(`${work.charAt(0).toUpperCase() + work.slice(1)}.`); }
-      else if (r.applied) { toast(`Grading set up from ${f.name}${work ? `, and ${work}` : ''}.`, { ms: 6000 }); onClose(); }
-      else if (r.added) { toast(`${work.charAt(0).toUpperCase() + work.slice(1)} from ${f.name}.`, { ms: 6000 }); onClose(); }
-      else if (r.status === 'waiting') { toast('Gemini is busy right now. Inklein saved the file and will keep trying, then set up the class.', { ms: 7000 }); onClose(); }
-      else setErr(r.found ? 'Read it. The class is already set up the same way, and there were no new due dates.' : 'That file doesn\'t show a grade breakdown or due dates. Try another one.');
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
+    setErr('');
+    let started = 0;
+    const r = await uploadSyllabus(courseId, f, id => { started = id; setJobId(id); shownInline.value = id; });
+    if (!r) { setErr(jobs.value.find(j => j.id === started)?.error ?? 'That didn\'t upload. Try again.'); return; }
+    if (r.review) { setRes({ id: r.review.id, status: 'ok', proposal: r.review.proposal, title: f.name, url: null }); if (r.added) toast(resultText({ ...r, review: null }, f.name)); }
+    else if (r.applied || r.added || r.status === 'waiting') { toast(resultText(r, f.name), { ms: 7000 }); onClose(); }
+    else setErr(resultText(r, f.name));
   };
+  const busyUpload = !!job && ['upload', 'text', 'read'].includes(job.stage);
 
   if (res) return (
     <Modal title={p ? 'Found in the syllabus' : 'No grading policy found'} onClose={onClose}
@@ -107,11 +105,12 @@ export function SyllabusReader({ courseId, onClose }: { courseId: string; onClos
         ))}</div> : <p class="small muted">No files found in this class.</p>}
       </>}
       <label class="field"><span>Or paste a Google Drive link</span><input class="input" value={link} placeholder="https://docs.google.com/document/d/…" onInput={e => setLink((e.target as HTMLInputElement).value)} /></label>
+      {job && busyUpload ? <div class="job-inline"><b>{job.name}</b><JobSteps j={job} /><small class="faint">You can close this. Inklein keeps reading and tells you when it's done.</small></div> :
       <label class="field"><span>Or upload the syllabus</span>
         <input class="input" type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" disabled={busy}
           onChange={e => upload((e.target as HTMLInputElement).files?.[0])} />
         <small class="faint">PDF, Word or text, up to 6 MB. Inklein sets up grading if the class has none and adds assignments with due dates.</small>
-      </label>
+      </label>}
     </Modal>
   );
 }

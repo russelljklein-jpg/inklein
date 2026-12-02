@@ -9,6 +9,8 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, gbytes, gfetch, GoogleError, gtext, type Deps } from './google.ts';
 import { optEnv } from './env.ts';
+import { deadlinesFor } from './classtimes.ts';
+import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from './ai.ts';
 import { HttpError } from './http.ts';
 import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, looksLikeSchedule, normalizeItems, normalizeSyllabus, policySig, redact, sameItem, schoolYearOf, syllabusScore, termsFor,
   SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type DocItem, type Proposal } from './core/syllabus.ts';
@@ -79,6 +81,20 @@ export async function candidates(sql: Sql, userId: string, courseId: string, d: 
 interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string }
 
 /** The document's contents in a form Gemini can take: plain text, or the PDF itself. */
+/**
+ * The words in a PDF, when it has real text (not a scan). Reading text is faster and cheaper than sending
+ * the whole PDF to an AI, and lets Inklein's own reader find the grade breakdown first. Null for scans.
+ */
+export async function pdfText(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const { extractText, getDocumentProxy } = await import('unpdf');
+    const doc = await getDocumentProxy(new Uint8Array(bytes));
+    const { text } = await extractText(doc, { mergePages: true });
+    const t = (Array.isArray(text) ? text.join('\n') : text).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return t.replace(/\s+/g, '').length >= 40 ? t : null;
+  } catch { return null; }
+}
+
 async function readFile(fileId: string, token: string, d: Deps): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
   const meta = await gfetch<FileMeta>(`${DRIVE}/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,webViewLink,modifiedTime&supportsAllDrives=true`, token, d);
   const id = encodeURIComponent(fileId);
@@ -86,7 +102,7 @@ async function readFile(fileId: string, token: string, d: Deps): Promise<{ meta:
   if (m === 'application/vnd.google-apps.document' || m === 'application/vnd.google-apps.presentation')
     return { meta, text: await gtext(`${DRIVE}/${id}/export?mimeType=text/plain`, token, d) };
   if (m === 'application/vnd.google-apps.spreadsheet') return { meta, text: await gtext(`${DRIVE}/${id}/export?mimeType=text/csv`, token, d) };
-  if (m === 'application/pdf') return { meta, pdf: await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES) };
+  if (m === 'application/pdf') { const pdf = await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES); return { meta, pdf, text: await pdfText(pdf) ?? undefined }; }
   if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     return { meta, text: docxText(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
   if (m.startsWith('text/')) return { meta, text: new TextDecoder().decode(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
@@ -143,7 +159,8 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
   const key = optEnv('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'Syllabus reading isn\'t set up yet.');
   const header = `Class: ${className}\nDocument: ${doc.title}\n\n`;
-  const parts = doc.pdf
+  // A PDF with real text goes as text (quicker); a scanned one goes as the PDF itself.
+  const parts = doc.pdf && !doc.text
     ? [{ inline_data: { mime_type: 'application/pdf', data: b64(doc.pdf) } }, { text: header + 'Read the attached PDF.' }]
     : [{ text: header + redact(doc.text ?? '').slice(0, MAX_TEXT) }];
   const body = JSON.stringify({
@@ -196,6 +213,42 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
   throw new GeminiBusy(reasons.length ? reasons.join(' | ').slice(0, 480) : 'every Gemini model is resting after recent errors');
 }
 
+/**
+ * Read a document with AI: Gemini first, then any other provider that has a key (see ai.ts), logging
+ * every attempt. Throws GeminiBusy when nobody answered in time, GeminiRejected when the file can't be read.
+ */
+export async function askAI(sql: Sql, userId: string | null, task: string, doc: { title: string; text?: string; pdf?: Uint8Array }, className: string,
+  d: Pick<Deps, 'fetch'> & Partial<Pick<Deps, 'sleep'>>, o: { deadline?: number; exclude?: string[] } = {}): Promise<{ raw: unknown; model: string; provider: Provider }> {
+  const deadline = o.deadline ?? Date.now() + 55_000;
+  const order = providers();
+  if (!order.length) throw new HttpError(503, 'Syllabus reading isn\'t set up yet.');
+  const inChars = (doc.text?.length ?? 0) || (doc.pdf ? Math.round(doc.pdf.length * 0.6) : 0);
+  let busy = false, rejected = 0, tried = 0;
+  for (const p of order) {
+    if (p !== 'gemini' && (o.exclude?.length || Date.now() > deadline - 8_000)) continue;   // a recheck stays with Gemini's other models
+    tried++;
+    const t0 = Date.now();
+    try {
+      if (p === 'gemini') {
+        const r = await askGemini(doc, className, d, { ...o, deadline });
+        await logCall(sql, { userId, provider: p, model: r.model, task, ok: true, ms: Date.now() - t0, inChars, outChars: JSON.stringify(r.raw).length });
+        return { ...r, provider: p };
+      }
+      const r = await askOther(p, doc, { system: SYLLABUS_PROMPT, schema: SYLLABUS_SCHEMA, header: `Class: ${className}\nDocument: ${doc.title}\n\n`, maxText: MAX_TEXT }, d, Math.min(45_000, deadline - Date.now()));
+      await logCall(sql, { userId, provider: p, model: r.model, task, ok: true, ms: Date.now() - t0, inChars, outChars: r.outChars });
+      return { raw: r.raw, model: r.model, provider: p };
+    } catch (e) {
+      await logCall(sql, { userId, provider: p, model: p, task, ok: false, ms: Date.now() - t0, inChars, outChars: 0, error: (e as Error).message });
+      if (e instanceof GeminiRejected || e instanceof AiRejected) rejected++;
+      else if (e instanceof GeminiBusy || e instanceof AiBusy || (e as Error).name === 'TimeoutError' || (e as Error).name === 'SyntaxError') busy = true;
+      else if (p === 'gemini') throw e;   // a configuration problem worth showing
+      else busy = true;
+    }
+  }
+  if (!busy && rejected && rejected === tried) throw new GeminiRejected('No AI provider could read this file.');
+  throw new GeminiBusy('Every AI provider is busy right now.');
+}
+
 async function aiCapped(sql: Sql, userId: string): Promise<boolean> {
   const [u] = await sql`select calls from ai_usage where user_id = ${userId} and day = current_date`;
   return (u?.calls ?? 0) >= DAILY_AI_CALLS;
@@ -225,12 +278,12 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
   } else {
     try {
       const deadline = Date.now() + 50_000;
-      const first = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline });
+      const first = await askAI(sql, userId, 'syllabus', { title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline });
       await aiCount(sql, userId);
       let ai = normalizeSyllabus(first.raw);
       if (ai && ai.confidence < APPLY_AT && !local && Date.now() < deadline - 20_000 && !(await aiCapped(sql, userId))) {
         // Incomplete (weights don't add up): ask a different model once.
-        const second = await askGemini({ title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline, exclude: [first.model] }).catch(() => null);
+        const second = await askAI(sql, userId, 'syllabus-recheck', { title: doc.meta.name, text: doc.text, pdf: doc.pdf }, c.name, d, { deadline, exclude: [first.model] }).catch(() => null);
         if (second) { await aiCount(sql, userId); const p2 = normalizeSyllabus(second.raw); if (p2 && p2.confidence > ai.confidence) ai = p2; }
       }
       proposal = chooseProposal(ai, local);
@@ -312,7 +365,9 @@ async function readUpload(sql: Sql, userId: string, id: string): Promise<{ meta:
   const [u] = await sql`select id, name, mime, text, pdf, created_at from course_uploads where id = ${id} and user_id = ${userId}`;
   if (!u) throw new HttpError(404, 'That upload is gone.');
   const meta: FileMeta = { id: 'upload:' + u.id, name: u.name, mimeType: u.mime, modifiedTime: new Date(u.created_at).toISOString() };
-  return u.pdf ? { meta, pdf: new Uint8Array(u.pdf) } : { meta, text: u.text };
+  if (!u.pdf) return { meta, text: u.text };
+  const pdf = new Uint8Array(u.pdf);
+  return { meta, pdf, text: u.text ?? await pdfText(pdf) ?? undefined };
 }
 
 export interface UploadResult { status: 'done' | 'waiting'; applied: boolean; added: number; review: { id: string; proposal: Proposal } | null; found: boolean }
@@ -323,7 +378,9 @@ const UPLOAD_MAX = 6_000_000;
  * A syllabus the student uploaded: keep it, then read it now, the same way as a Classroom document
  * (grading set up when the class has none, dated work added). If Gemini is busy, it's tried again later.
  */
-export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: { name: string; mime: string; bytes: Uint8Array }, d: Deps): Promise<UploadResult> {
+export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: { name: string; mime: string; bytes: Uint8Array }, d: Deps): Promise<UploadResult>;
+export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: { name: string; mime: string; bytes: Uint8Array }, d: Deps, o: { readNow: false }): Promise<Stored>;
+export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: { name: string; mime: string; bytes: Uint8Array }, d: Deps, o: { readNow?: boolean } = {}): Promise<UploadResult | Stored> {
   const [flags] = await sql`select value from app_settings where key = 'features'`;
   if (!flags?.value?.syllabus_ai) throw new HttpError(403, 'Syllabus reading is turned off.');
   await course(sql, userId, courseId);
@@ -334,16 +391,30 @@ export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: {
   const docx = /wordprocessingml/.test(f.mime) || /\.docx$/i.test(name);
   let text: string | null = null;
   if (docx) text = docxText(f.bytes);
-  else if (!pdf) {
+  else if (pdf) text = await pdfText(f.bytes);   // kept with the PDF; null for a scan
+  else {
     if (!/^text\//.test(f.mime) && !/\.(txt|md|csv)$/i.test(name)) throw new HttpError(415, 'Upload a PDF, a Word file (.docx) or a text file.');
     text = new TextDecoder().decode(f.bytes);
   }
-  if (text != null && text.trim().length < 40) throw new HttpError(422, 'That file has almost no text to read.');
+  if (!pdf && text != null && text.trim().length < 40) throw new HttpError(422, 'That file has almost no text to read.');
   const [u] = await sql`insert into course_uploads (user_id, course_id, name, mime, size, text, pdf)
     values (${userId}, ${courseId}, ${name}, ${pdf ? 'application/pdf' : docx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'text/plain'}, ${f.bytes.length}, ${text}, ${pdf ? f.bytes : null})
     returning id`;
   const fileId = 'upload:' + u.id;
   const [doc] = await sql`insert into course_docs (user_id, course_id, file_id, title, score) values (${userId}, ${courseId}, ${fileId}, ${name}, 99) returning id`;
+  if (o.readNow === false) return { status: 'stored', docId: doc.id, chars: text?.length ?? 0, scanned: pdf && !text };
+  return readUploaded(sql, userId, doc.id, d);
+}
+
+/** What storing an upload found, before it's read: how much text there is, or that it's a scan. */
+export interface Stored { status: 'stored'; docId: string; chars: number; scanned: boolean }
+
+/** Read an uploaded document now (grading and due dates), and say what happened. */
+export async function readUploaded(sql: Sql, userId: string, docId: string, d: Deps): Promise<UploadResult> {
+  const [doc] = await sql`select id, file_id from course_docs where id = ${docId} and user_id = ${userId}`;
+  if (!doc) throw new HttpError(404, 'That upload isn\'t here anymore.');
+  const fileId = doc.file_id as string;
+  const pdf = !!(await sql`select 1 from course_uploads where 'upload:' || id = ${fileId} and pdf is not null`).length;
   const r = await runDocJobs(sql, d, { until: Date.now() + 58_000, userId, docId: doc.id, maxDocs: 2 });
   const [after] = await sql`select status, items from course_docs where id = ${doc.id}`;
   const [read] = await sql`select id, status, result from doc_reads where user_id = ${userId} and file_id = ${fileId} order by created_at desc limit 1`;
@@ -490,7 +561,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
       if (ask === 1 && (local || !wantsPolicy || !ai || ai.confidence >= APPLY_AT || budget.docs <= 0 || Date.now() > until - 30_000)) break;
       budget.docs--;
       try {
-        const r = await askGemini({ title: meta.name, text: file.text, pdf: file.pdf }, c.name, d, { deadline: Math.min(until - 10_000, Date.now() + 60_000), exclude: models });
+        const r = await askAI(sql, userId, ask ? 'syllabus-recheck' : 'syllabus', { title: meta.name, text: file.text, pdf: file.pdf }, c.name, d, { deadline: Math.min(until - 10_000, Date.now() + 60_000), exclude: models });
         models.push(r.model);
         await aiCount(sql, userId);
         if (!aiOk) raw = r.raw;
@@ -647,17 +718,20 @@ const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 async function importItems(sql: Sql, userId: string, course: { id: string; name: string }, doc: Doc, meta: FileMeta, items: DocItem[], day: string): Promise<{ added: number; total: number }> {
   const first = !doc.read_at;
   const prefix = doc.file_id + ':';
-  const mine = (await sql`select id, title, source_id, due_date::text as due_date, hidden, source_removed from assignments
+  const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
+  // due_date here is the day it's due, whether stored as a day or as a moment (the start of class).
+  const mine = (await sql`select id, title, source_id, coalesce(due_date, (due_at at time zone ${tz})::date)::text as due_date, due_at, due_time_source, hidden, source_removed from assignments
     where user_id = ${userId} and course_id = ${course.id} and source = 'syllabus' and starts_with(source_id, ${prefix})`) as unknown as
-    { id: string; title: string; source_id: string; due_date: string | null; hidden: boolean; source_removed: boolean }[];
+    { id: string; title: string; source_id: string; due_date: string | null; due_at: string | null; due_time_source: string | null; hidden: boolean; source_removed: boolean }[];
   const classroom = await sql`select title, coalesce(due_date, (due_at at time zone 'UTC')::date)::text as due from assignments
     where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`;
   const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
-  const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
+  const deadlines = await deadlinesFor(sql, userId, course.id, items);
   const used = new Set<string>(), keys = new Set<string>();
   const daysApart = (a: string, b: string) => Math.abs(+new Date(a) - +new Date(b)) / 864e5;
   let added = 0;
-  for (const it of items) {
+  for (const [i, it] of items.entries()) {
+    const dl = deadlines[i];
     let key = prefix + slug(it.title);
     for (let n = 2; keys.has(key); n++) key = prefix + slug(it.title) + '-' + n;
     keys.add(key);
@@ -665,9 +739,12 @@ async function importItems(sql: Sql, userId: string, course: { id: string; name:
       ?? mine.find(m => !used.has(m.id) && sameItem(m.title, it.title) >= 0.75 && (m.due_date === it.due || !items.some(o => o !== it && o.due === m.due_date && sameItem(o.title, m.title) >= 0.75)));
     if (ex) {
       used.add(ex.id);
-      if (ex.due_date !== it.due || ex.title !== it.title || ex.source_removed) {
-        await sql`update assignments set title = ${it.title}, due_date = ${it.due}, due_at = null, source_removed = false, last_synced_at = now() where id = ${ex.id}`;
-        if (ex.due_date !== it.due) {
+      const fixed = ex.due_time_source === 'student';   // the student fixed this one; the document doesn't undo that
+      const timeChanged = !fixed && (ex.due_at ? new Date(ex.due_at).toISOString() : null) !== dl.due_at;
+      if ((!fixed && ex.due_date !== it.due) || timeChanged || ex.title !== it.title || ex.source_removed) {
+        if (fixed) await sql`update assignments set title = ${it.title}, source_removed = false, last_synced_at = now() where id = ${ex.id}`;
+        else await sql`update assignments set title = ${it.title}, due_date = ${dl.due_date}, due_at = ${dl.due_at}, due_time_source = ${dl.source}, source_removed = false, last_synced_at = now() where id = ${ex.id}`;
+        if (!fixed && ex.due_date !== it.due) {
           await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${ex.id}, ${course.id}, 'due_changed',
             ${sql.json({ due_date: ex.due_date } as never)}, ${sql.json({ due_date: it.due } as never)}, 'extraction')`;
           if (!ex.hidden) await notify(sql, userId, 'due_changed', `Deadline changed: ${it.title}`, `${course.name}. Now due ${dayText(it.due, tz)}. From "${meta.name}".`, `/assignments/${ex.id}`, `due:${ex.id}:${it.due}`);
@@ -684,9 +761,10 @@ async function importItems(sql: Sql, userId: string, course: { id: string; name:
     const imp = guessImportance({ title: it.title, kind, categoryWeight: cw });
     const diff = guessDifficulty({ kind });
     const est = estimateMinutes({ title: it.title, courseId: course.id, kind, difficulty: diff.value });
-    const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, link, kind, due_date, category_id, category_source,
+    const about = (it.note ? `${it.note}\n\n` : '') + `From "${meta.name}".`;
+    const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, link, kind, due_date, due_at, due_time_source, category_id, category_source,
         difficulty, difficulty_source, importance, importance_source, est_minutes, est_source, status, last_synced_at)
-      values (${userId}, ${course.id}, 'syllabus', ${key}, ${it.title}, ${`From "${meta.name}".`}, ${meta.webViewLink ?? null}, ${kind}, ${it.due}, ${catId}, ${catId ? 'auto' : null},
+      values (${userId}, ${course.id}, 'syllabus', ${key}, ${it.title}, ${about}, ${meta.webViewLink ?? null}, ${kind}, ${dl.due_date}, ${dl.due_at}, ${dl.source}, ${catId}, ${catId ? 'auto' : null},
         ${diff.value}, 'estimated', ${imp.value}, 'estimated', ${est.minutes}, 'estimated', 'todo', now())
       on conflict (user_id, source, source_id) do nothing returning id`;
     if (!row) continue;

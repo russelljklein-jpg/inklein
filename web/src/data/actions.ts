@@ -2,8 +2,9 @@
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
  * message if the server refuses. Reversible changes offer Undo.
  */
-import { assignments, backend, categories, courses, drop, grades, integrations, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, calendars, periods } from './store';
-import type { Assignment, Category, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
+import { assignments, backend, categories, courses, drop, grades, integrations, meetings, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, tz, calendars, periods } from './store';
+import type { Assignment, Category, ClassMeeting, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
+import { zonedTime } from '@core/dates';
 import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
 import type { Proposal } from '@core/syllabus';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
@@ -41,6 +42,33 @@ export async function okAfterDue(list: Assignment[], day: string | null): Promis
       : 'Their deadlines stay the same; this only changes the day you plan to work on them.',
     ok: 'Plan it anyway',
   });
+}
+
+/**
+ * The student sets a deadline (date, and optionally a time). For work read from a document this marks the
+ * deadline as theirs, so a later read of the document doesn't undo it.
+ */
+export function setDue(a: Assignment, day: string | null, time: string | null) {
+  const mine = a.source === 'syllabus' ? { due_time_source: 'student' as const } : {};
+  if (!day) return updateAssignment(a.id, { due_date: null, due_at: null, ...mine });
+  if (!time) return updateAssignment(a.id, { due_date: day, due_at: null, ...mine });
+  const [h, m] = time.split(':').map(Number);
+  return updateAssignment(a.id, { due_date: null, due_at: zonedTime(day, h * 60 + m, tz.value).toISOString(), ...mine });
+}
+
+/** Replace a class's weekly times with the student's own, then re-time its document work to match. */
+export async function saveClassTimes(courseId: string, rows: { weekday: number; start_min: number; end_min: number }[]) {
+  const old = meetings.value.filter(m => m.course_id === courseId);
+  try {
+    for (const m of old) await backend.remove('class_meetings', { id: m.id });
+    const made: ClassMeeting[] = [];
+    for (const r of rows) made.push(await backend.insert<ClassMeeting>('class_meetings', { course_id: courseId, ...r, source: 'student' }));
+    meetings.value = [...meetings.value.filter(m => m.course_id !== courseId), ...made];
+    const r = await backend.fn<{ retimed: number }>('docs', '/retime', { courseId }).catch(() => ({ retimed: 0 }));
+    if (r.retimed) await reload();
+    toast(r.retimed ? `Saved. ${r.retimed} deadline${r.retimed === 1 ? '' : 's'} now at the start of class.` : 'Saved class times');
+    return true;
+  } catch (e) { fail(e); await reload(); return false; }
 }
 
 /** Plans work for a day. Never changes the official deadline. */

@@ -3,6 +3,7 @@
  * (or the PDF itself) to Gemini with a fixed schema; everything that comes back is checked here
  * before a student ever sees it, and nothing is applied until they choose "Use this".
  */
+import { docTime } from './meetings.ts';
 
 export interface ProposalCategory { name: string; weight: number | null; multiplier: number | null; dropLowest: number; extraCredit: boolean; terms: string[] }
 export interface Proposal {
@@ -27,7 +28,7 @@ Rules:
 - notes: up to 4 short plain sentences about late work, retakes, or rounding, only if stated.
 - evidence: up to 4 short exact quotes (under 15 words each) from the document showing the weights.
 - isGradingDocument: false if this document doesn't describe how the grade is calculated.
-- items: every piece of work with a specific date written in the document: papers, essays, projects, tests, quizzes, exams, presentations, memos, drafts, homework. title: a short name as written (e.g. "Source Paper #3", "Film memo"). month and day as numbers; year only if it is written next to that date. kind: "assessment" for tests, quizzes, exams and presentations; "assignment" for anything handed in; "event" for field trips, visits, tours, speakers, holidays and class activities with nothing to hand in. If one line gives two dates for the same work (e.g. presentations on two days), list it once per date. Leave out anything without a specific date. Never invent dates.`;
+- items: every piece of work with a specific date written in the document: papers, essays, projects, tests, quizzes, exams, presentations, memos, drafts, homework. title: a short name as written (e.g. "Source Paper #3", "Film memo"). month and day as numbers; year only if it is written next to that date; hour (0-23) and minute only if a due time is written for that work (e.g. "by 11:59 pm"; "at the start of class" is not a time). description: any instructions or details written with that work, or "" if none. kind: "assessment" for tests, quizzes, exams and presentations; "assignment" for anything handed in; "event" for field trips, visits, tours, speakers, holidays and class activities with nothing to hand in. If one line gives two dates for the same work (e.g. presentations on two days), list it once per date. Leave out anything without a specific date. Never invent dates.`;
 
 /** Gemini responseSchema (OpenAPI subset). */
 export const SYLLABUS_SCHEMA = {
@@ -45,6 +46,7 @@ export const SYLLABUS_SCHEMA = {
     evidence: { type: 'ARRAY', items: { type: 'STRING' } },
     items: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
       title: { type: 'STRING' }, month: { type: 'INTEGER' }, day: { type: 'INTEGER' }, year: { type: 'INTEGER', nullable: true },
+      hour: { type: 'INTEGER', nullable: true }, minute: { type: 'INTEGER', nullable: true }, description: { type: 'STRING', nullable: true },
       kind: { type: 'STRING', enum: ['assignment', 'assessment', 'event'] },
     }, required: ['title', 'month', 'day', 'kind'] } },
   },
@@ -301,7 +303,8 @@ export function localGrading(text: string): Proposal | null {
 // Dated work from syllabi and course calendars
 // ---------------------------------------------------------------------------
 
-export interface DocItem { title: string; due: string; kind: 'assignment' | 'assessment' }
+/** time: "HH:MM" (24-hour) when the document writes one, else null. note: instructions written with it. */
+export interface DocItem { title: string; due: string; kind: 'assignment' | 'assessment'; time?: string | null; note?: string | null }
 
 const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
@@ -347,7 +350,8 @@ export function normalizeItems(raw: unknown, today: string, yearStart?: number |
     const key = title.toLowerCase() + '|' + due;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ title, due, kind: o.kind === 'assessment' ? 'assessment' : 'assignment' });
+    const note = str(o.description, 600).trim();
+    out.push({ title, due, kind: o.kind === 'assessment' ? 'assessment' : 'assignment', time: docTime(o.hour, o.minute), note: note || null });
   }
   return out;
 }

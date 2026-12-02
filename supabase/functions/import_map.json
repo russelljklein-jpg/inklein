@@ -1,6 +1,7 @@
 {
   "imports": {
     "postgres": "npm:postgres@3.4.10",
-    "fflate": "npm:fflate@0.8.2"
+    "fflate": "npm:fflate@0.8.2",
+    "unpdf": "npm:unpdf@1.9.1"
   }
 }

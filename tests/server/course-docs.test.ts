@@ -186,6 +186,43 @@ describe('course documents', () => {
     expect((await work_('hist'))[0]).toEqual(['Source Paper #3', '2026-12-17', 'hidden']);
   });
 
+  it('gives syllabus work a time: the document\'s, else the start of that day\'s class, else none (flagged)', async () => {
+    const hist = await cid('hist');
+    await q`update profiles set timezone = 'America/New_York' where id = ${U}`;
+    await q`insert into calendars (user_id, calendar_id, summary, included) values (${U}, 'school', 'Packer schedule', true) on conflict do nothing`;
+    // US History meets Mondays at 9 (three weeks in the calendar) and once at 10:15 on Monday Feb 1.
+    for (const d of ['2027-01-04', '2027-01-11', '2027-01-18']) await q`insert into calendar_events (user_id, calendar_id, event_id, title, starts_at, ends_at)
+      values (${U}, 'school', ${'h' + d}, 'US History', ${d + 'T09:00:00-05:00'}, ${d + 'T09:45:00-05:00'})`;
+    await q`insert into calendar_events (user_id, calendar_id, event_id, title, starts_at, ends_at) values (${U}, 'school', 'h-feb1', 'US History', '2027-02-01T10:15:00-05:00', '2027-02-01T11:00:00-05:00')`;
+    expect(await teacherEdits('2026-12-01T16:10:00Z')).toBe(1);
+    const items = histAnswer().items.map(i => i.title === 'Source Paper #3' ? { ...i, hour: 23, minute: 59 } : i.title === 'Film memo' ? { ...i, day: 13 } : i);
+    byDoc['Course Expectations'] = [answer(histAnswer({ items: [...items, { title: 'Draft of presentation', month: 2, day: 1, kind: 'assignment' }, { title: 'Walking tour notes', month: 2, day: 1, kind: 'assignment', description: 'Bring two copies.' }] }))];
+    await run();
+    const times = async () => Object.fromEntries((await q`select title, due_date::text as d, to_char(due_at at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI') as at, due_time_source as src
+      from assignments where course_id = ${hist} and source = 'syllabus' and not hidden order by title`).map(r => [r.title, [r.d ?? r.at, r.src]]));
+    expect(await times()).toMatchObject({
+      'Film memo': ['2027-01-13', 'unknown'],                      // Wednesday: no class Inklein knows of
+      'Draft of presentation': ['2027-02-01 10:15', 'class'],    // that day's class, from the calendar
+    });
+    expect((await q`select description from assignments where course_id = ${hist} and title = 'Walking tour notes'`)[0].description).toMatch(/^Bring two copies\./);
+
+    // Weekly times found in the calendar, then the student adds Wednesday's: the unknown one gets a time.
+    const { detectMeetings, retime } = await import('../../supabase/functions/_shared/classtimes');
+    expect(await detectMeetings(sql, U)).toContain(hist);
+    expect((await q`select weekday, start_min, source from class_meetings where course_id = ${hist}`)).toEqual([{ weekday: 0, start_min: 540, source: 'calendar' }]);
+    await q`insert into class_meetings (user_id, course_id, weekday, start_min, end_min, source) values (${U}, ${hist}, 2, 790, 840, 'student')`;
+    expect(await retime(sql, U, hist)).toBeGreaterThan(0);
+    expect((await times())['Film memo']).toEqual(['2027-01-13 13:10', 'class']);
+    expect(await detectMeetings(sql, U)).not.toContain(hist);   // the student's own times are never replaced
+
+    // A deadline the student fixed stays fixed when the document is read again.
+    await q`update assignments set due_at = '2027-01-13T20:00:00Z', due_date = null, due_time_source = 'student' where course_id = ${hist} and title = 'Film memo'`;
+    expect(await teacherEdits('2026-12-01T16:20:00Z')).toBe(1);
+    byDoc['Course Expectations'] = [answer(histAnswer({ items: [...items, { title: 'Draft of presentation', month: 2, day: 1, kind: 'assignment' }, { title: 'Walking tour notes', month: 2, day: 1, kind: 'assignment' }] }))];
+    await run();
+    expect((await times())['Film memo']).toEqual(['2027-01-13 15:00', 'student']);
+  });
+
   it('reads untitled class materials only when their text has a grade breakdown, and sorts work the student added', async () => {
     g.courses.push({ id: 'eng', name: 'English 10' });
     g.works.set('eng', []);
@@ -252,5 +289,17 @@ describe('course documents', () => {
     const row = (await q`select cd.status, cd.attempts, u.size from course_docs cd join course_uploads u on 'upload:' || u.id = cd.file_id where u.name = 'Chem syllabus.pdf'`)[0];
     expect(row).toMatchObject({ status: 'pending', attempts: 1, size: pdf.length });
     await expect(uploadDoc(sql, U, await cid('chem'), { name: 'notes.exe', mime: 'application/octet-stream', bytes: new Uint8Array([1, 2, 3]) }, g.deps())).rejects.toThrow(/PDF, a Word file/);
+  });
+
+  it('reads the text out of a PDF, so its grade breakdown is found even while every AI is busy', async () => {
+    resetGeminiForTests();
+    g.courses.push({ id: 'bio', name: 'Biology' });
+    await syncClassroom(sql, U, 'manual', g.deps());
+    const bytes = new Uint8Array(readFileSync(new URL('./fixtures/biology-syllabus.pdf', import.meta.url)));
+    const r = await uploadDoc(sql, U, await cid('bio'), { name: 'Biology syllabus.pdf', mime: 'application/pdf', bytes }, g.deps());
+    expect(r).toMatchObject({ applied: true });
+    expect(await cats('bio')).toEqual([['Tests', 40], ['Labs', 35], ['Homework', 25]]);
+    const [u] = await q`select text from course_uploads where name = 'Biology syllabus.pdf'`;
+    expect(u.text).toMatch(/Dec 8 - Lab report 2 due by 11:59 pm/);
   });
 });

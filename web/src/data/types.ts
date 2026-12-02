@@ -67,6 +67,8 @@ export interface Assignment {
   planned_on: string | null; plan_order: number | null; status: Status; completed_at: string | null; submission_state: string | null; late: boolean | null;
   counts_for_grade: boolean; hidden: boolean; source_removed: boolean; folder_id: string | null; created_at: string; updated_at: string;
   last_synced_at: string | null; source_updated_at: string | null;
+  /** For work read from a document: where the deadline's time came from. 'unknown' means the date only, and the student is asked. */
+  due_time_source?: 'doc' | 'class' | 'unknown' | 'student' | null; reviewed_at?: string | null;
 }
 
 export interface Grade {
@@ -99,14 +101,16 @@ export interface Snapshot {
   profile: Profile;
   courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
-  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[]; meetings?: ClassMeeting[];
   settings: Record<string, unknown>;
   /** Mock only: syllabus and sheet reads (the real app gets these from the docs function). */
   docReads?: Record<string, unknown>[];
 }
 
-export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores' | 'notes' | 'user_photos';
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores' | 'notes' | 'user_photos' | 'class_meetings';
 export interface Folder { id: string; user_id: string; name: string; course_id: string | null; created_at: string; updated_at: string }
+/** A class's weekly meeting. weekday 0 = Monday; minutes after midnight, local. */
+export interface ClassMeeting { id: string; user_id: string; course_id: string; weekday: number; start_min: number; end_min: number; source: 'calendar' | 'student'; created_at: string }
 export type NoteColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple' | 'orange' | 'gray';
 export interface Note { id: string; user_id: string; title: string; body: string; color: NoteColor | null; folder_id: string | null; course_id: string | null; pinned: boolean; created_at: string; updated_at: string }
 /** A student's own background photo. The snapshot carries only the small preview; the full photo loads when it's used. */

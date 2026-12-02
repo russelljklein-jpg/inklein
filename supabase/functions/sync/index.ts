@@ -8,6 +8,7 @@ import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect, logError } from '../_shared/db.ts';
 import { checkDocs, checkGradebooks, discoverDocs, docStatus, runDocJobs, sortUncategorized } from '../_shared/docs.ts';
 import { background } from '../_shared/env.ts';
+import { refreshClassTimes } from '../_shared/classtimes.ts';
 
 const windowOf = () => [new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5)] as const;
 
@@ -32,7 +33,10 @@ serve('sync', async (req, sql, path) => {
           await discoverDocs(sql, r.user_id, d);
           await sortUncategorized(sql, r.user_id).catch(() => 0);
         }
-        else { const [a, b] = windowOf(); await refreshCalendar(sql, r.user_id, d, a, b); done.push({ user: r.user_id, service: 'calendar', status: 'ok' }); }
+        else {
+          const [a, b] = windowOf(); await refreshCalendar(sql, r.user_id, d, a, b); done.push({ user: r.user_id, service: 'calendar', status: 'ok' });
+          await refreshClassTimes(sql, r.user_id).catch(e => logError(sql, { category: 'job', service: 'calendar', userId: r.user_id, message: 'class times: ' + (e as Error).message }));
+        }
       } catch (e) {
         await logError(sql, { category: 'job', service: r.service, userId: r.user_id, message: (e as Error).message });
       }
@@ -69,6 +73,7 @@ serve('sync', async (req, sql, path) => {
   if (want.includes('calendar') && has.has('calendar')) {
     const [a, z] = windowOf();
     out.calendar = await refreshCalendar(sql, user.id, d, a, z).then(r => ({ status: 'ok', ...r }), e => ({ status: 'error', error: (e as Error).message }));
+    out.classTimes = await refreshClassTimes(sql, user.id).catch(() => null);
   }
   await sql`insert into app_events (user_id, name) values (${user.id}, 'sync.manual')`;
   // Find course documents (syllabi, course expectations, calendars), then read them in the background so the sync answers right away.

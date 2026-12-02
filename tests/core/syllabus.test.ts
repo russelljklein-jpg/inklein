@@ -161,13 +161,13 @@ describe('dated work', () => {
   it('keeps work with dates and drops events', () => {
     expect(normalizeItems({ items: [
       { title: 'Tenement Museum', month: 9, day: 22, kind: 'event' },
-      { title: 'Source Paper #3 Due', month: 12, day: 17, kind: 'assignment' },
+      { title: 'Source Paper #3 Due', month: 12, day: 17, kind: 'assignment', hour: 23, minute: 59, description: 'Upload to Classroom. 4-5 pages.' },
       { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
       { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
       { title: 'Final paper', month: 13, day: 1, kind: 'assignment' },
     ] }, '2026-12-01')).toEqual([
-      { title: 'Source Paper #3', due: '2026-12-17', kind: 'assignment' },
-      { title: 'Presentations', due: '2027-01-14', kind: 'assessment' },
+      { title: 'Source Paper #3', due: '2026-12-17', kind: 'assignment', time: '23:59', note: 'Upload to Classroom. 4-5 pages.' },
+      { title: 'Presentations', due: '2027-01-14', kind: 'assessment', time: null, note: null },
     ]);
     expect(normalizeItems(null, '2026-12-01')).toEqual([]);
   });
@@ -198,6 +198,6 @@ describe('the school year a document is for', () => {
   });
   it('puts a past term\'s dates in the past, so they are not added', () => {
     expect(itemDate(4, 11, null, '2026-12-01', 2025)).toBe('2026-04-11');
-    expect(normalizeItems({ items: [{ title: 'Midterm Exam', month: 4, day: 11, kind: 'assessment' }] }, '2026-12-01', 2025)).toEqual([{ title: 'Midterm Exam', due: '2026-04-11', kind: 'assessment' }]);
+    expect(normalizeItems({ items: [{ title: 'Midterm Exam', month: 4, day: 11, kind: 'assessment' }] }, '2026-12-01', 2025)).toEqual([{ title: 'Midterm Exam', due: '2026-04-11', kind: 'assessment', time: null, note: null }]);
   });
 });

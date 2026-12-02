@@ -71,7 +71,7 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
     async load(): Promise<Snapshot> {
       if (!uid) await b.currentUser();
       const since = new Date(Date.now() - 60 * 864e5).toISOString();
-      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos] = await Promise.all([
+      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings] = await Promise.all([
         sb.from('profiles').select('*').eq('id', uid!).single().then(r => { if (r.error) throw new BackendError(friendly(r.error)); return r.data; }),
         all('courses'), all('grading_policies'), all('grading_categories'), all('grading_periods'),
         all('assignments'), all('grades'), all('grade_history', q => q.order('at')),
@@ -85,8 +85,9 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
         all('skill_scores'),
         all('notes'),
         sb.from('user_photos').select('id, user_id, label, thumb, created_at').order('created_at').then(r => r.data ?? []),
+        all('class_meetings'),
       ]);
-      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos } as Snapshot;
+      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings } as Snapshot;
     },
     async insert(table, row) {
       const { data, error } = await sb.from(table).insert({ ...row, user_id: uid }).select().single();
@@ -111,8 +112,20 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       const { error } = await q;
       if (error) throw new BackendError(friendly(error), error.code);
     },
-    async fn(name, path, body, method = 'POST') {
+    async fn(name, path, body, method = 'POST', opts) {
       const { data: s } = await sb.auth.getSession();
+      if (opts?.onSent && method === 'POST') {
+        // XHR, not fetch, so we know the moment the upload finishes and the server starts working on it.
+        return await new Promise((ok, bad) => {
+          const x = new XMLHttpRequest();
+          x.open('POST', `${url}/functions/v1/${name}${path}`);
+          x.setRequestHeader('authorization', `Bearer ${s.session?.access_token ?? ''}`); x.setRequestHeader('apikey', anonKey); x.setRequestHeader('content-type', 'application/json');
+          x.upload.onload = () => opts.onSent!();
+          x.onload = () => { let j: { error?: string } = {}; try { j = JSON.parse(x.responseText); } catch { /* keep {} */ } if (x.status >= 200 && x.status < 300) ok(j as never); else bad(new BackendError(j.error ?? `Request failed (${x.status})`)); };
+          x.onerror = () => bad(new BackendError('Couldn\'t reach the server. Check your connection.'));
+          x.send(JSON.stringify(body ?? {}));
+        });
+      }
       const r = await fetch(`${url}/functions/v1/${name}${path}`, {
         method, headers: { authorization: `Bearer ${s.session?.access_token ?? ''}`, apikey: anonKey, 'content-type': 'application/json' },
         body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,

@@ -20,7 +20,7 @@ export interface Backend {
   /** One row, only the columns asked for. */
   getOne<T>(table: Table, id: string, columns: string): Promise<T | null>;
   /** Call an edge function: fn('sync', '', {...}) → POST /functions/v1/sync */
-  fn<T = unknown>(name: string, path: string, body?: unknown, method?: 'GET' | 'POST'): Promise<T>;
+  fn<T = unknown>(name: string, path: string, body?: unknown, method?: 'GET' | 'POST', opts?: { onSent?: () => void }): Promise<T>;
   track(name: string, props?: Record<string, unknown>): void;
   reportError(message: string, context?: Record<string, unknown>): void;
 }

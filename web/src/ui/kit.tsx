@@ -25,7 +25,7 @@ export function Panel({ title, sub, onClose, children, actions }: { title: Compo
   );
 }
 
-export function Modal({ title, onClose, children, foot }: { title: string; onClose: () => void; children: ComponentChildren; foot?: ComponentChildren }) {
+export function Modal({ title, onClose, children, foot, wide }: { title: string; onClose: () => void; children: ComponentChildren; foot?: ComponentChildren; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -35,7 +35,7 @@ export function Modal({ title, onClose, children, foot }: { title: string; onClo
   }, []);
   return (
     <div class="modal-wrap" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div class="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div class={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div class="modal-head"><h2 class="grow">{title}</h2><button class="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
         <div class="modal-body">{children}</div>
         {foot && <div class="modal-foot">{foot}</div>}
@@ -154,11 +154,18 @@ export const askConfirm = (title: string, opts: { body?: string; ok?: string; da
 export const askText = (title: string, initial = '', ok = 'Save') =>
   new Promise<string | null>(r => { asking.value = { title, ok, text: initial, resolve: v => r(typeof v === 'string' ? v : null) }; });
 
+let askN = 0;
+const askKeys = new WeakMap<Ask, number>();
 export function AskHost() {
   const a = asking.value;
-  const [v, setV] = useState('');
-  useEffect(() => { if (a?.text != null) setV(a.text); }, [a]);
   if (!a) return null;
+  if (!askKeys.has(a)) askKeys.set(a, ++askN);
+  return <AskBox key={askKeys.get(a)} a={a} />;
+}
+
+/** Keyed per question, so the text box starts with its value at once (typing right away is never overwritten). */
+function AskBox({ a }: { a: Ask }) {
+  const [v, setV] = useState(a.text ?? '');
   const done = (x: string | boolean | null) => { asking.value = null; a.resolve(x); };
   const ok = () => done(a.text != null ? (v.trim() || null) : true);
   return (

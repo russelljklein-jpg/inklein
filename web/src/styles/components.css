@@ -83,6 +83,7 @@ html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 @keyframes sheet-in { from { transform: translateY(70px); opacity: 0; } }
 .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(12, 10, 10, .45); animation: fade .2s; }
 .modal { width: min(520px, 100%); max-height: 90dvh; overflow: auto; background: var(--surface-solid, var(--surface)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); animation: pop-in .4s var(--glide); }
+.modal.wide { width: min(760px, 100%); }
 @keyframes pop-in { from { transform: translateY(18px) scale(.97); opacity: 0; } }
 .modal-head { display: flex; align-items: center; gap: 8px; padding: 18px 14px 4px 22px; }
 .modal-head h2 { font: var(--display-weight) 22px/1.15 var(--font-display); letter-spacing: var(--display-tracking); }
@@ -261,3 +262,27 @@ html[data-look="bold"] .w-head h3 { font-size: 24px; }
   .dash .widget.wide { background: none; box-shadow: none; padding: 2px 0 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .dash .widget.wide .w-head { padding: 0 2px; }
 }
+
+/* documents being read: real steps, no fake percentages */
+.job-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.job-steps li { display: flex; align-items: flex-start; gap: 10px; font-size: var(--t-sm); color: var(--ink-3); }
+.job-steps li > span:last-child { display: grid; gap: 1px; }
+.job-steps li small { font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.job-steps li.done, .job-steps li.now { color: var(--ink); font-weight: 600; }
+.js-dot { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.job-steps li.done .js-dot { background: var(--good); box-shadow: none; color: #fff; }
+.job-steps li.done .js-dot svg { width: 11px; height: 11px; stroke-width: 3; }
+.job-steps li.now .js-dot { box-shadow: inset 0 0 0 2px var(--accent); border-top-color: transparent; animation: js-spin 1s linear infinite; background: conic-gradient(var(--accent) 0 25%, transparent 0); -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6px); mask: radial-gradient(circle, transparent 5.5px, #000 6px); }
+.job-steps li.bad .js-dot { background: var(--bad); color: #fff; box-shadow: none; }
+.job-steps li.bad .js-dot svg { width: 11px; height: 11px; }
+@keyframes js-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .job-steps li.now .js-dot { animation: none; } }
+.job-inline { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+.jobs { position: fixed; z-index: 35; left: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); display: grid; gap: 8px; width: min(340px, calc(100% - 32px)); }
+.job { padding: 12px 14px; border-radius: var(--r); background: var(--surface-solid, var(--surface)); box-shadow: var(--shadow-lg); display: grid; gap: 8px; animation: rise .35s var(--ease) both; }
+.job-h { display: flex; align-items: center; gap: 8px; }
+.job-h > svg { width: 17px; height: 17px; color: var(--ink-2); flex: none; }
+.job.done .job-h > svg { color: var(--good); } .job.error .job-h > svg { color: var(--bad); }
+.job-h b { flex: 1; min-width: 0; font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-h .iconbtn { width: 28px; height: 28px; }
+.job-h .iconbtn svg { width: 15px; height: 15px; }

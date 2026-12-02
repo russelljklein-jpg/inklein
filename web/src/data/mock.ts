@@ -19,12 +19,13 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   const snap: Snapshot = seed(NOW, U, !!opts.empty);
   const tableOf: Record<Table, keyof Snapshot> = {
     profiles: 'profile', courses: 'courses', grading_policies: 'policies', grading_categories: 'categories', grading_periods: 'periods',
-    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads', skill_scores: 'skillScores', notes: 'notes', user_photos: 'photos',
+    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads', skill_scores: 'skillScores', notes: 'notes', user_photos: 'photos', class_meetings: 'meetings',
   };
   if (!snap.docReads) snap.docReads = [];
   if (!snap.skillScores) snap.skillScores = [];
   if (!snap.notes) snap.notes = [];
   if (!snap.photos) snap.photos = [];
+  if (!snap.meetings) snap.meetings = [];
   const list = (t: Table) => snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
   const delay = () => new Promise(r => setTimeout(r, 30));
@@ -67,8 +68,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       if (i >= 0) l.splice(i, 1);
       if (table === 'assignments') snap.grades = snap.grades.filter(g => g.assignment_id !== match.id);
     },
-    async fn<T>(name: string, path: string, body?: unknown): Promise<T> {
+    async fn<T>(name: string, path: string, body?: unknown, _method?: 'GET' | 'POST', send?: { onSent?: () => void }): Promise<T> {
       await delay();
+      if (send?.onSent) setTimeout(send.onSent, 250);
       const b = (body ?? {}) as Record<string, string>;
       if (name === 'google' && path === '/connect') {
         const i = snap.integrations.find(x => x.service === b.service);
@@ -146,6 +148,12 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'DBQ outline: Gilded Age', { at: at(5) }, { kind: 'essay', category_id: hm.id, est_minutes: 60, importance: 'high', folder_id: dbq.id }, { state: 'ungraded', points_possible: 20 });
     work(his, 'DBQ: thesis paragraph', { at: at(6) }, { kind: 'essay', category_id: hm.id, est_minutes: 30, folder_id: dbq.id }, { state: 'ungraded', points_possible: 10 });
     work(his, 'DBQ: final essay', { at: at(12) }, { kind: 'essay', category_id: hm.id, est_minutes: 120, importance: 'high', folder_id: dbq.id }, { state: 'ungraded', points_possible: 50 });
+    // Work read from the class's Course Expectations: one with the document's time, one at the start of class, one with no time known.
+    const syl = { source: 'syllabus' as const, link: null, description: 'From "Course Expectations".', reviewed_at: null };
+    work(his, 'Walking tour reflection', { at: at(4, 23, 59) }, { ...syl, source_id: 'doc:walking', due_time_source: 'doc', kind: 'essay', est_minutes: 45 });
+    work(his, 'Film memo', { at: at(8, 10, 15) }, { ...syl, source_id: 'doc:film', due_time_source: 'class', est_minutes: 40 });
+    work(his, 'Source Paper #4', { date: dateOnly(11) }, { ...syl, source_id: 'doc:sp4', due_time_source: 'unknown', kind: 'essay', importance: 'high', est_minutes: 120 });
+    s.meetings = [0, 2, 4].map(w => ({ id: id(), user_id: uid, course_id: bio.id, weekday: w, start_min: 8 * 60, end_min: 8 * 60 + 50, source: 'calendar' as const, created_at: iso(now) }));
     work(his, 'Unit quiz', { at: at(-1, 13) }, { kind: 'quiz', category_id: hn.id, status: 'done', completed_at: iso(now - D) }, { points_earned: 17, points_possible: 20 });
     work(his, 'Unit 6 quiz', { at: at(8, 10, 0) }, { kind: 'quiz', category_id: hn.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 20 });
     const alg = course('Algebra II', '#6b3fa0', { teacher: 'Ms. Brandt' });
@@ -222,6 +230,14 @@ function mockPrefs(): Prefs {
 function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unknown {
   const c = snap.courses.find(x => x.id === b.courseId);
   if (!c) throw new BackendError('Class not found.');
+  if (path === '/upload' && b.stage === 'store') return new Promise(r => setTimeout(() => r({ status: 'stored', docId: id(), chars: 4812, scanned: false }), 700));
+  if (path === '/read') return new Promise(r => setTimeout(() => {
+    const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    for (const [t, n] of [['Unit 3 problem set', 6], ['Unit 3 test', 13]] as const)
+      snap.assignments.push({ ...snap.assignments.find(a => a.course_id === c.id)!, id: id(), source: 'syllabus', source_id: 'up:' + t, title: t, due_at: null, due_date: day(n), due_time_source: 'unknown', reviewed_at: null, status: 'todo', completed_at: null, planned_on: null, folder_id: null, link: null, kind: /test/i.test(t) ? 'test' : 'assignment' });
+    r({ status: 'done', applied: false, added: 2, review: null, found: true });
+  }, 1600));
+  if (path === '/retime') return { retimed: 0 };
   if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Drive so Inklein can open course files.');
   if (path === '/candidates') return { files: [
     { fileId: 'f-syllabus-' + c.id, title: `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example', score: 10, from: 'Class materials' },

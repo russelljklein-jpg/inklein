@@ -317,6 +317,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
             : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
           {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing ? '' : 'Due '}</span>{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span>}
           {test && <span class={'t-flag' + (test.soon ? '' : ' soft')}>{test.text}</span>}
+          {!done && a.due_time_source === 'unknown' && <span class="t-flag soft" title="The syllabus gives the date but no time. Open it to set the time or add class times.">Time?</span>}
           {done && a.completed_at && <span class="faint hide-sm">Done {doneWhen(a.completed_at, t)}</span>}
         </span>
       </button>

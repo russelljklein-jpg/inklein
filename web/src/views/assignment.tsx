@@ -1,7 +1,8 @@
 /** One assignment: the card used everywhere, its menu, its detail panel, and the add form. */
 import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
-import { addAssignment, planFor, removeAssignment, saveGrade, setDone, updateAssignment, deleteGrade } from '../data/actions';
+import { addAssignment, planFor, removeAssignment, saveGrade, setDone, setDue, updateAssignment, deleteGrade } from '../data/actions';
+import { ClassTimes } from './classtimes';
 import { assignments, categories, changes, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
 import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, today, visibleCourses } from '../lib/derive';
@@ -83,6 +84,7 @@ function Detail({ a }: { a: Assignment }) {
         <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
         <div><b>{r?.worth != null ? pctText(r.worth) : '–'}</b><span>{r?.worth != null ? `of ${courseShort(c)} grade` : a.counts_for_grade && c ? 'grade share unknown' : 'not graded'}</span></div>
       </div>
+      {a.source === 'syllabus' && a.status !== 'done' && <DueNote a={a} />}
       {need && <p class="small" style={{ marginTop: 10 }}>{need}</p>}
 
       <div class="detail-sec" style={{ marginTop: 14 }}>
@@ -162,12 +164,29 @@ function changeText(h: { kind: string; old: Record<string, unknown> | null; new:
   }
 }
 
-function DueEditor({ a }: { a: Assignment }) {
-  const day = a.due_date ?? (a.due_at ? dueDayOf(a) : '');
+/** Where a syllabus deadline's time came from, and what to do when there isn't one. */
+function DueNote({ a }: { a: Assignment }) {
+  const [times, setTimes] = useState(false);
+  const c = a.course_id ? courseById.value.get(a.course_id) : null;
+  const src = a.due_time_source;
   return (
-    <span class="row">
-      <input class="input" type="date" style={{ maxWidth: 170 }} value={day ?? ''} aria-label="Due date"
-        onChange={e => { const v = (e.target as HTMLInputElement).value; updateAssignment(a.id, { due_date: v || null, due_at: null }); }} />
+    <>
+      {src === 'unknown' ? <div class="callout warn" style={{ marginTop: 10 }}><Icon name="clock" /><div class="grow">The syllabus gives the date, not a time, and Inklein doesn't know when {c ? courseShort(c) : 'this class'} meets that day. {a.course_id && <button class="link" onClick={() => setTimes(true)}>Add class times</button>} or set a time below.</div></div>
+        : <p class="xs faint" style={{ marginTop: 8 }}>{src === 'class' ? 'Due when class starts that day (the syllabus gives no time).' : src === 'doc' ? 'Due time from the syllabus.' : src === 'student' ? 'You set this deadline.' : ''}</p>}
+      {times && a.course_id && <ClassTimes courseId={a.course_id} onClose={() => setTimes(false)} />}
+    </>
+  );
+}
+
+function DueEditor({ a }: { a: Assignment }) {
+  const day = dueDayOf(a) ?? '';
+  const time = a.due_at ? new Intl.DateTimeFormat('en-GB', { timeZone: tz.value, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(a.due_at)) : '';
+  return (
+    <span class="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+      <input class="input" type="date" style={{ flex: '1 1 140px', minWidth: 0, maxWidth: 170 }} value={day} aria-label="Due date"
+        onChange={e => setDue(a, (e.target as HTMLInputElement).value || null, time || null)} />
+      <input class="input" type="time" style={{ flex: '1 1 104px', minWidth: 0, maxWidth: 130 }} value={time} aria-label="Due time" disabled={!day}
+        onChange={e => setDue(a, day, (e.target as HTMLInputElement).value || null)} />
     </span>
   );
 }
