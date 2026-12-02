@@ -367,7 +367,10 @@ export function sameItem(a: string, b: string): number {
   if (na !== nb) return 0;
   let both = 0;
   for (const t of A) if (B.has(t)) both++;
-  return both / (A.size + B.size - both);
+  const jaccard = both / (A.size + B.size - both);
+  // "Essay 1" and "Essay 1 (personal narrative)": the short name is all there, so it's the same work.
+  const small = Math.min(A.size, B.size);
+  return small >= 2 && both === small ? Math.max(jaccard, 0.8) : jaccard;
 }
 
 /** A fingerprint of a grading setup's shape (method and weights), to tell whether a student has changed it. */

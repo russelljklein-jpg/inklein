@@ -181,6 +181,8 @@ describe('dated work', () => {
     expect(sameItem('Source Paper #1', 'Source Paper #2')).toBe(0);
     expect(sameItem('Source Paper #3 Due', 'Source paper #3')).toBe(1);
     expect(sameItem('Film memo', 'Unit 2 test')).toBe(0);
+    expect(sameItem('Essay 1 (personal narrative)', 'Essay 1')).toBeGreaterThanOrEqual(0.8);
+    expect(sameItem('Essay 2: Literary Analysis of Macbeth', 'Essay 1')).toBe(0);
   });
   it('spots documents with a schedule', () => {
     expect(looksLikeSchedule('Tuesday, 9/22 Tenement Museum\nSource Paper #1 Due October 13th')).toBe(true);
