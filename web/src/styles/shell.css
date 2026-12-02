@@ -14,7 +14,7 @@
 .appbar.scrolled { box-shadow: 0 1px 0 var(--line); }
 .mark { display: inline-flex; align-items: center; gap: 8px; color: inherit; font: 800 17px/1 var(--font); letter-spacing: -.02em; }
 .mark svg { width: 30px; height: 30px; color: var(--accent); transition: transform .5s var(--spring); }
-.mark:hover svg { transform: translate(1px, -2px); }   /* the K's arrow rises */
+.mark:hover svg { transform: translateY(-1px); }
 .mark span { transition: opacity .25s; }
 .mark .word { letter-spacing: -.01em; }   /* the wordmark is lowercase on purpose: both i's keep their dot, so it never reads as "lnklein" */
 .appbar .where { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .35s var(--ease); }

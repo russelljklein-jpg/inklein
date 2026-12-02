@@ -34,7 +34,7 @@ Use your personal Google account at https://console.cloud.google.com (school acc
 3. **Google Auth Platform → Branding**: app name `Inklein`, your support email, home page `APP_URL`. Under authorized domains add `supabase.co`.
 4. **Audience**: user type **External**. While you're the only user you can stay in **Testing** and add yourself (and your school address) as test users. Before anyone relies on background sync, click **Publish app** so it's **In production**: in Testing, Google expires sync access every 7 days. An unverified app in production shows a one-time "Google hasn't verified this app" screen and is capped at 100 users, which matches how this is meant to be used for now.
 5. **Data access → Add or remove scopes**: add
-   - `.../auth/classroom.courses.readonly`, `.../auth/classroom.coursework.me.readonly`, `.../auth/classroom.courseworkmaterials.readonly`, `.../auth/classroom.topics.readonly`, `.../auth/classroom.announcements.readonly`
+   - `.../auth/classroom.courses.readonly`, `.../auth/classroom.coursework.me.readonly`, `.../auth/classroom.courseworkmaterials.readonly`, `.../auth/classroom.announcements.readonly`
    - `.../auth/calendar.readonly`, `.../auth/calendar.app.created`
    - `.../auth/drive.readonly`
 6. **Clients → Create client → Web application** named `Inklein web`.

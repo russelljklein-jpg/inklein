@@ -18,7 +18,7 @@ Google Cloud is used for OAuth and the official Classroom, Calendar and Drive AP
 
 1. **Sign-in** uses Supabase Auth's Google provider with only `openid email profile`. That creates the account and session.
 2. **Each Google service is connected separately** (`google/connect` → Google → `google/callback`) using the authorization-code flow with `access_type=offline` and `include_granted_scopes=true`:
-   - Classroom: `classroom.courses.readonly`, `classroom.coursework.me.readonly`, `classroom.courseworkmaterials.readonly`, `classroom.topics.readonly`, `classroom.announcements.readonly`
+   - Classroom: `classroom.courses.readonly`, `classroom.coursework.me.readonly`, `classroom.courseworkmaterials.readonly`, `classroom.announcements.readonly`
    - Calendar: `calendar.readonly` (read chosen calendars), `calendar.app.created` (write only to the calendar Inklein creates)
    - Drive (stage 2, syllabus reading): `drive.readonly`
 3. The code is exchanged on the server. The refresh token is AES-256-GCM encrypted (key derived with HKDF from `TOKEN_ENCRYPTION_KEY`, or the project's service key) and stored in `google_tokens`, a table with RLS on and no policies: only the edge functions can read it.
