@@ -14,7 +14,7 @@ export function SignIn() {
   return (
     <div class="center">
       <div class="signin">
-        <div class="mark"><Icon name="logo" /><span>Inklein</span></div>
+        <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
         <div class="stack" style={{ gap: 10 }}>
           <h1>Your assignments, grades and week in one place.</h1>
           <p class="muted">Your Classroom work and grades, planned out.</p>
@@ -38,7 +38,7 @@ export function Onboarding() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Icon name="logo" /><span>Inklein</span></div>
+        <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
         <div class="steps" aria-hidden="true">{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
         {step === 0 && <About next={() => set(1)} />}
         {step === 1 && <Classroom next={() => set(2)} skip={() => set(3)} />}
@@ -155,7 +155,7 @@ export function Terms() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Icon name="logo" /><span>Inklein</span></div>
+        <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
         <h1>Before you start</h1>
         <TermsText />
         <label class="agree"><input type="checkbox" checked={ok} onChange={e => setOk((e.target as HTMLInputElement).checked)} /><span>I understand, and I agree to these terms.</span></label>

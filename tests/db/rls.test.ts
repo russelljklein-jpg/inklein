@@ -35,6 +35,13 @@ describe('profiles', () => {
     const [p] = await sql`select display_name, role, status from profiles where id = ${A}`;
     expect(p).toEqual({ display_name: 'Ava', role: 'student', status: 'active' });
   });
+  it('makes the listed admin emails admins on sign-up, whatever the letter case', async () => {
+    const C = '00000000-0000-0000-0000-00000000000c';
+    await sql`insert into auth.users (id, email) values (${C}, 'RuKlein@Packer.edu')`;
+    expect((await sql`select role from profiles where id = ${C}`)[0].role).toBe('admin');
+    await fails(as(A, q => q`select * from admin_emails`));   // the list itself isn't readable by students
+    await sql`delete from auth.users where id = ${C}`;
+  });
   it('students cannot make themselves admin', async () => {
     await fails(as(A, q => q`update profiles set role = 'admin' where id = ${A}`));
     await as(A, q => q`update profiles set display_name = 'Ava K' where id = ${A}`);

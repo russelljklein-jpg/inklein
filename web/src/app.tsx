@@ -114,7 +114,7 @@ function Shell() {
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
-        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Icon name="logo" /><span>Inklein</span></a>
+        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Icon name="logo" /><span class="word">inklein</span></a>
         <span class="where" aria-hidden="true">{title}</span>
         <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>
         <button class="iconbtn" aria-label="Help and tips" onClick={help}><Icon name="help" /></button>
