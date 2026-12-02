@@ -36,7 +36,8 @@ async function boot() {
     root.innerHTML = `<div class="center"><p>${(e as Error).message}</p></div>`;
     return;
   }
-  addEventListener('error', e => backend.reportError(String(e.message), { src: e.filename, line: e.lineno }));
+  // ResizeObserver's loop notice is a harmless browser message, not an Inklein error.
+  addEventListener('error', e => { if (!/ResizeObserver loop/.test(String(e.message))) backend.reportError(String(e.message), { src: e.filename, line: e.lineno }); });
   addEventListener('unhandledrejection', e => backend.reportError(String((e.reason as Error)?.message ?? e.reason)));
   // Session refreshes (common when a laptop wakes) report the same person again; only a real change re-renders.
   backend.onAuthChange(u => { const was = user.value?.id ?? null; if ((u?.id ?? null) === was) return; user.value = u; if (u) reload(); });

@@ -21,7 +21,7 @@ serve('account', async (req, sql, path) => {
     if (b.confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
     const [tok] = await sql`select refresh_token_enc from google_tokens where user_id = ${user.id}`;
     if (tok) await revoke(await open(tok.refresh_token_enc), defaultDeps()).catch(() => {});
-    await sql`insert into audit_logs (actor_id, action, target_user_id) values (${user.id}, 'account.deleted_by_owner', ${user.id})`;
+    await sql`insert into audit_logs (actor_id, action, target_user_id) values ((select id from profiles where id = ${user.id}), 'account.deleted_by_owner', ${user.id})`;
     const r = await fetch(`${env('SUPABASE_URL')}/auth/v1/admin/users/${user.id}`, {
       method: 'DELETE', headers: { authorization: `Bearer ${env('SUPABASE_SERVICE_ROLE_KEY')}`, apikey: env('SUPABASE_SERVICE_ROLE_KEY') } });
     if (!r.ok) throw new Error(`Deleting the sign-in failed: ${r.status}`);
