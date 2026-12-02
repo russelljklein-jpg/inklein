@@ -14,7 +14,10 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
     const m = /^#\/signin\?(.*)$/.exec(location.hash);
     if (!m) return;
     const q = new URLSearchParams(m[1]);
-    const done = (to: string) => history.replaceState(null, '', location.pathname + location.search + '#' + to);
+    const done = (to: string) => {
+      history.replaceState(null, '', location.pathname + location.search + '#' + to);
+      dispatchEvent(new HashChangeEvent('hashchange'));   // the router read #/signin when it loaded
+    };
     try {
       if (q.get('error')) throw new Error(q.get('error') === 'denied' ? 'You chose not to sign in with Google.' : 'Signing in with Google didn\'t finish. Try again.');
       const r = await fetch(`${url}/functions/v1/google/signin/token`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: JSON.stringify({ handoff: q.get('handoff') }) });
