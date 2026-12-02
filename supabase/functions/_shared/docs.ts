@@ -14,7 +14,7 @@ import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from 
 import { HttpError } from './http.ts';
 import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, looksLikeSchedule, normalizeItems, normalizeSyllabus, policySig, redact, sameItem, schoolYearOf, syllabusScore, termsFor,
   SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type DocItem, type Proposal } from './core/syllabus.ts';
-import { backoffMinutes, cooldownFor, FALLBACK_MODELS, rankModels } from './core/gemini.ts';
+import { backoffMinutes, cooldownFor, FALLBACK_MODELS, rankModels, tryOrder } from './core/gemini.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { googleFileOf, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind, similarity } from './core/work.ts';
@@ -134,7 +134,10 @@ export class GeminiRejected extends Error {}
 // Per function instance: which models exist, and which to leave alone for a while.
 const cooling = new Map<string, number>();
 let modelCache: { at: number; ttl: number; list: string[] } | null = null;
-export function resetGeminiForTests() { cooling.clear(); modelCache = null; }
+let stateSince = 0;
+export function resetGeminiForTests() { cooling.clear(); modelCache = null; stateSince = Date.now(); }
+/** Like a fresh function instance: forgets what this one learned, keeps what's shared in the database. */
+export function newInstanceForTests() { cooling.clear(); modelCache = null; }
 
 async function geminiModels(key: string, d: Pick<Deps, 'fetch'>): Promise<string[]> {
   if (modelCache && Date.now() - modelCache.at < modelCache.ttl) return modelCache.list;
@@ -148,13 +151,31 @@ async function geminiModels(key: string, d: Pick<Deps, 'fetch'>): Promise<string
   return list;
 }
 
+/** Model rest times and last success, shared across function runs. Failing to read or save never stops a read. */
+async function modelState(sql?: Sql): Promise<{ model: string; coolUntil: number; lastOk: number }[]> {
+  if (!sql) return [];
+  try {
+    return (await sql`select model, cool_until, last_ok_at from ai_model_state where updated_at >= ${new Date(stateSince)}`).map(r => ({
+      model: r.model as string, coolUntil: r.cool_until ? new Date(r.cool_until).getTime() : 0, lastOk: r.last_ok_at ? new Date(r.last_ok_at).getTime() : 0 }));
+  } catch { return []; }
+}
+async function saveModel(sql: Sql | undefined, model: string, v: { ok?: boolean; coolUntil?: number }) {
+  if (!sql) return;
+  try {
+    if (v.ok) await sql`insert into ai_model_state (model, last_ok_at, cool_until) values (${model}, now(), null)
+      on conflict (model) do update set last_ok_at = now(), cool_until = null, updated_at = now()`;
+    else await sql`insert into ai_model_state (model, cool_until) values (${model}, ${new Date(v.coolUntil!)})
+      on conflict (model) do update set cool_until = greatest(coalesce(ai_model_state.cool_until, excluded.cool_until), excluded.cool_until), updated_at = now()`;
+  } catch { /* best effort */ }
+}
+
 /**
  * Ask Gemini for the grading policy in one document. Only that document (and the class name) is sent.
  * Rotates through every free Flash model (each has its own quota), skipping ones that are cooling down,
  * and makes up to three passes before `deadline`. Throws GeminiBusy when nothing got through in time.
  */
 export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8Array }, className: string, d: Pick<Deps, 'fetch'> & Partial<Pick<Deps, 'sleep'>>,
-  o: { deadline?: number; exclude?: string[] } = {}): Promise<{ raw: unknown; model: string }> {
+  o: { deadline?: number; exclude?: string[]; sql?: Sql } = {}): Promise<{ raw: unknown; model: string }> {
   const deadline = o.deadline ?? Date.now() + 55_000;
   const key = optEnv('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'Syllabus reading isn\'t set up yet.');
@@ -168,7 +189,12 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
     contents: [{ role: 'user', parts }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: SYLLABUS_SCHEMA, temperature: 0 },
   });
-  const models = await geminiModels(key, d);
+  const shared = await modelState(o.sql);
+  for (const m of shared) if (m.coolUntil > (cooling.get(m.model) ?? 0)) cooling.set(m.model, m.coolUntil);
+  const models = tryOrder(await geminiModels(key, d), shared, Date.now());
+  const rest = (model: string, ms: number) => { cooling.set(model, Date.now() + ms); if (ms >= 30_000) void saveModel(o.sql, model, { coolUntil: Date.now() + ms }); };
+  // A text document should answer in seconds; a slow model gets left behind rather than eating the whole budget.
+  const perModel = doc.pdf && !doc.text ? 40_000 : 20_000;
   const refused = new Set<string>(o.exclude ?? []);
   const excluded = refused.size;
   let last = '', tried = 0;
@@ -187,23 +213,23 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
       let r: Response, j: { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message?: string; details?: unknown[] } };
       try {
         r = await d.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body, signal: AbortSignal.timeout(Math.min(45_000, left)) });
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body, signal: AbortSignal.timeout(Math.min(perModel, left - 1000)) });
         j = await r.json().catch(() => ({}));
       } catch (e) {
-        cooling.set(model, Date.now() + 15_000);
+        rest(model, (e as Error).name === 'TimeoutError' ? 60_000 : 15_000);
         last = `${model}: ${(e as Error).name === 'TimeoutError' ? 'timed out' : 'network error'}`;
         reasons.push(last);
         continue;
       }
       if (r.ok) {
         const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('') ?? '';
-        try { return { raw: JSON.parse(text), model }; } catch { last = `${model}: unreadable answer`; continue; }
+        try { const raw = JSON.parse(text); void saveModel(o.sql, model, { ok: true }); return { raw, model }; } catch { last = `${model}: unreadable answer`; continue; }
       }
       const msg = j?.error?.message ?? String(r.status);
       if ((r.status === 400 || r.status === 401 || r.status === 403) && /api.?key|API_KEY|has not been used|is disabled|permission/i.test(msg))
         throw new HttpError(503, 'The Gemini key isn\'t working. Check GEMINI_API_KEY in Supabase.');
       const cd = cooldownFor(r.status, j?.error);
-      if (cd) cooling.set(model, Date.now() + cd);
+      if (cd) rest(model, cd);
       else if (r.status === 400) refused.add(model);
       last = `${model}: ${msg.slice(0, 160)}`;
       reasons.push(`${model} ${r.status}: ${msg.slice(0, 70)}`);
@@ -230,7 +256,7 @@ export async function askAI(sql: Sql, userId: string | null, task: string, doc: 
     const t0 = Date.now();
     try {
       if (p === 'gemini') {
-        const r = await askGemini(doc, className, d, { ...o, deadline });
+        const r = await askGemini(doc, className, d, { ...o, deadline, sql });
         await logCall(sql, { userId, provider: p, model: r.model, task, ok: true, ms: Date.now() - t0, inChars, outChars: JSON.stringify(r.raw).length });
         return { ...r, provider: p };
       }

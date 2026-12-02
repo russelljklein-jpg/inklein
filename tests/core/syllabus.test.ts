@@ -40,7 +40,7 @@ describe('syllabus helpers', () => {
 });
 
 import { localGrading, looksLikeGrading, termsFor } from '../../supabase/functions/_shared/core/syllabus';
-import { backoffMinutes, cooldownFor, rankModels } from '../../supabase/functions/_shared/core/gemini';
+import { backoffMinutes, cooldownFor, rankModels, tryOrder } from '../../supabase/functions/_shared/core/gemini';
 
 describe('localGrading', () => {
   const cats = (t: string) => localGrading(t)?.categories.map(c => [c.name, c.weight]) ?? null;
@@ -93,7 +93,13 @@ describe('Gemini model choice', () => {
     const m = (name: string, methods = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: methods });
     expect(rankModels([m('gemini-2.0-flash-lite'), m('gemini-2.5-pro'), m('gemini-3-flash-preview'), m('gemini-2.5-flash'), m('gemini-2.5-flash-image'),
       m('gemini-flash-latest'), m('gemini-2.5-flash-lite'), m('gemini-1.5-flash'), m('text-embedding-004', ['embedContent']), m('gemini-2.0-flash-001')]))
-      .toEqual(['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite']);
+      .toEqual(['gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-3-flash-preview']);
+  });
+  it('tries the model that last worked first and skips resting ones', () => {
+    const ranked = ['a', 'a-lite', 'b', 'b-lite'];
+    expect(tryOrder(ranked, [], 0)).toEqual(ranked);
+    expect(tryOrder(ranked, [{ model: 'b-lite', coolUntil: 0, lastOk: 50 }, { model: 'a', coolUntil: 200, lastOk: 90 }], 100)).toEqual(['b-lite', 'a-lite', 'b']);
+    expect(tryOrder(ranked, [{ model: 'a', coolUntil: 50, lastOk: 90 }], 100)).toEqual(ranked);
   });
   it('rests a model for the right time', () => {
     expect(cooldownFor(503)).toBe(8000);

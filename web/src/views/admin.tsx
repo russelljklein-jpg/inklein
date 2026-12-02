@@ -153,8 +153,9 @@ function AiPanel() {
   const [u, setU] = useState<{ providers: string[]; usage: Usage[] } | null>(null);
   const [ev, setEv] = useState<{ total: EvalTotals; localOnly: EvalTotals; docs: EvalDoc[]; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { backend.fn<{ providers: string[]; usage: Usage[] }>('admin', '/ai', {}).then(setU).catch(e => toast((e as Error).message, { tone: 'error' })); }, []);
-  const run = async () => { setBusy(true); try { setEv(await backend.fn('admin', '/eval', {})); } catch (e) { toast((e as Error).message, { tone: 'error' }); } setBusy(false); };
+  const load = () => backend.fn<{ providers: string[]; usage: Usage[] }>('admin', '/ai', {}).then(setU).catch(e => toast((e as Error).message, { tone: 'error' }));
+  useEffect(() => { load(); }, []);
+  const run = async () => { setBusy(true); try { setEv(await backend.fn('admin', '/eval', {})); } catch (e) { toast((e as Error).message, { tone: 'error' }); } setBusy(false); load(); };
   return <>
     <div class="card pad stack">
       <h3>Providers</h3>

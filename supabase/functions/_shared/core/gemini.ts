@@ -9,14 +9,17 @@ export interface GModel { name: string; supportedGenerationMethods?: string[] }
 
 /** Used when the model list can't be fetched. Missing ones just answer 404 and get skipped. */
 export const FALLBACK_MODELS = [
-  'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite',
+  'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite',
 ];
 
 const SKIP = /(image|tts|audio|live|embed|thinking|-exp|computer|robot|native|learnlm|8b|preview-\d\d-\d\d|-\d{3}$)/;
 
-/** Flash text models from Google's list, best first: full before lite, stable before preview, newest first. */
+/**
+ * Flash text models from Google's list. Full and lite alternate (stable before preview, newest first in
+ * each), so a lite model, which has its own and usually larger free quota, is never more than one try away.
+ */
 export function rankModels(models: GModel[]): string[] {
-  return models
+  const all = models
     .map(m => ({ id: String(m.name ?? '').replace(/^models\//, ''), methods: m.supportedGenerationMethods ?? [] }))
     .filter(m => m.methods.includes('generateContent') && /^gemini-/.test(m.id) && /flash/.test(m.id) && !SKIP.test(m.id))
     .map(m => ({
@@ -26,8 +29,22 @@ export function rankModels(models: GModel[]): string[] {
       pre: /preview/.test(m.id),
     }))
     .filter(m => m.v >= 2)
-    .sort((a, b) => (+a.lite - +b.lite) || (+a.pre - +b.pre) || (b.v - a.v) || a.id.localeCompare(b.id))
-    .map(m => m.id);
+    .sort((a, b) => (+a.pre - +b.pre) || (b.v - a.v) || a.id.localeCompare(b.id));
+  const full = all.filter(m => !m.lite).map(m => m.id), lite = all.filter(m => m.lite).map(m => m.id);
+  return interleave(full, lite);
+}
+
+export function interleave(a: string[], b: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) out.push(a[i]); if (b[i]) out.push(b[i]); }
+  return out;
+}
+
+/** Try order for one request: the model that last worked first, then the ranked list, minus resting ones. */
+export function tryOrder(ranked: string[], state: { model: string; coolUntil: number; lastOk: number }[], now: number): string[] {
+  const resting = new Set(state.filter(s => s.coolUntil > now).map(s => s.model));
+  const good = state.filter(s => !resting.has(s.model) && s.lastOk > 0 && ranked.includes(s.model)).sort((a, b) => b.lastOk - a.lastOk)[0]?.model;
+  return [...new Set([good, ...ranked].filter((m): m is string => !!m && !resting.has(m)))];
 }
 
 /** How long (ms) to leave a model alone after an error. 0 means the error isn't about the model. */

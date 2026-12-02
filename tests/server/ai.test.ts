@@ -1,7 +1,7 @@
 // The AI layer: Gemini first, other providers only when they have a key, every attempt logged (`npm run test:db` first).
 import postgres from 'postgres';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { askAI, resetGeminiForTests } from '../../supabase/functions/_shared/docs';
+import { askAI, newInstanceForTests, resetGeminiForTests } from '../../supabase/functions/_shared/docs';
 import { estimateCost, providers } from '../../supabase/functions/_shared/ai';
 
 const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} });
@@ -61,6 +61,25 @@ describe('AI providers', () => {
   it('says busy (so the document is tried again later) when nobody answers', async () => {
     gemini = 'busy';
     await expect(askAI(db, null, 'test-busy', doc, 'Biology', d, { deadline: Date.now() + 20_000 })).rejects.toThrow(/busy/);
+  });
+
+  it('remembers across function runs which model is out of quota and which one worked', async () => {
+    const asked: string[] = [];
+    const f = async (input: string | URL | Request) => {
+      const u = new URL(String(input));
+      if (u.pathname === '/v1beta/models') return ok({ models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
+      const model = /models\/([^:]+):/.exec(u.pathname)![1];
+      asked.push(model);
+      if (model === 'gemini-2.5-flash') return new Response(JSON.stringify({ error: { message: 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 20 per day' } }), { status: 429 });
+      return ok({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
+    };
+    const dd = { fetch: f as typeof globalThis.fetch, sleep: async () => {} };
+    expect((await askAI(db, null, 'test-shared', doc, 'Biology', dd, { deadline: Date.now() + 20_000 })).model).toBe('gemini-2.5-flash-lite');
+    expect(asked).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+    await new Promise(r => setTimeout(r, 50));   // the state is saved in the background
+    newInstanceForTests(); asked.length = 0;
+    expect((await askAI(db, null, 'test-shared', doc, 'Biology', dd, { deadline: Date.now() + 20_000 })).model).toBe('gemini-2.5-flash-lite');
+    expect(asked).toEqual(['gemini-2.5-flash-lite']);
   });
 
   it('estimates cost from size', () => {
