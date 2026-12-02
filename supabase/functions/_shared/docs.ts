@@ -150,6 +150,7 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
   const refused = new Set<string>(o.exclude ?? []);
   const excluded = refused.size;
   let last = '', tried = 0;
+  const reasons: string[] = [];
   for (let pass = 0; pass < 3; pass++) {
     if (pass) {
       const wait = pass === 1 ? 3000 : 8000;
@@ -169,6 +170,7 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
       } catch (e) {
         cooling.set(model, Date.now() + 15_000);
         last = `${model}: ${(e as Error).name === 'TimeoutError' ? 'timed out' : 'network error'}`;
+        reasons.push(last);
         continue;
       }
       if (r.ok) {
@@ -182,10 +184,11 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
       if (cd) cooling.set(model, Date.now() + cd);
       else if (r.status === 400) refused.add(model);
       last = `${model}: ${msg.slice(0, 160)}`;
+      reasons.push(`${model} ${r.status}: ${msg.slice(0, 70)}`);
     }
   }
   if (tried > 0 && refused.size - excluded >= tried) throw new GeminiRejected(last);
-  throw new GeminiBusy(last || 'every Gemini model is resting after recent errors');
+  throw new GeminiBusy(reasons.length ? reasons.join(' | ').slice(0, 480) : 'every Gemini model is resting after recent errors');
 }
 
 async function aiCapped(sql: Sql, userId: string): Promise<boolean> {
@@ -348,7 +351,7 @@ export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?:
 }
 
 type Doc = { id: string; course_id: string; user_id: string; file_id: string; title: string | null; attempts: number; policy_sig: string | null; read_at: string | null; items: number };
-type Budget = { docs: number; geminiDown: boolean };
+type Budget = { docs: number; geminiDown: boolean; why: string };
 
 /**
  * Read due documents until `until` (epoch ms). Safe to run from several places at once: each document is
@@ -359,7 +362,7 @@ export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?:
   const out = { ran: 0, applied: [] as string[], added: 0 };
   const [flags] = await sql`select value from app_settings where key = 'features'`;
   if (!flags?.value?.syllabus_ai) return out;
-  const budget: Budget = { docs: o.maxDocs ?? 10, geminiDown: false };
+  const budget: Budget = { docs: o.maxDocs ?? 10, geminiDown: false, why: '' };
   while (Date.now() < o.until - 20_000 && budget.docs > 0) {
     const [doc] = await sql`update course_docs cd set status = 'reading', locked_until = now() + interval '4 minutes', updated_at = now()
       where cd.id = (
@@ -422,7 +425,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   const wantsPolicy = pol.method === 'unset' || ownsPolicy;
   const needsAi = schedule || (grading && wantsPolicy && !local);
 
-  let ai: Proposal | null = null, raw: unknown = null, aiOk = false;
+  let ai: Proposal | null = null, raw: unknown = null, aiOk = false, aiError = budget.geminiDown ? budget.why : '';
   const models: string[] = [];
   if (needsAi && !budget.geminiDown && !(await aiCapped(sql, userId))) {
     for (let ask = 0; ask < 2; ask++) {
@@ -439,7 +442,8 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
       } catch (e) {
         const busy = e instanceof GeminiBusy, config = e instanceof HttpError && e.status === 503;
         if (!busy && !config && !(e instanceof GeminiRejected)) throw e;
-        if (ask === 0 && (busy || config)) budget.geminiDown = true;
+        aiError = (e as Error).message;
+        if (ask === 0 && (busy || config)) { budget.geminiDown = true; budget.why = aiError; }
         if (ask === 0 && e instanceof GeminiRejected) aiOk = true;   // the file can't be read by Gemini: don't keep trying it
         break;
       }
@@ -478,7 +482,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
     // Gemini was busy (or the daily limit was reached): grading may already be set from the text; the rest waits.
     const capped = !budget.geminiDown && await aiCapped(sql, userId);
     if (sig) await sql`update course_docs set policy_sig = ${sig} where id = ${doc.id}`;
-    await later(capped ? minutesToTomorrow() : backoffMinutes(doc.attempts + 1), capped ? 'Daily document limit reached' : 'Gemini was busy', !capped);
+    await later(capped ? minutesToTomorrow() : backoffMinutes(doc.attempts + 1), capped ? 'Daily document limit reached' : `Gemini: ${aiError || 'busy'}`, !capped);
     return { applied, added };
   }
   await done({ status: 'read', modified, useful: !!(sig ?? (ownsPolicy ? doc.policy_sig : null)) || items > 0 || (text != null && schedule), items, sig });
