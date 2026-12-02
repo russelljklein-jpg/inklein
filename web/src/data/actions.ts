@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 /**
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
  * message if the server refuses. Reversible changes offer Undo.
@@ -208,6 +209,16 @@ export async function updateCourse(id: string, patch: Partial<Course>) {
   try { put(courses, await backend.update<Course>('courses', { id }, patch)); } catch (e) { put(courses, prev); fail(e); }
 }
 
+/** Delete a class the student added (Classroom classes are hidden instead). Its work and grades go with it. */
+export async function removeCourse(c: Course) {
+  if (c.source === 'classroom') return updateCourse(c.id, { hidden: true });
+  try {
+    await backend.remove('courses', { id: c.id });
+    await reload();
+    toast(`Deleted ${c.nickname ?? c.name}`);
+  } catch (e) { fail(e); }
+}
+
 export async function addCourse(name: string, color: string) {
   try {
     const c = await backend.insert<Course>('courses', { source: 'manual', name, color });
@@ -314,7 +325,7 @@ export async function removeSession(id: string) {
 // Google
 // ---------------------------------------------------------------------------
 
-export async function connectGoogle(service: 'classroom' | 'calendar' | 'drive', returnTo = '/settings/connections') {
+export async function connectGoogle(service: 'classroom' | 'calendar' | 'drive' | 'all', returnTo = '/settings/connections') {
   try {
     const { url } = await backend.fn<{ url: string }>('google', '/connect', { service, returnTo });
     backend.track('integration.connect_started', { service });
@@ -326,7 +337,29 @@ export async function disconnectGoogle(service: 'classroom' | 'calendar' | 'driv
   try { await backend.fn('google', '/disconnect', { service }); await reload(); toast('Disconnected'); } catch (e) { fail(e); }
 }
 
-export const syncing = { value: false };
+/** True while a sync Inklein started by itself is running (the "Updated…" line shows it). */
+export const syncing = signal(false);
+let lastAuto = 0, autoRetried = false;
+/**
+ * Quietly bring Classroom and Calendar up to date when the app opens, comes back after a while, or the
+ * student moves to another main page, but only when what's shown is getting old. Errors retry once.
+ */
+export async function autoSync(reason: 'open' | 'return' | 'page') {
+  const c = integrationFor('classroom');
+  if (!c || (c.status !== 'connected' && c.status !== 'failing')) return;
+  const age = Date.now() - (c.last_success_at ? +new Date(c.last_success_at) : 0);
+  if (age < (reason === 'page' ? 15 : 10) * 60_000 || Date.now() - lastAuto < 2 * 60_000 || syncing.value) return;
+  lastAuto = Date.now(); syncing.value = true;
+  try {
+    const r = await backend.fn<{ syllabus?: { reading: number } }>('sync', '', { auto: true });
+    await reload();
+    autoRetried = false;
+    if (r.syllabus?.reading) for (const s of [30, 90]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
+  } catch {
+    if (!autoRetried) { autoRetried = true; setTimeout(() => { lastAuto = 0; autoSync(reason); }, 60_000); }
+  } finally { syncing.value = false; }
+}
+
 export async function syncNow(services?: string[]) {
   try {
     const r = await backend.fn<{ classroom?: { status: string; error?: string }; syllabus?: { reading: number; needsDrive: boolean } }>('sync', '', { services });

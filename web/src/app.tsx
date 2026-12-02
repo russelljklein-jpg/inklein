@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz, notes } from './data/store';
-import { markRead, moveDevicePhoto } from './data/actions';
+import { autoSync, markRead, moveDevicePhoto } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
 import { page } from './lib/look';
@@ -84,6 +84,7 @@ function Shell() {
     if (r.parts[0] !== 'settings') lastPage.value = location.hash.slice(1) || '/';
     if (dash && !r.parts[0]) { let once = false; try { once = !!sessionStorage.getItem('inklein.dashOnce'); sessionStorage.setItem('inklein.dashOnce', '1'); } catch { /* fine */ } if (!once) go('/dashboard'); }
     scrollTo(0, 0); clearSelect();
+    autoSync('page');
     const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id);
   }, [key]);
   useEffect(() => {

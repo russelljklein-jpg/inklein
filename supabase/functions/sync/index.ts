@@ -64,7 +64,8 @@ serve('sync', async (req, sql, path) => {
     return json({ ran: done.length, due: due.length, sheets, docs });
   }
   const user = await requireUser(req, sql);
-  const b = await body<{ services?: string[] }>(req);
+  // auto: the app opened or came back and its data was stale. Same work, but document checks follow their usual schedule.
+  const b = await body<{ services?: string[]; auto?: boolean }>(req);
   const want = b.services?.length ? b.services : ['classroom', 'calendar'];
   const conns = await sql`select service from integrations where user_id = ${user.id} and status in ('connected', 'failing')`;
   const has = new Set(conns.map(c => c.service));
@@ -75,12 +76,12 @@ serve('sync', async (req, sql, path) => {
     out.calendar = await refreshCalendar(sql, user.id, d, a, z).then(r => ({ status: 'ok', ...r }), e => ({ status: 'error', error: (e as Error).message }));
     out.classTimes = await refreshClassTimes(sql, user.id).catch(() => null);
   }
-  await sql`insert into app_events (user_id, name) values (${user.id}, 'sync.manual')`;
+  await sql`insert into app_events (user_id, name) values (${user.id}, ${b.auto ? 'sync.auto' : 'sync.manual'})`;
   // Find course documents (syllabi, course expectations, calendars), then read them in the background so the sync answers right away.
   if (has.has('classroom')) await discoverDocs(sql, user.id, d);
   await sortUncategorized(sql, user.id).catch(() => 0);
   // Every document already read: has the teacher edited it? One Drive call each, no AI; edited ones get read below.
-  if (has.has('drive')) await checkDocs(sql, d, { userId: user.id, until: Date.now() + 23_000, now: true }).catch(() => 0);
+  if (has.has('drive')) await checkDocs(sql, d, { userId: user.id, until: Date.now() + (b.auto ? 10_000 : 23_000), now: !b.auto }).catch(() => 0);
   const docs = await docStatus(sql, user.id).catch(() => ({ reading: 0, needsDrive: false }));
   out.syllabus = docs;
   if (has.has('drive')) {

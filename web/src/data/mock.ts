@@ -73,11 +73,14 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       if (send?.onSent) setTimeout(send.onSent, 250);
       const b = (body ?? {}) as Record<string, string>;
       if (name === 'google' && path === '/connect') {
-        const i = snap.integrations.find(x => x.service === b.service);
-        const row = { service: b.service as 'classroom', status: 'connected' as const, scopes: [], google_email: 'alex@example.com', connected_at: iso(Date.now()), last_success_at: iso(Date.now()), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(Date.now()) };
-        if (i) Object.assign(i, row); else snap.integrations.push(row);
-        if (opts.empty && b.service === 'classroom') Object.assign(snap, seed(NOW, U, false), { profile: snap.profile, integrations: snap.integrations });
-        return { url: `#${b.returnTo ?? '/settings/connections'}?connected=${b.service}` } as T;
+        for (const svc of b.service === 'all' ? ['classroom', 'calendar', 'drive'] : [b.service]) {
+          const i = snap.integrations.find(x => x.service === svc);
+          const row = { service: svc as 'classroom', status: 'connected' as const, scopes: [], google_email: 'alex@example.com', connected_at: iso(Date.now()), last_success_at: iso(Date.now()), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(Date.now()) };
+          if (i) Object.assign(i, row); else snap.integrations.push(row);
+        }
+        if (opts.empty && (b.service === 'classroom' || b.service === 'all')) Object.assign(snap, seed(NOW, U, false), { profile: snap.profile, integrations: snap.integrations });
+        const back = b.returnTo ?? '/settings/connections';
+        return { url: `#${back}${back.includes('?') ? '&' : '?'}connected=${b.service}` } as T;
       }
       if (name === 'google' && path === '/disconnect') { const i = snap.integrations.find(x => x.service === b.service); if (i) i.status = 'disconnected'; return { ok: true } as T; }
       if (name === 'sync') { for (const i of snap.integrations) if (i.status === 'connected') i.last_success_at = iso(Date.now()); snap.runs.unshift({ id: id(), service: 'classroom', trigger: 'manual', status: 'ok', started_at: iso(Date.now()), finished_at: iso(Date.now()), stats: { created: 0 }, error: null }); return { classroom: { status: 'ok' } } as T; }

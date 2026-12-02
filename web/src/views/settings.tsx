@@ -1,7 +1,7 @@
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
 import { useRef, useState } from 'preact/hooks';
-import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
+import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
 import { courseColor, courseName, courseShort, visibleCourses } from '../lib/derive';
@@ -17,6 +17,7 @@ import { integrationFor } from '../data/actions';
 import { DEFAULT_WIDGETS, WIDGETS } from './dashboard';
 import { TermsText } from './onboarding';
 import { replayAll } from './tour';
+import { ClassTimes, meetingText } from './classtimes';
 
 const SECTIONS: [string, string][] = [['look', 'Look'], ['profile', 'Profile'], ['connections', 'Connections'], ['classes', 'Classes'], ['planning', 'Planning'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms']];
 
@@ -146,6 +147,7 @@ function SyncLog() {
 function Classes() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
+  const [times, setTimes] = useState<string | null>(null);
   const list = [...courses.value].sort((a, b) => Number(a.archived) - Number(b.archived) || courseName(a).localeCompare(courseName(b)));
   return (
     <div class="stack">
@@ -155,12 +157,17 @@ function Classes() {
             <ColorPick value={c.color} onChange={v => updateCourse(c.id, { color: v })} />
             <div class="grow" style={{ minWidth: 180 }}>
               <input class="input" value={c.nickname ?? ''} placeholder={c.name} aria-label={`Name for ${c.name}`} onChange={e => updateCourse(c.id, { nickname: (e.target as HTMLInputElement).value.trim() || null })} />
-              <p class="xs faint" style={{ marginTop: 4 }}>{c.source === 'classroom' ? `From Classroom: ${c.name}` : 'Added by you'}{c.archived ? ' · archived in Classroom' : ''}</p>
+              <p class="xs faint" style={{ marginTop: 4 }}>{c.source === 'classroom' ? `From Classroom: ${c.name}${c.last_seen_at ? `, synced ${ago(c.last_seen_at, now.value)}` : ''}` : 'Added by you'}{c.archived ? '. Archived in Classroom' : ''}</p>
+              <button class="link plain xs" style={{ marginTop: 2 }} onClick={() => setTimes(c.id)}>{meetingText(c.id) ? `Meets ${meetingText(c.id)}` : 'Add class times'}</button>
             </div>
             <input class="input" style={{ width: 130 }} value={c.term ?? ''} placeholder="Term" aria-label="Term" onChange={e => updateCourse(c.id, { term: (e.target as HTMLInputElement).value || null })} />
             <label class="row small muted" style={{ gap: 6 }}><Switch label={`Show ${courseName(c)}`} on={!c.hidden} onChange={v => updateCourse(c.id, { hidden: !v })} />Show</label>
+            {c.source !== 'classroom' && <button class="iconbtn" aria-label={`Delete ${courseName(c)}`} title="Delete this class" onClick={async () => {
+              if (await askConfirm(`Delete ${courseName(c)}?`, { body: 'Its assignments, grades and grading setup go too. This can\'t be undone.', ok: 'Delete class', danger: true })) removeCourse(c);
+            }}><Icon name="trash" /></button>}
           </div>
         ))}
+        {times && <ClassTimes courseId={times} onClose={() => setTimes(null)} />}
         {!list.length && <p class="small muted">No classes yet.</p>}
       </div>
       {adding ? <div class="row"><input class="input grow" value={name} placeholder="Class name" onInput={e => setName((e.target as HTMLInputElement).value)} /><button class="btn primary" disabled={!name.trim()} onClick={async () => { await addCourse(name.trim(), COURSE_COLORS[courses.value.length % COURSE_COLORS.length]); setName(''); setAdding(false); }}>Add</button><button class="btn ghost" onClick={() => setAdding(false)}>Cancel</button></div>

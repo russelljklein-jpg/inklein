@@ -216,6 +216,12 @@ html[data-look="bold"] .qa { border-radius: var(--r-sm); }
 .tour-tip::before { content: ""; position: absolute; left: calc(var(--ax) - 7px); width: 14px; height: 14px; background: inherit; transform: rotate(45deg); }
 .tour-tip.below::before { top: -7px; }
 .tour-tip.above::before { bottom: -7px; }
+.tour-tip.pinned::before { display: none; }
+.tour-prog { display: flex; align-items: center; gap: 5px; margin-bottom: 8px; }
+.tour-prog i { width: 18px; height: 4px; border-radius: 2px; background: var(--line-2); transition: background .25s; }
+.tour-prog i.on { background: var(--accent); }
+.tour-skip { margin-left: auto; font-size: 12.5px; font-weight: 650; color: var(--ink-3); }
+.tour-skip:hover { color: var(--ink); }
 .tour-tip b { display: block; font: var(--display-weight) 18px/1.2 var(--font-display); letter-spacing: var(--display-tracking); }
 .tour-tip p { margin: 4px 0 10px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 html[data-look="bold"] .tour-tip b { font-size: 22px; }

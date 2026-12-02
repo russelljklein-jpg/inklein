@@ -5,6 +5,7 @@ import './lib/look';
 import { App } from './app';
 import { backend, pinNow, reload, setBackend, user } from './data/store';
 import type { Backend } from './data/backend';
+import { autoSync } from './data/actions';
 
 async function makeBackend(): Promise<Backend> {
   // The mock backend is only compiled into test builds (VITE_MOCK=1); production builds drop this branch.
@@ -41,10 +42,10 @@ async function boot() {
   backend.onAuthChange(u => { const was = user.value?.id ?? null; if ((u?.id ?? null) === was) return; user.value = u; if (u) reload(); });
   const u = await backend.currentUser();
   user.value = u;
-  if (u) await reload();
+  if (u) { await reload(); autoSync('open'); }
   // Pick up background sync results while the app is open.
   let last = Date.now();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user.value && Date.now() - last > 120_000) { last = Date.now(); reload(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user.value && Date.now() - last > 120_000) { last = Date.now(); reload().then(() => autoSync('return')); } });
   setInterval(() => { if (document.visibilityState === 'visible' && user.value) { last = Date.now(); reload(); } }, 5 * 60_000);
   render(<App />, root);
 }

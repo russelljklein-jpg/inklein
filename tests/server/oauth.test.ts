@@ -52,6 +52,16 @@ describe('connecting Google', () => {
     expect(r.ok).toBe(false);
     expect((await q`select status, last_error from integrations where user_id = ${U} and service = 'classroom'`)[0]).toMatchObject({ status: 'awaiting' });
   });
+  it('connects everything on one Google screen, and still connects what was allowed when some boxes are left unchecked', async () => {
+    const url = new URL(await startConnect(sql, { id: U, email: null }, 'all', '/onboarding', cfg, 'cid'));
+    const scopes = url.searchParams.get('scope')!.split(' ');
+    expect(scopes).toEqual(expect.arrayContaining(['https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/drive.readonly']));
+    const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url.toString()), code: 'good' }), g.deps(), cfg);   // the fake grants Classroom only
+    expect(r).toMatchObject({ ok: true, services: ['classroom'] });
+    expect(r.redirect).toContain('error=partial');
+    expect(Object.fromEntries((await q`select service, status from integrations where user_id = ${U}`).map(x => [x.service, x.status])))
+      .toMatchObject({ classroom: 'connected', calendar: 'awaiting', drive: 'awaiting' });
+  });
   it('a school admin block is recorded as restricted', async () => {
     const url = await startConnect(sql, { id: U, email: null }, 'calendar', null, cfg, 'cid');
     const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url), error: 'admin_policy_enforced' }), g.deps(), cfg);

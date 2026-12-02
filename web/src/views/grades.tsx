@@ -1,4 +1,5 @@
 /** Grades: the current grade up front, then exactly how it was calculated, then every item behind it. */
+import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, deleteCategory, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
@@ -136,7 +137,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
                       <td class="hide-sm">{cat?.name ?? <span class="faint">None</span>}{g.engine.method === 'standards' && cat ? <span class="faint"> ({fmt(cat.multiplier ?? 1)}×)</span> : null}</td>
                       <td class="hide-sm faint">{a && (a.due_at || a.due_date) ? dayLabel(a.due_date ?? localDate(a.due_at!, tz.value), today.value) : ''}</td>
                       <td><StatusBadge it={it} source={gr?.source} /></td>
-                      <td class="r">{a?.link && <a class="row-open" href={a.link} target="_blank" rel="noopener" aria-label={`Open ${it.title} in Classroom`} title="Open in Classroom" onClick={e => e.stopPropagation()}><Icon name="external" /></a>}</td>
+                      <td class="r">{a?.link && <a class="row-open" href={a.link} target="_blank" rel="noopener" aria-label={`Open ${it.title} in Classroom`} title="Open in Classroom" onClick={e => { e.stopPropagation(); openBeside(a.link!, e); }}><Icon name="external" /></a>}</td>
                     </tr>
                   );
                 })}

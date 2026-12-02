@@ -7,12 +7,13 @@ import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
 import { pctText } from '@core/priority';
-import { okAfterDue, setDone, syncNow, updateAssignment } from '../data/actions';
+import { okAfterDue, setDone, syncNow, syncing, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
 import { courseById, courseColor, courseGrades, courseShort, lastSync, syncProblem, today, visibleCourses } from '../lib/derive';
 import { addDays, ago, clock, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
 import { attachSortable } from '../lib/drag';
+import { openBeside } from '../lib/side';
 import { capture, play } from '../lib/motion';
 import { buildPlan, dayLoad, daysLoad, naturalDay, rows, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
@@ -154,7 +155,8 @@ export function SyncLine() {
     el.animate([{ transform: `rotate(${turned * 360}deg)` }, { transform: 'rotate(360deg)' }], { duration: 300 + (1 - turned) * 400, easing: 'cubic-bezier(.2, .8, .2, 1)' });
     setBusy(false);
   };
-  return <button class="updated" onClick={go} aria-live="polite"><span ref={icon} class="sync-ico"><Icon name="sync" /></span><span key={busy ? 'b' : 'i'} class="fade-in">{busy ? 'Syncing with Classroom…' : `Updated ${ago(lastSync.value, now.value)}`}</span></button>;
+  const on = busy || syncing.value;
+  return <button class={'updated' + (syncing.value && !busy ? ' auto' : '')} onClick={go} aria-live="polite"><span ref={icon} class="sync-ico"><Icon name="sync" /></span><span key={on ? 'b' : 'i'} class="fade-in">{on ? 'Syncing with Classroom…' : `Updated ${ago(lastSync.value, now.value)}`}</span></button>;
 }
 
 function Filters() {
@@ -324,7 +326,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
       {!done ? <Stats r={r} /> : <span />}
       {!done && <span class="handle" data-handle role="button" aria-label={`Drag ${a.title} to another day`} title="Drag to move"><i /><i /><i /></span>}
       <span class={'t-hover' + (a.link ? ' has-link' : '')}>
-        {a.link && <a class="hbtn" href={a.link} target="_blank" rel="noopener" title="Open in Classroom" onClick={e => e.stopPropagation()}><Icon name="external" />Classroom</a>}
+        {a.link && <a class="hbtn" href={a.link} target="_blank" rel="noopener" title="Open in Classroom, beside Inklein" onClick={e => { e.stopPropagation(); openBeside(a.link!, e); }}><Icon name="external" />Classroom</a>}
         <button class="hbtn" aria-label={`More for ${a.title}`} onClick={e => { e.stopPropagation(); openMenu(e, assignmentMenu(a)); }}><Icon name="more" /></button>
       </span>
     </div>

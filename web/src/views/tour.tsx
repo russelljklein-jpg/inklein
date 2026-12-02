@@ -19,7 +19,7 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.task:not(.done) .handle', title: 'Drag to move', text: 'Drag ≡ to another day or up and down the list. The due date never changes.' },
     { sel: '.task:not(.done) .t-stats', title: 'Time and grade', text: 'How long it takes (and how hard), and how much of the class grade it\'s worth.' },
     { sel: '.day-load', title: 'How busy each day is', text: 'The bars fill as a day fills up. Red means a heavy day.' },
-    { sel: '.fab', title: 'Add things', text: 'Add your own task, or a folder for the parts of a big assignment.' },
+    { sel: '.fab', title: 'Add things', text: 'Add your own task, a note, or a folder for the parts of a big assignment.' },
   ],
   calendar: [
     { sel: '.cal-allday', title: 'Due dates', text: 'Everything due that day. Check them off here and Today updates too.' },
@@ -34,6 +34,10 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.cats', title: 'Each category', text: 'What each part of the grade is, and how much it counts.' },
     { sel: '.whatif', title: 'What if', text: 'Slide or type a score on work that isn\'t graded yet. Your real grade doesn\'t change.' },
     { sel: '.class-hero .iconbtn', title: 'Teacher\'s own gradebook', text: 'Link a Google Sheet or website, or paste grades copied from it.' },
+  ],
+  notes: [
+    { sel: '.notes-side', title: 'Folders', text: 'A folder holds the parts of a big job (its tasks) and its notes. Tap one to see both.' },
+    { sel: '.notes-tools .btn.primary, .fab', title: 'Write a note', text: 'It saves as you type. Give it a color, a class or a folder from the note itself.' },
   ],
   insights: [
     { sel: '.gchart', title: 'Grades over time', text: 'Drag along the chart to see each class on that day.' },
@@ -81,21 +85,27 @@ export function TourHost() {
   }, [t?.key, t?.i]);
   if (!t || !step || !rect) return null;
   function next() { if (!t) return; if (t.i + 1 < steps.length) tour.value = { ...t, i: t.i + 1 }; else finish(); }
+  function back() { if (t && t.i > 0) tour.value = { ...t, i: t.i - 1 }; }
   function finish() { if (t) markSeen(t.key); tour.value = null; setRect(null); }
-  const pad = 6, below = rect.bottom + 190 < innerHeight;
-  const tipW = Math.min(320, innerWidth - 24);
-  const left = Math.min(Math.max(12, rect.left + rect.width / 2 - tipW / 2), innerWidth - tipW - 12);
+  // Keep the whole tip on screen: below the thing if it fits, else above, else pinned to the bottom.
+  const pad = 6, tipH = 200, bottomBar = 80;
+  const below = rect.bottom + pad + 12 + tipH < innerHeight - bottomBar, above = rect.top - pad - 12 - tipH > 8;
+  const pinned = !below && !above;
+  const tipW = Math.min(340, innerWidth - 24);
+  const left = pinned ? (innerWidth - tipW) / 2 : Math.min(Math.max(12, rect.left + rect.width / 2 - tipW / 2), innerWidth - tipW - 12);
   const arrow = Math.min(Math.max(18, rect.left + rect.width / 2 - left), tipW - 18);
+  const place = pinned ? { bottom: bottomBar + 12 } : below ? { top: rect.bottom + pad + 12 } : { bottom: innerHeight - rect.top + pad + 12 };
   return (
     <div class="tour" role="dialog" aria-label={step.title} aria-live="polite">
       <div class="tour-spot" style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }} />
-      <div class={'tour-tip ' + (below ? 'below' : 'above')} key={t.key + t.i} style={{ left, width: tipW, ...(below ? { top: rect.bottom + pad + 12 } : { bottom: innerHeight - rect.top + pad + 12 }), '--ax': arrow + 'px' }}>
+      <div class={'tour-tip ' + (pinned ? 'pinned' : below ? 'below' : 'above')} key={t.key + t.i} style={{ left, width: tipW, ...place, '--ax': arrow + 'px' }}>
+        <div class="tour-prog" aria-label={`Step ${t.i + 1} of ${steps.length}`}>{steps.map((_, k) => <i key={k} class={k <= t.i ? 'on' : ''} />)}<button class="tour-skip" onClick={finish}>Skip</button></div>
         <b>{step.title}</b>
         <p>{step.text}</p>
         <div class="row">
-          <span class="xs faint grow">{t.i + 1} of {steps.length}</span>
-          <button class="btn small ghost" onClick={finish}>Skip tour</button>
-          <button class="btn small primary" onClick={next} autoFocus>{t.i + 1 < steps.length ? 'Next' : 'Got it'}</button>
+          {t.i > 0 ? <button class="btn small" onClick={back}>Back</button> : <span />}
+          <span class="grow" />
+          <button class="btn small primary" onClick={next} autoFocus>{t.i + 1 < steps.length ? 'Continue' : 'Finish'}</button>
         </div>
       </div>
     </div>

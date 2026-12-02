@@ -1,8 +1,9 @@
 /** First run: about you, connect Classroom, see what was found and what's missing, optionally connect Calendar. Every step can be skipped. */
 import { useEffect, useState } from 'preact/hooks';
 import { connectGoogle, updateProfile } from '../data/actions';
-import { assignments, backend, profile, reload, runs } from '../data/store';
-import { courseGrades, courseName, missingInfo, visibleCourses, classroom, calendarConn } from '../lib/derive';
+import { assignments, backend, meetings, profile, reload, runs } from '../data/store';
+import { startTour } from './tour';
+import { courseGrades, courseName, missingInfo, visibleCourses, classroom } from '../lib/derive';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
@@ -32,23 +33,33 @@ export function SignIn() {
 }
 
 export function Onboarding() {
-  const step = Number(route.value.query.get('step') ?? (route.value.query.get('connected') === 'classroom' ? 2 : 0));
-  const set = (n: number) => setQuery({ step: String(n), connected: null, error: null });
-  const finish = async () => { await updateProfile({ onboarding: { ...(profile.value?.onboarding ?? {}), done: true } }); backend.track('onboarding.done'); go('/'); };
+  const q = route.value.query;
+  const step = Number(q.get('step') ?? (q.get('connected') ? 2 : 0));
+  const set = (n: number) => setQuery({ step: String(n), connected: null, error: null, service: null });
+  const finish = async (tour: boolean) => {
+    await updateProfile({ onboarding: { ...(profile.value?.onboarding ?? {}), done: true } });
+    backend.track('onboarding.done', { tour });
+    go('/');
+    if (tour) setTimeout(() => startTour('today'), 900);
+  };
+  const err = q.get('error'), missed = (q.get('service') ?? '').split(',').filter(Boolean);
   return (
     <div class="center">
       <div class="onb">
         <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
-        <div class="steps" aria-hidden="true">{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
+        <div class="steps" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step + 1} aria-label={`Step ${step + 1} of 4`}>{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
         {step === 0 && <About next={() => set(1)} />}
-        {step === 1 && <Classroom next={() => set(2)} skip={() => set(3)} />}
+        {step === 1 && <Connect next={() => set(2)} skip={() => set(3)} />}
         {step === 2 && <Found next={() => set(3)} />}
-        {step === 3 && <CalendarStep finish={finish} />}
-        {route.value.query.get('error') && <Callout tone="bad">{route.value.query.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet. You can keep going and add work yourself; Settings → Connections explains what to send IT.' : 'That connection didn\'t finish. You can try again or skip for now.'}</Callout>}
+        {step === 3 && <Ready finish={finish} />}
+        {err && <Callout tone={err === 'partial' ? 'warn' : 'bad'}>{err === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet. You can keep going and add work yourself; Settings, Connections explains what to send IT.'
+          : err === 'partial' ? <>Some boxes were left unchecked, so {missed.map(m => NAMES[m] ?? m).join(' and ') || 'part of it'} isn't connected. <button class="link" onClick={() => connectGoogle('all', '/onboarding?step=2')}>Try again</button> and check every box, or carry on without it.</>
+          : 'That connection didn\'t finish. You can try again or skip for now.'}</Callout>}
       </div>
     </div>
   );
 }
+const NAMES: Record<string, string> = { classroom: 'Classroom', calendar: 'Calendar', drive: 'Drive' };
 
 function About({ next }: { next: () => void }) {
   const p = profile.value!;
@@ -56,28 +67,37 @@ function About({ next }: { next: () => void }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Welcome. First, a little about you.</h1><p class="muted">This takes about a minute. You can change anything later.</p></div>
+      <div class="stack" style={{ gap: 6 }}><h1>Welcome to Inklein</h1><p class="muted">Your classes, work and grades in one place, kept up to date for you. Setup takes about a minute.</p></div>
       <div class="card pad stack">
         <label class="field"><span>What should we call you?</span><input class="input" value={name} onInput={e => setName((e.target as HTMLInputElement).value)} /></label>
         <label class="field"><span>Graduation year (optional)</span><input class="input num" type="number" style={{ width: 140 }} value={year} onInput={e => setYear((e.target as HTMLInputElement).value)} /></label>
-        <p class="small muted">Time zone: {tz}. Deadlines are shown in this time zone.</p>
+        <p class="small muted">Time zone: {tz}. Deadlines show in this time zone.</p>
       </div>
       <div class="row"><span class="grow" /><button class="btn primary" onClick={async () => { await updateProfile({ display_name: name.trim() || p.display_name, grad_year: Number(year) || null, timezone: tz }); next(); }}>Continue</button></div>
     </>
   );
 }
 
-function Classroom({ next, skip }: { next: () => void; skip: () => void }) {
+/** One Google screen for everything, with what each part can and can't do spelled out first. */
+function Connect({ next, skip }: { next: () => void; skip: () => void }) {
   const c = classroom.value;
+  const [pick, setPick] = useState(false);
   useEffect(() => { if (c?.status === 'connected') next(); }, [c?.status]);
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Connect Google Classroom</h1><p class="muted">Imports your classes, work and grades, and checks for changes about once an hour.</p></div>
-      <div class="card pad stack" style={{ gap: 8 }}>
-        <p class="small"><b>It can:</b> read your classes, assignments, materials, and your own submissions and grades.</p>
-        <p class="small"><b>It can't:</b> see classmates' work, post, turn anything in, or change anything in Classroom.</p>
+      <div class="stack" style={{ gap: 6 }}><h1>Connect your Google account</h1><p class="muted">One step brings in your classes, deadlines, calendar and syllabi. Everything is read-only except Inklein's own study calendar.</p></div>
+      <div class="card pad perms">
+        <div><Icon name="classroom" /><span><b>Classroom</b><small>Reads your classes, assignments, materials and your own grades. Can't see classmates' work, post, or turn anything in.</small></span></div>
+        <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
+        <div><Icon name="drive" /><span><b>Drive</b><small>Opens the syllabus and course expectations your teachers share, to set up grading and add due dates. Nothing else is read.</small></span></div>
+        <p class="xs faint">Only the course document itself is sent to Google's Gemini to read it, never your grades or name. Disconnect any part in Settings.</p>
       </div>
-      <div class="row"><button class="btn ghost" onClick={skip}>Skip for now</button><span class="grow" /><button class="btn primary" onClick={() => connectGoogle('classroom', '/onboarding?step=2')}><Icon name="google" />Connect Classroom</button></div>
+      {pick && <div class="card pad stack" style={{ gap: 8 }}>
+        <p class="small muted">Rather connect one at a time? Start with Classroom; add the others later in Settings, Connections.</p>
+        <button class="btn" onClick={() => connectGoogle('classroom', '/onboarding?step=2')}><Icon name="classroom" />Connect Classroom only</button>
+      </div>}
+      <div class="row"><button class="btn ghost" onClick={skip}>Skip for now</button>{!pick && <button class="btn ghost" onClick={() => setPick(true)}>Choose what to connect</button>}<span class="grow" />
+        <button class="btn primary" onClick={() => connectGoogle('all', '/onboarding?step=2')}><Icon name="google" />Connect Google</button></div>
     </>
   );
 }
@@ -86,46 +106,50 @@ function Found({ next }: { next: () => void }) {
   const [tries, setTries] = useState(0);
   const running = !runs.value.length || runs.value[0].status === 'running';
   useEffect(() => {
-    if (!running || tries > 25) return;
+    if ((!running && tries > 6) || tries > 30) return;
     const t = setTimeout(async () => { await reload(); setTries(x => x + 1); }, 2500);
     return () => clearTimeout(t);
   }, [tries, running]);
   const list = visibleCourses.value;
   const total = assignments.value.length;
+  const fromDocs = assignments.value.filter(a => a.source === 'syllabus').length;
+  const setUp = list.filter(c => !missingInfo(c.id).some(m => m.key === 'policy')).length;
+  const times = new Set(meetings.value.map(m => m.course_id)).size;
   const err = runs.value[0]?.status === 'error' ? runs.value[0].error : null;
+  const busy = running && tries <= 30;
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>{running && tries <= 25 ? 'Importing your classes…' : `Found ${list.length} class${list.length === 1 ? '' : 'es'} and ${total} assignment${total === 1 ? '' : 's'}`}</h1>
-        <p class="muted">{running && tries <= 25 ? 'This usually takes under a minute.' : 'Here\'s what was found and what\'s missing. You can fill gaps later from each class.'}</p></div>
+      <div class="stack" style={{ gap: 6 }}><h1>{busy ? 'Bringing in your classes…' : `Found ${list.length} class${list.length === 1 ? '' : 'es'} and ${total} assignment${total === 1 ? '' : 's'}`}</h1>
+        <p class="muted">{busy ? 'This usually takes under a minute. Syllabi keep being read in the background after this.' : 'Here\'s what Inklein set up. Anything marked can be finished from the class later.'}</p></div>
       {err && <Callout tone="bad">{err}</Callout>}
+      {!busy && list.length > 0 && <div class="onb-facts">
+        <span><b>{setUp}</b> of {list.length} with grading set up</span>
+        <span><b>{fromDocs}</b> due dates from syllabi</span>
+        <span><b>{times}</b> with class times</span>
+      </div>}
       <div class="found">
         {list.map(c => {
           const n = assignments.value.filter(a => a.course_id === c.id).length, miss = missingInfo(c.id), g = courseGrades.value.get(c.id);
           return <div key={c.id}><span class="dot" style={{ '--c': c.color }} /><span class="grow"><b>{courseName(c)}</b><br /><span class="xs muted">{n} assignment{n === 1 ? '' : 's'}{g?.hasGrades ? ', grades found' : ''}</span></span>
             {miss.length > 0 && <span class="badge warn">{miss.length} to set up</span>}</div>;
         })}
-        {!list.length && !running && <p class="small muted">No classes found. Check you connected your school account, or add classes yourself.</p>}
+        {!list.length && !busy && <p class="small muted">No classes found. Check you connected your school account, or add classes yourself.</p>}
       </div>
-      {list.some(c => missingInfo(c.id).some(m => m.key === 'policy')) && <p class="small muted">Classes marked “to set up” show an estimate until you add how they're graded.</p>}
-      <div class="row"><span class="grow" /><button class="btn primary" onClick={next}>Continue</button></div>
+      <div class="row"><span class="grow" /><button class="btn primary" onClick={next}>{busy ? 'Continue in the background' : 'Continue'}</button></div>
     </>
   );
 }
 
-function CalendarStep({ finish }: { finish: () => void }) {
-  const c = calendarConn.value;
+function Ready({ finish }: { finish: (tour: boolean) => void }) {
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Add Google Calendar? (optional)</h1><p class="muted">So study times fit around practices and appointments.</p></div>
-      {c?.status === 'connected' ? <Callout icon="check">Google Calendar is connected.</Callout> : (
-        <div class="card pad stack" style={{ gap: 8 }}>
-          <p class="small"><b>It reads</b> events from the calendars you pick.</p>
-          <p class="small"><b>It writes</b> only to a new “Inklein study plan” calendar, never to your other calendars.</p>
-        </div>
-      )}
-      <div class="row"><button class="btn ghost" onClick={finish}>{c?.status === 'connected' ? 'Go to dashboard' : 'Skip'}</button><span class="grow" />
-        {c?.status !== 'connected' && <button class="btn primary" onClick={() => connectGoogle('calendar', '/onboarding?step=3')}><Icon name="google" />Connect Calendar</button>}
-        {c?.status === 'connected' && <button class="btn primary" onClick={finish}>Finish</button>}</div>
+      <div class="stack" style={{ gap: 6 }}><h1>You're set</h1><p class="muted">Inklein keeps checking Classroom, your calendar and your syllabi, so new work and changed deadlines show up by themselves.</p></div>
+      <div class="card pad stack" style={{ gap: 6 }}>
+        <p class="small"><b>Today</b> is your list, sorted by day. Check things off, drag them to another day.</p>
+        <p class="small"><b>Grades</b> shows each class's grade and how it's worked out.</p>
+        <p class="small"><b>Notes</b> holds quick notes and your folders.</p>
+      </div>
+      <div class="row"><button class="btn ghost" onClick={() => finish(false)}>Start using Inklein</button><span class="grow" /><button class="btn primary" onClick={() => finish(true)}>Show me around</button></div>
     </>
   );
 }

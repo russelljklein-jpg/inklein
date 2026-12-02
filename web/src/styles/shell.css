@@ -165,3 +165,4 @@ html[data-look="glass"] .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inse
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes fade { from { opacity: 0; } }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; animation-timing-function: var(--ease); }
+.updated.auto .sync-ico { display: inline-grid; animation: js-spin 1s linear infinite; }

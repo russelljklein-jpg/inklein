@@ -10,6 +10,7 @@ import { startConnect, finishConnect, disconnect, finishSignin, startSignin, tak
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect } from '../_shared/db.ts';
+import { refreshClassTimes } from '../_shared/classtimes.ts';
 import { discoverDocs, runDocJobs } from '../_shared/docs.ts';
 
 // Google sends people back to Inklein's own address (so its screens can name Inklein), which forwards here.
@@ -34,15 +35,15 @@ serve('google', async (req, sql, path) => {
     const r = await finishConnect(sql, params, d, cfg());
     if (r.ok && r.userId) {
       // First import starts now, in the background, so the student lands on a page that's already filling in.
-      const uid = r.userId, svc = r.service;
+      const uid = r.userId, svcs = r.services ?? [];
       background((async () => {
         const s = connect();
         try {
           const until = Date.now() + 140_000;
-          if (svc === 'classroom') await syncClassroom(s, uid, 'connect', d);
-          if (svc === 'calendar') await refreshCalendar(s, uid, d, new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5));
+          if (svcs.includes('classroom')) await syncClassroom(s, uid, 'connect', d);
+          if (svcs.includes('calendar')) { await refreshCalendar(s, uid, d, new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5)); await refreshClassTimes(s, uid).catch(() => {}); }
           // Classroom or Drive just connected: find every class's syllabus, course expectations and calendars, and read them.
-          if (svc === 'classroom' || svc === 'drive') {
+          if (svcs.includes('classroom') || svcs.includes('drive')) {
             await discoverDocs(s, uid, d);
             await runDocJobs(s, d, { until, userId: uid }).catch(() => {});
           }
@@ -52,8 +53,9 @@ serve('google', async (req, sql, path) => {
     return new Response(null, { status: 302, headers: { location: r.redirect } });
   }
   const user = await requireUser(req, sql);
-  const b = await body<{ service?: Service; returnTo?: string }>(req);
-  if (!b.service || !SERVICES.includes(b.service)) throw new HttpError(400, 'Unknown service.');
+  const b = await body<{ service?: Service | 'all'; returnTo?: string }>(req);
+  if (path === '/connect' && b.service === 'all') return json({ url: await startConnect(sql, user, 'all', b.returnTo ?? null, cfg(), env('GOOGLE_CLIENT_ID')) });
+  if (!b.service || b.service === 'all' || !SERVICES.includes(b.service)) throw new HttpError(400, 'Unknown service.');
   if (path === '/connect') return json({ url: await startConnect(sql, user, b.service, b.returnTo ?? null, cfg(), env('GOOGLE_CLIENT_ID')) });
   if (path === '/disconnect') { await disconnect(sql, user.id, b.service, defaultDeps()); return json({ ok: true }); }
   throw new HttpError(404, 'Not found');
