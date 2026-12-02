@@ -74,7 +74,7 @@ function scoreCell(c: string): { earned: number; possible?: number } | null {
  * Grades from a Google Sheet exported as CSV. Two layouts:
  *  - one row per assignment ("Quiz 3, 18, 20" or "Quiz 3, 18/20"), read like pasted text;
  *  - one column per assignment with a single row of your scores (and optionally an "Out of" row).
- * A sheet with more than one student's row of scores is refused: Kestrel only reads your own grades.
+ * A sheet with more than one student's row of scores is refused: Inklein only reads your own grades.
  */
 export function parseSheet(csv: string): Pasted[] {
   const rows = parseCsv(csv);
@@ -87,7 +87,7 @@ export function parseSheet(csv: string): Pasted[] {
     if (cols.length >= 3) {
       const outOf = below.find(r => OUT_OF_ROW.test(r[0] ?? ''));
       const data = below.filter(r => r !== outOf && cols.filter(c => r[c.i] && scoreCell(r[c.i])).length >= Math.max(2, Math.ceil(cols.length / 2)));
-      if (data.length > 1) throw new SheetError('This sheet has more than one student\'s grades. Kestrel only reads a sheet with just yours.', 'multiple_students');
+      if (data.length > 1) throw new SheetError('This sheet has more than one student\'s grades. Inklein only reads a sheet with just yours.', 'multiple_students');
       if (!data.length) return [];
       const out: Pasted[] = [];
       for (const c of cols) {

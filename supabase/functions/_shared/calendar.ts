@@ -1,6 +1,6 @@
 /**
  * Google Calendar: read the student's chosen calendars, and keep study sessions in one calendar
- * that Kestrel creates and owns (so it can never touch anything else). Each event carries the
+ * that Inklein creates and owns (so it can never touch anything else). Each event carries the
  * session id, so pushing twice never makes duplicates.
  */
 import { logError, type Sql } from './db.ts';
@@ -8,7 +8,8 @@ import { accessToken, allPages, gfetch, GoogleError, type Deps } from './google.
 import { env } from './env.ts';
 
 const API = 'https://www.googleapis.com/calendar/v3';
-export const APP_CALENDAR = 'Kestrel study plan';
+export const APP_CALENDAR = 'Inklein study plan';
+const CAL_ABOUT = 'Work sessions planned in Inklein. Edit them in Inklein; changes here are replaced on the next sync.';
 
 interface GCal { id: string; summary?: string; summaryOverride?: string; primary?: boolean; backgroundColor?: string; accessRole?: string }
 interface GEvent { id: string; summary?: string; status?: string; htmlLink?: string; location?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; extendedProperties?: { private?: Record<string, string> } }
@@ -69,10 +70,17 @@ export async function refreshCalendar(sql: Sql, userId: string, d: Deps, from: D
 async function appCalendarId(sql: Sql, userId: string, token: string, d: Deps, tz: string): Promise<string> {
   const [row] = await sql`select calendar_id from calendars where user_id = ${userId} and is_app`;
   if (row) {
-    try { await gfetch(`${API}/calendars/${encodeURIComponent(row.calendar_id)}`, token, d); return row.calendar_id; }
+    try {
+      const cur = await gfetch<{ summary?: string }>(`${API}/calendars/${encodeURIComponent(row.calendar_id)}`, token, d);
+      if (cur.summary && cur.summary !== APP_CALENDAR) {   // made before the rename to Inklein
+        await gfetch(`${API}/calendars/${encodeURIComponent(row.calendar_id)}`, token, d, { method: 'PATCH', body: JSON.stringify({ summary: APP_CALENDAR, description: CAL_ABOUT }) }).catch(() => null);
+        await sql`update calendars set summary = ${APP_CALENDAR} where user_id = ${userId} and calendar_id = ${row.calendar_id}`;
+      }
+      return row.calendar_id;
+    }
     catch (e) { if (!(e instanceof GoogleError && e.status === 404)) throw e; await sql`delete from calendars where user_id = ${userId} and calendar_id = ${row.calendar_id}`; }
   }
-  const cal = await gfetch<{ id: string }>(`${API}/calendars`, token, d, { method: 'POST', body: JSON.stringify({ summary: APP_CALENDAR, timeZone: tz, description: 'Work sessions planned in Kestrel. Edit them in Kestrel; changes here are replaced on the next sync.' }) });
+  const cal = await gfetch<{ id: string }>(`${API}/calendars`, token, d, { method: 'POST', body: JSON.stringify({ summary: APP_CALENDAR, timeZone: tz, description: CAL_ABOUT }) });
   await sql`insert into calendars (user_id, calendar_id, summary, is_app, included) values (${userId}, ${cal.id}, ${APP_CALENDAR}, true, false)
     on conflict (user_id, calendar_id) do update set is_app = true`;
   return cal.id;
@@ -99,7 +107,7 @@ export async function pushSessions(sql: Sql, userId: string, d: Deps): Promise<{
         summary: s.course ? `${s.title} (${s.course})` : s.title,
         description: [s.link ? `Classroom: ${s.link}` : '', appUrl ? `Plan: ${appUrl}` : ''].filter(Boolean).join('\n'),
         start: { dateTime: new Date(s.starts_at).toISOString() }, end: { dateTime: new Date(s.ends_at).toISOString() },
-        extendedProperties: { private: { kestrelSession: s.id } },
+        extendedProperties: { private: { kestrelSession: s.id } },   // key kept from the original name: existing events carry it
       };
       const ev = bySession.get(s.id);
       let eventId: string;
@@ -112,7 +120,7 @@ export async function pushSessions(sql: Sql, userId: string, d: Deps): Promise<{
       }
       await sql`update study_sessions set gcal_event_id = ${eventId}, gcal_synced_at = now() where id = ${s.id}`;
     }
-    // Anything left in Kestrel's own calendar with no session behind it was deleted in Kestrel.
+    // Anything left in Inklein's own calendar with no session behind it was deleted in Inklein.
     for (const ev of bySession.values()) {
       await gfetch(`${API}/calendars/${encodeURIComponent(calId)}/events/${ev.id}`, token, d, { method: 'DELETE' }).catch(e => { if (!(e instanceof GoogleError && e.status === 404)) throw e; });
       counts.deleted++;

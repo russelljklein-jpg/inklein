@@ -1,4 +1,4 @@
-/* Kestrel styles. Order matters: tokens and looks, then the frame, then pieces, then screens. */
+/* Inklein styles. Order matters: tokens and looks, then the frame, then pieces, then screens. */
 @import "./base.css";
 @import "./shell.css";
 @import "./components.css";

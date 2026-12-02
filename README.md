@@ -1,6 +1,6 @@
-# Kestrel
+# Inklein
 
-Assignments, grades and your week in one place, for students. Kestrel imports work and grades from Google Classroom, shows exactly how every grade is calculated, keeps official deadlines separate from your own plan, and helps you spread work across the week.
+Assignments, grades and your week in one place, for students. Inklein imports work and grades from Google Classroom, shows exactly how every grade is calculated, keeps official deadlines separate from your own plan, and helps you spread work across the week.
 
 - **Dashboard**: today and this week at a glance.
 - **Assignments**: a list by deadline and a Monday–Sunday week. Drag to plan; deadlines never move.

@@ -1,6 +1,6 @@
 /**
  * Reading course documents (stage 2).
- *  - SyllabusReader: pick the syllabus, Kestrel reads it (Gemini; only that document is sent), and shows
+ *  - SyllabusReader: pick the syllabus, Inklein reads it (Gemini; only that document is sent), and shows
  *    what it found. Nothing changes until "Use this".
  *  - GradebookCheck: read the teacher's linked Google Sheet and review new or changed grades before saving.
  */
@@ -99,7 +99,7 @@ export function SyllabusReader({ courseId, onClose }: { courseId: string; onClos
   return (
     <Modal title={`Read the ${c ? courseShort(c) : ''} syllabus`} onClose={onClose}
       foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={busy || (!pick && !link.trim())} onClick={read}>{busy ? 'Reading…' : 'Read it'}</button></>}>
-      <p class="small muted">Kestrel sends only this one document to Google's Gemini to find the grading policy. Never your grades or name.</p>
+      <p class="small muted">Inklein sends only this one document to Google's Gemini to find the grading policy. Never your grades or name.</p>
       {err ? <DriveNeeded courseId={courseId} msg={err} retry={() => setTries(n => n + 1)} /> : files == null ? <p class="small muted">Looking through the class's files…</p> : <>
         {files.length > 0 ? <div class="picklist">{files.map(f => (
           <label key={f.fileId} class="pick"><input type="radio" name="syl" checked={!link.trim() && pick === f.fileId} onChange={() => { setPick(f.fileId); setLink(''); }} />
@@ -150,11 +150,11 @@ export function GradebookCheck({ courseId, onClose }: { courseId: string; onClos
     <Modal title="Teacher's sheet" onClose={onClose}
       foot={<><button class="btn ghost" onClick={onClose}>Cancel</button>{rows && <button class="btn primary" disabled={!on.size || busy} onClick={save}>Save {on.size || ''}</button>}</>}>
       {err ? <DriveNeeded courseId={courseId} msg={err} retry={() => setTries(n => n + 1)} /> : rows == null ? <p class="small muted">Reading the sheet…</p> : <>
-        <p class="small muted">{title}. {changes ? `${changes} new or changed.` : 'Everything matches what Kestrel has.'}</p>
+        <p class="small muted">{title}. {changes ? `${changes} new or changed.` : 'Everything matches what Inklein has.'}</p>
         {rows.length > 0 ? <div class="picklist">{rows.map((r, i) => (
           <label key={i} class={'pick' + (r.change === 'same' ? ' same' : '')}><input type="checkbox" checked={on.has(i)} onChange={() => { const s = new Set(on); if (s.has(i)) s.delete(i); else s.add(i); setOn(s); }} />
             <span class="grow"><b>{r.title}</b> <span class="num">{num(r.earned)}/{num(r.possible)}</span><br />
-              <small class="faint">{r.change === 'new' ? (r.match ? `New grade for “${r.match.title}”` : 'Not in Kestrel yet. Adds it.') : r.change === 'changed' ? (r.current?.earned != null ? `Kestrel has ${num(r.current.earned)}${r.current.possible ? '/' + num(r.current.possible) : ''}` : `No grade in Kestrel yet`) : 'Same as Kestrel'}</small></span>
+              <small class="faint">{r.change === 'new' ? (r.match ? `New grade for “${r.match.title}”` : 'Not in Inklein yet. Adds it.') : r.change === 'changed' ? (r.current?.earned != null ? `Inklein has ${num(r.current.earned)}${r.current.possible ? '/' + num(r.current.possible) : ''}` : `No grade in Inklein yet`) : 'Same as Inklein'}</small></span>
             <span class={'badge ' + (r.change === 'same' ? '' : r.change === 'new' ? 'good' : 'warn')}>{r.change === 'same' ? 'Same' : r.change === 'new' ? 'New' : 'Changed'}</span></label>
         ))}</div> : <p class="small">No scores found in that sheet.</p>}
       </>}

@@ -10,7 +10,7 @@ import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 process.env.GEMINI_API_KEY = 'test-gemini-key';
 resetKeyForTests();
-const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'kestrel', onnotice: () => {} }) as never as Parameters<typeof syncClassroom>[0];
+const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} }) as never as Parameters<typeof syncClassroom>[0];
 const q = sql as unknown as postgres.Sql;
 const U = '00000000-0000-0000-0000-0000000000c2';
 

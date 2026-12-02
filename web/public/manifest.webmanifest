@@ -1,8 +1,8 @@
 {
- "name": "Kestrel",
- "short_name": "Kestrel",
- "start_url": "/kestrel/",
- "scope": "/kestrel/",
+ "name": "Inklein",
+ "short_name": "Inklein",
+ "start_url": "/inklein/",
+ "scope": "/inklein/",
  "display": "standalone",
  "background_color": "#f6f5f2",
  "theme_color": "#9e1631",

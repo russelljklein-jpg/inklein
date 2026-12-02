@@ -145,7 +145,7 @@ export function Empty({ title, children, action }: { title: string; children?: C
 }
 
 // ---------------------------------------------------------------------------
-// In-app confirm and text questions (browser dialogs don't work everywhere Kestrel runs)
+// In-app confirm and text questions (browser dialogs don't work everywhere Inklein runs)
 // ---------------------------------------------------------------------------
 interface Ask { title: string; body?: string; ok: string; danger?: boolean; text?: string; resolve: (v: string | boolean | null) => void }
 const asking = signal<Ask | null>(null);

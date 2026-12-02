@@ -148,9 +148,9 @@ html[data-look="glass"] .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inse
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity .45s var(--ease), visibility .45s; }
 .splash.out { opacity: 0; visibility: hidden; }
 .ld { display: grid; justify-items: center; gap: 18px; }
-.ld-bird { width: 64px; height: 64px; color: var(--accent); animation: soar 2.4s var(--ease) infinite; }
-.ld-bird svg { width: 100%; height: 100%; }
-@keyframes soar { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-8px) rotate(-4deg); } }
+.ld-mark { width: 64px; height: 64px; color: var(--accent); animation: bob 2.4s var(--ease) infinite; }
+.ld-mark svg { width: 100%; height: 100%; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-8px) rotate(-4deg); } }
 .ld-bar { width: 140px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .ld-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: ld 1.3s var(--ease) infinite; }
 @keyframes ld { from { transform: translateX(-110%); } to { transform: translateX(260%); } }

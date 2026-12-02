@@ -26,11 +26,11 @@ import { Spread } from './planning';
 // ---------- small remembered UI state ----------
 const lsGet = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } };
 const lsSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* fine */ } };
-export const filters = signal<string[]>(lsGet('kestrel.filters', []));
-const shut = signal<Record<string, boolean>>(lsGet('kestrel.shut', { done: true, later: true }));
+export const filters = signal<string[]>(lsGet('inklein.filters', []));
+const shut = signal<Record<string, boolean>>(lsGet('inklein.shut', { done: true, later: true }));
 const openFolders = signal<Set<string>>(new Set());
-const toggleShut = (k: string) => { shut.value = { ...shut.value, [k]: !shut.value[k] }; lsSet('kestrel.shut', shut.value); };
-const setFilters = (f: string[]) => { filters.value = f; lsSet('kestrel.filters', f); };
+const toggleShut = (k: string) => { shut.value = { ...shut.value, [k]: !shut.value[k] }; lsSet('inklein.shut', shut.value); };
+const setFilters = (f: string[]) => { filters.value = f; lsSet('inklein.filters', f); };
 
 const TYPES: Record<string, (r: Row) => boolean> = {
   tests: r => r.a.kind === 'test' || r.a.kind === 'quiz',

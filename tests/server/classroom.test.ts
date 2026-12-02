@@ -7,7 +7,7 @@ import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto'
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 resetKeyForTests();
-const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'kestrel', onnotice: () => {} }) as never as Parameters<typeof syncClassroom>[0];
+const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} }) as never as Parameters<typeof syncClassroom>[0];
 const U = '00000000-0000-0000-0000-0000000000c1';
 let g: FakeGoogle;
 

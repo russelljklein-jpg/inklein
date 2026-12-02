@@ -153,7 +153,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
     from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => [r.source_id as string, r]));
   const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
-  // Work Kestrel added from the syllabus: when the teacher posts the same thing in Classroom, Classroom's copy wins.
+  // Work Inklein added from the syllabus: when the teacher posts the same thing in Classroom, Classroom's copy wins.
   const fromSyllabus = await sql`select id, title, status, completed_at, planned_on from assignments
     where user_id = ${userId} and course_id = ${course.id} and source = 'syllabus' and not hidden`;
   const now = d.now();

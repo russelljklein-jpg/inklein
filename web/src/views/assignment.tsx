@@ -40,7 +40,7 @@ export function assignmentMenu(a: Assignment): MenuItem[] {
   if (a.link) items.push({ label: 'Open in Classroom', icon: 'external', href: a.link, external: true });
   items.push({ label: 'Select', icon: 'check', run: () => startSelect(a.id) });
   items.push({ label: a.folder_id ? 'Move to another folder…' : 'Add to a folder…', icon: 'folder', run: () => (folderPick.value = [a.id]) });
-  items.push(a.source === 'classroom' ? { label: 'Hide from Kestrel', icon: 'eyeoff', danger: true, run: () => removeAssignment(a) } : { label: 'Delete', icon: 'trash', danger: true, run: () => removeAssignment(a) });
+  items.push(a.source === 'classroom' ? { label: 'Hide from Inklein', icon: 'eyeoff', danger: true, run: () => removeAssignment(a) } : { label: 'Delete', icon: 'trash', danger: true, run: () => removeAssignment(a) });
   return items;
 }
 

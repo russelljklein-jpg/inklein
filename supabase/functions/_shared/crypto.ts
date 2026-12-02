@@ -10,6 +10,7 @@ function key(): Promise<CryptoKey> {
   if (!keyP) keyP = (async () => {
     const secret = optEnv('TOKEN_ENCRYPTION_KEY') ?? env('SUPABASE_SERVICE_ROLE_KEY');
     const ikm = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'HKDF', false, ['deriveKey']);
+    // The salt keeps the app's original name on purpose: changing it would make every stored Google connection unreadable.
     return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('kestrel-google-tokens'), info: new TextEncoder().encode('v1') },
       ikm, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   })();

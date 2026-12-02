@@ -22,7 +22,7 @@ import { Admin } from './views/admin';
 import { Today, addMenu } from './views/today';
 import { TourHost, hasTour, setTipsOff, startTour, tipsOff, useAutoTour } from './views/tour';
 
-const maint = () => { const m = settings.value.maintenance as { on?: boolean; message?: string } | undefined; return m?.on ? (m.message || 'Kestrel is being updated. Syncing may pause for a bit.') : ''; };
+const maint = () => { const m = settings.value.maintenance as { on?: boolean; message?: string } | undefined; return m?.on ? (m.message || 'Inklein is being updated. Syncing may pause for a bit.') : ''; };
 
 export function App() {
   useEffect(() => { if (loaded.value || user.value === null || loadError.value) hideSplash(); }, [loaded.value, user.value, loadError.value]);
@@ -79,7 +79,7 @@ function Shell() {
     backend.track('view.' + (r.parts[0] ?? 'today'));
     if (r.parts[0] === 'assignments' && r.parts[1]) openAssignment.value = r.parts[1];
     if (r.parts[0] !== 'settings') lastPage.value = location.hash.slice(1) || '/';
-    if (dash && !r.parts[0]) { let once = false; try { once = !!sessionStorage.getItem('kestrel.dashOnce'); sessionStorage.setItem('kestrel.dashOnce', '1'); } catch { /* fine */ } if (!once) go('/dashboard'); }
+    if (dash && !r.parts[0]) { let once = false; try { once = !!sessionStorage.getItem('inklein.dashOnce'); sessionStorage.setItem('inklein.dashOnce', '1'); } catch { /* fine */ } if (!once) go('/dashboard'); }
     scrollTo(0, 0); clearSelect();
     const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id);
   }, [key]);
@@ -114,7 +114,7 @@ function Shell() {
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
-        <a class="mark" href="#/" aria-label="Kestrel, go to Today"><Icon name="logo" /><span>Kestrel</span></a>
+        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Icon name="logo" /><span>Inklein</span></a>
         <span class="where" aria-hidden="true">{title}</span>
         <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>
         <button class="iconbtn" aria-label="Help and tips" onClick={help}><Icon name="help" /></button>

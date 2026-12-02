@@ -83,7 +83,7 @@ export function CalendarView() {
             <div class="stack">
               {tools}
               {toolBody && <div class="card side-card fade-in">{toolBody}</div>}
-              {cal?.status === 'connected' && <div class="card side-card"><h3>Google Calendar</h3><p class="small muted">Study time goes to its own “Kestrel study plan” calendar.</p><button class="btn" onClick={pushPlanToCalendar}><Icon name="sync" />Send to Google Calendar</button></div>}
+              {cal?.status === 'connected' && <div class="card side-card"><h3>Google Calendar</h3><p class="small muted">Study time goes to its own “Inklein study plan” calendar.</p><button class="btn" onClick={pushPlanToCalendar}><Icon name="sync" />Send to Google Calendar</button></div>}
             </div>
           </div>
         ) : (

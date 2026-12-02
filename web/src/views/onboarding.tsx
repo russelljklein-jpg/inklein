@@ -13,7 +13,7 @@ export function SignIn() {
   return (
     <div class="center">
       <div class="signin">
-        <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
+        <div class="mark"><Icon name="logo" /><span>Inklein</span></div>
         <div class="stack" style={{ gap: 10 }}>
           <h1>Your assignments, grades and week in one place.</h1>
           <p class="muted">Your Classroom work and grades, planned out.</p>
@@ -37,13 +37,13 @@ export function Onboarding() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
+        <div class="mark"><Icon name="logo" /><span>Inklein</span></div>
         <div class="steps" aria-hidden="true">{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
         {step === 0 && <About next={() => set(1)} />}
         {step === 1 && <Classroom next={() => set(2)} skip={() => set(3)} />}
         {step === 2 && <Found next={() => set(3)} />}
         {step === 3 && <CalendarStep finish={finish} />}
-        {route.value.query.get('error') && <Callout tone="bad">{route.value.query.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Kestrel yet. You can keep going and add work yourself; Settings → Connections explains what to send IT.' : 'That connection didn\'t finish. You can try again or skip for now.'}</Callout>}
+        {route.value.query.get('error') && <Callout tone="bad">{route.value.query.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet. You can keep going and add work yourself; Settings → Connections explains what to send IT.' : 'That connection didn\'t finish. You can try again or skip for now.'}</Callout>}
       </div>
     </div>
   );
@@ -119,7 +119,7 @@ function CalendarStep({ finish }: { finish: () => void }) {
       {c?.status === 'connected' ? <Callout icon="check">Google Calendar is connected.</Callout> : (
         <div class="card pad stack" style={{ gap: 8 }}>
           <p class="small"><b>It reads</b> events from the calendars you pick.</p>
-          <p class="small"><b>It writes</b> only to a new “Kestrel study plan” calendar, never to your other calendars.</p>
+          <p class="small"><b>It writes</b> only to a new “Inklein study plan” calendar, never to your other calendars.</p>
         </div>
       )}
       <div class="row"><button class="btn ghost" onClick={finish}>{c?.status === 'connected' ? 'Go to dashboard' : 'Skip'}</button><span class="grow" />
@@ -138,10 +138,10 @@ export const needsTerms = () => (profile.value?.prefs?.agreed?.version ?? 0) < T
 export function TermsText() {
   return (
     <ul class="terms">
-      <li><b>Grades here are estimates.</b> Kestrel works them out from Google Classroom and what you type in. Your teacher's gradebook and your school's records are the official grades. If they differ, theirs is right.</li>
+      <li><b>Grades here are estimates.</b> Inklein works them out from Google Classroom and what you type in. Your teacher's gradebook and your school's records are the official grades. If they differ, theirs is right.</li>
       <li><b>Check your deadlines.</b> Due dates come from Classroom and from you. If something is missing or wrong there, it's wrong here too. Your work and deadlines are your responsibility.</li>
       <li><b>Time, workload and suggestions are guesses</b> to help you plan, not advice you have to follow.</li>
-      <li><b>No guarantees.</b> Kestrel is a student-made tool, not from your school or Google, provided as it is. Its makers aren't responsible for grades, missed work, or decisions made using it.</li>
+      <li><b>No guarantees.</b> Inklein is a student-made tool, not from your school or Google, provided as it is. Its makers aren't responsible for grades, missed work, or decisions made using it.</li>
       <li><b>Your data is yours.</b> Only you can see it. Download or delete it any time in Settings.</li>
       <li><b>Follow your school's rules</b> about using outside apps with your school account.</li>
     </ul>
@@ -154,7 +154,7 @@ export function Terms() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Icon name="logo" /><span>Kestrel</span></div>
+        <div class="mark"><Icon name="logo" /><span>Inklein</span></div>
         <h1>Before you start</h1>
         <TermsText />
         <label class="agree"><input type="checkbox" checked={ok} onChange={e => setOk((e.target as HTMLInputElement).checked)} /><span>I understand, and I agree to these terms.</span></label>

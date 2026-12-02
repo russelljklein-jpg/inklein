@@ -1,4 +1,4 @@
-// POST /calendar/push     copy planned study sessions to the "Kestrel study plan" Google calendar
+// POST /calendar/push     copy planned study sessions to the "Inklein study plan" Google calendar
 // POST /calendar/refresh  {from?, to?} re-read the chosen calendars for a range
 import { serve, requireUser, json, body, HttpError } from '../_shared/http.ts';
 import { defaultDeps } from '../_shared/google.ts';

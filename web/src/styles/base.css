@@ -1,4 +1,4 @@
-/* Kestrel: fonts, tokens, and the four looks. Every component reads these tokens; a look swaps them. */
+/* Inklein: fonts, tokens, and the four looks. Every component reads these tokens; a look swaps them. */
 @font-face { font-family: "Inter"; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Source Serif"; src: url(/fonts/serif.woff2) format("woff2"); font-weight: 200 900; font-display: swap; }
 @font-face { font-family: "Barlow Condensed"; src: url(/fonts/barlow-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }

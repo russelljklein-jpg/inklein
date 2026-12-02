@@ -40,7 +40,9 @@ export const PHOTOS: Photo[] = [
 export type Page = 'today' | 'calendar' | 'grades' | 'insights' | 'settings';
 const PAGE_PHOTO: Record<Page, string> = { today: 'building-exterior', calendar: 'hotel-facade', grades: 'art-gallery', insights: 'meadow', settings: 'angular-roof' };
 
-const LS_KEY = 'kestrel.look', MINE_KEY = 'kestrel.photo';
+const LS_KEY = 'inklein.look', MINE_KEY = 'inklein.photo';
+// Settings saved before the rename to Inklein move over once.
+try { for (const k of ['look', 'photo']) { const v = localStorage.getItem('kestrel.' + k); if (v != null && localStorage.getItem('inklein.' + k) == null) localStorage.setItem('inklein.' + k, v); localStorage.removeItem('kestrel.' + k); } } catch { /* storage may be off */ }
 const read = <T,>(k: string): T | null => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : null; } catch { return null; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked: the account copy still has it */ } };
 

@@ -1,43 +1,43 @@
-# Setting up Kestrel
+# Setting up Inklein
 
 Everything here is free and needs no credit card.
 
-**Already done:** GitHub repo `russelljklein-jpg/kestrel`, GitHub Pages (currently showing the sample-data demo at https://russelljklein-jpg.github.io/kestrel/), Supabase account, organization `Russell` and project `kestrel` (ref `ngntzhggijbnypraskis`).
+**Already done:** GitHub repo `russelljklein-jpg/inklein`, GitHub Pages (currently showing the sample-data demo at https://russelljklein-jpg.github.io/inklein/), Supabase account, organization `Russell` and project `inklein` (ref `ngntzhggijbnypraskis`).
 
 **Left to do (about 15 minutes, the parts only the account owner can do):**
 
-1. **Supabase → Project Settings → Integrations → GitHub → Connect GitHub.** Pick `russelljklein-jpg/kestrel`, working directory `.`, branch `main`, turn on **Deploy to production**. From then on every push to `main` applies the database migrations and deploys the server functions. No tokens or database password needed.
+1. **Supabase → Project Settings → Integrations → GitHub → Connect GitHub.** Pick `russelljklein-jpg/inklein`, working directory `.`, branch `main`, turn on **Deploy to production**. From then on every push to `main` applies the database migrations and deploys the server functions. No tokens or database password needed.
 2. **Google Cloud** with your personal Google account: step 2 below.
-3. **Supabase → Authentication → Sign In / Providers → Google:** enable, paste the Client ID and Client secret. **Authentication → URL Configuration:** Site URL `https://russelljklein-jpg.github.io/kestrel/`, add the same as a redirect URL.
-4. **Supabase → Edge Functions → Secrets:** add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` = `https://russelljklein-jpg.github.io/kestrel/` (and later `GEMINI_API_KEY`, step 8).
-5. The site's public settings (Supabase address, publishable key, Google client ID) are in `web/src/config.ts`. If you ever make a new Supabase project, change them there and push. No GitHub variables needed. The sample-data demo is always at https://russelljklein-jpg.github.io/kestrel/demo/.
+3. **Supabase → Authentication → Sign In / Providers → Google:** enable, paste the Client ID and Client secret. **Authentication → URL Configuration:** Site URL `https://russelljklein-jpg.github.io/inklein/`, add the same as a redirect URL.
+4. **Supabase → Edge Functions → Secrets:** add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` = `https://russelljklein-jpg.github.io/inklein/` (and later `GEMINI_API_KEY`, step 8).
+5. The site's public settings (Supabase address, publishable key, Google client ID) are in `web/src/config.ts`. If you ever make a new Supabase project, change them there and push. No GitHub variables needed. The sample-data demo is always at https://russelljklein-jpg.github.io/inklein/demo/.
 6. Sign in at the site, then make yourself admin (step 7).
 
 The sections below are the full reference (they also cover the older GitHub Actions deploy, which needs `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`; skip those if you used the Supabase GitHub integration).
 
 Throughout, replace:
 - `REF` with `ngntzhggijbnypraskis`
-- `APP_URL` with `https://russelljklein-jpg.github.io/kestrel/`
+- `APP_URL` with `https://russelljklein-jpg.github.io/inklein/`
 
 ## 1. Supabase project
 
 1. Go to https://supabase.com and sign in with GitHub.
-2. **New project** → name `kestrel`, **Generate a password** and save it in your password manager (you'll need it in step 4), region Americas, Free plan. Leave **Enable Data API** on and turn on **Grant API access to new tables automatically** and **Enable RLS on new tables automatically** (every table already has row-level security; this just matches what the migrations expect).
+2. **New project** → name `inklein`, **Generate a password** and save it in your password manager (you'll need it in step 4), region Americas, Free plan. Leave **Enable Data API** on and turn on **Grant API access to new tables automatically** and **Enable RLS on new tables automatically** (every table already has row-level security; this just matches what the migrations expect).
 3. When it's ready: **Project Settings → API** (or **Connect**). Note the **Project URL** and the **anon / publishable key**. Both are public values that ship in the web app.
 
 ## 2. Google Cloud project
 
 Use your personal Google account at https://console.cloud.google.com (school accounts often can't create projects).
 
-1. **Create a project** named `Kestrel`. No billing account is needed.
+1. **Create a project** named `Inklein`. No billing account is needed.
 2. **APIs & Services → Library**: enable **Google Classroom API**, **Google Calendar API** and **Google Drive API**.
-3. **Google Auth Platform → Branding**: app name `Kestrel`, your support email, home page `APP_URL`. Under authorized domains add `supabase.co`.
+3. **Google Auth Platform → Branding**: app name `Inklein`, your support email, home page `APP_URL`. Under authorized domains add `supabase.co`.
 4. **Audience**: user type **External**. While you're the only user you can stay in **Testing** and add yourself (and your school address) as test users. Before anyone relies on background sync, click **Publish app** so it's **In production**: in Testing, Google expires sync access every 7 days. An unverified app in production shows a one-time "Google hasn't verified this app" screen and is capped at 100 users, which matches how this is meant to be used for now.
 5. **Data access → Add or remove scopes**: add
    - `.../auth/classroom.courses.readonly`, `.../auth/classroom.coursework.me.readonly`, `.../auth/classroom.courseworkmaterials.readonly`, `.../auth/classroom.topics.readonly`, `.../auth/classroom.announcements.readonly`
    - `.../auth/calendar.readonly`, `.../auth/calendar.app.created`
    - `.../auth/drive.readonly`
-6. **Clients → Create client → Web application** named `Kestrel web`.
+6. **Clients → Create client → Web application** named `Inklein web`.
    - Authorized JavaScript origins: `https://russelljklein-jpg.github.io`
    - Authorized redirect URIs:
      - `https://REF.supabase.co/auth/v1/callback` (sign-in)
@@ -47,10 +47,10 @@ Use your personal Google account at https://console.cloud.google.com (school acc
 ## 3. Supabase auth settings
 
 1. **Authentication → Sign In / Providers → Google**: enable, paste the Client ID and Client secret, save.
-2. **Authentication → URL Configuration**: Site URL `APP_URL`. Redirect URLs: add `APP_URL` and `http://localhost:5173/kestrel/`.
+2. **Authentication → URL Configuration**: Site URL `APP_URL`. Redirect URLs: add `APP_URL` and `http://localhost:5173/inklein/`.
 3. **Account (top right) → Access Tokens → Generate new token** named `github-deploy`. Copy it; it's shown once.
 
-## 4. GitHub settings (repository `kestrel`)
+## 4. GitHub settings (repository `inklein`)
 
 **Settings → Pages**: Source **GitHub Actions**.
 
@@ -100,7 +100,7 @@ Then **You → Admin** in the app shows accounts, connection and sync health, op
 
 ## 8. Syllabus reading (optional, free)
 
-1. Go to https://aistudio.google.com/apikey with the same personal Google account → **Create API key** (in the `Kestrel` project). No billing needed for the free tier.
+1. Go to https://aistudio.google.com/apikey with the same personal Google account → **Create API key** (in the `Inklein` project). No billing needed for the free tier.
 2. GitHub **Settings → Secrets and variables → Actions → New repository secret**: `GEMINI_API_KEY` = the key. Run **Actions → Deploy** again.
 3. In the app: **You → Admin → Settings → Syllabus reading** on.
 
@@ -112,7 +112,7 @@ Students also need **Google Drive** connected (Settings → Connections) for syl
 
 Google Workspace for Education admins decide which apps students can use. Until Packer's admin allows this app, Packer accounts see "Access blocked". Send IT:
 
-> Please allow the OAuth app "Kestrel" for student accounts: Admin console → Security → Access and data control → API controls → App access control → Configure new app → search by OAuth client ID `GOOGLE_CLIENT_ID`. It reads a student's own Classroom courses, coursework, materials and grades (read-only), reads calendars they choose, and writes only to one calendar it creates. Access can be revoked at any time.
+> Please allow the OAuth app "Inklein" for student accounts: Admin console → Security → Access and data control → API controls → App access control → Configure new app → search by OAuth client ID `GOOGLE_CLIENT_ID`. It reads a student's own Classroom courses, coursework, materials and grades (read-only), reads calendars they choose, and writes only to one calendar it creates. Access can be revoked at any time.
 
 ## Going public later (more than 100 users, no warning screen)
 

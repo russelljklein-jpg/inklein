@@ -29,7 +29,7 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
       </Hero>
       <div class="page">
       {q.get('connected') && <div style={{ marginTop: 16 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'Google Drive.'}</Callout></div>}
-      {q.get('error') && <div style={{ marginTop: 16 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Kestrel yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
+      {q.get('error') && <div style={{ marginTop: 16 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
       <div class="settings">
         <nav aria-label="Settings sections">{SECTIONS.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={section === k ? 'page' : undefined}>{l}</a>)}{profile.value?.role === 'admin' && <a href={href('/admin')}>Admin</a>}</nav>
         <div>
@@ -66,7 +66,7 @@ function ProfileSec() {
 
 const SERVICE_INFO: Record<Service, { name: string; icon: string; reads: string }> = {
   classroom: { name: 'Google Classroom', icon: 'classroom', reads: 'Reads your classes, assignments, due dates, attached materials, and your own submissions and grades. It can\'t see classmates or change anything in Classroom.' },
-  calendar: { name: 'Google Calendar', icon: 'calendar', reads: 'Reads events from the calendars you choose so plans fit around them. Writes only to a separate “Kestrel study plan” calendar it creates.' },
+  calendar: { name: 'Google Calendar', icon: 'calendar', reads: 'Reads events from the calendars you choose so plans fit around them. Writes only to a separate “Inklein study plan” calendar it creates.' },
   drive: { name: 'Google Drive', icon: 'drive', reads: 'Reads course documents like syllabi that are shared with you, to find grading policies and assignment dates. Never edits or deletes files.' },
 };
 const STATUS_TEXT: Record<string, string> = { connected: 'Connected', awaiting: 'Waiting for you to finish', expired: 'Access expired', restricted: 'Blocked by your school', failing: 'Having trouble', disconnected: 'Not connected' };
@@ -121,9 +121,9 @@ function AdminHelp() {
     <div style={{ marginTop: 8 }}>
       <button class="link" onClick={() => setOpen(!open)}>What to send your school's IT</button>
       {open && <div class="callout" style={{ marginTop: 8 }}><div class="grow small">
-        <p>Your school's Google Workspace admin decides which apps students can connect. Ask them to allow Kestrel in the Admin console (Security → API controls → App access control → Configure new app), using this OAuth client ID:</p>
+        <p>Your school's Google Workspace admin decides which apps students can connect. Ask them to allow Inklein in the Admin console (Security → API controls → App access control → Configure new app), using this OAuth client ID:</p>
         <p style={{ fontFamily: 'ui-monospace, monospace', wordBreak: 'break-all', margin: '6px 0' }}>{cid}</p>
-        <p>Kestrel only reads Classroom data for the student who signs in, and the access can be revoked at any time.</p>
+        <p>Inklein only reads Classroom data for the student who signs in, and the access can be revoked at any time.</p>
       </div></div>}
     </div>
   );
@@ -235,7 +235,7 @@ const NOTIF_KINDS: [string, string, string][] = [
   ['new_assignment', 'New assignments', 'When a teacher posts new work in Classroom.'],
   ['due_changed', 'Changed deadlines', 'When a teacher moves a due date.'],
   ['graded', 'New grades', 'When a grade appears or changes in Classroom.'],
-  ['sync_problem', 'Sync problems', 'When Kestrel can\'t reach Classroom and needs you to reconnect.'],
+  ['sync_problem', 'Sync problems', 'When Inklein can\'t reach Classroom and needs you to reconnect.'],
 ];
 function Notifs() {
   const p = profile.value!, n = p.prefs?.notifications ?? {};
@@ -328,7 +328,7 @@ function Privacy() {
   const exportData = async () => {
     const data = await backend.fn('account', '/export', undefined, 'GET');
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'kestrel-export.json'; a.click(); URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href = url; a.download = 'inklein-export.json'; a.click(); URL.revokeObjectURL(url);
   };
   return (
     <div class="stack">
@@ -338,14 +338,14 @@ function Privacy() {
         <p class="xs faint">You agreed {profile.value?.prefs?.agreed ? new Date(profile.value.prefs.agreed.at).toLocaleDateString() : 'when you started'}.</p>
       </div>
       <div class="card pad stack" style={{ gap: 8 }}>
-        <h3>What Kestrel keeps</h3>
-        <p class="small muted">Your classes, work, grades, plans and settings. Only you can see them. Kestrel never posts or changes anything in Google Classroom.</p>
+        <h3>What Inklein keeps</h3>
+        <p class="small muted">Your classes, work, grades, plans and settings. Only you can see them. Inklein never posts or changes anything in Google Classroom.</p>
       </div>
       <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b>Download your data</b><p class="small muted">Everything stored about you, as a JSON file.</p></div><button class="btn" onClick={exportData}><Icon name="download" />Download</button></div>
       <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b>Sign out</b></div><button class="btn" onClick={() => backend.signOut()}><Icon name="logout" />Sign out</button></div>
       <div class="card pad set-row" style={{ borderBottom: 0 }}><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger" onClick={() => setDel(true)}>Delete…</button></div>
       {del && <Modal title="Delete your account?" onClose={() => setDel(false)} foot={<><button class="btn ghost" onClick={() => setDel(false)}>Cancel</button><button class="btn primary" style={{ background: 'var(--bad)' }} disabled={typed !== 'DELETE'} onClick={async () => { await backend.fn('account', '/delete', { confirm: 'DELETE' }); await backend.signOut(); location.hash = '/'; location.reload(); }}>Delete everything</button></>}>
-        <p class="small">All classes, assignments, grades, plans and settings will be permanently deleted, and Kestrel's access to your Google account will be revoked.</p>
+        <p class="small">All classes, assignments, grades, plans and settings will be permanently deleted, and Inklein's access to your Google account will be revoked.</p>
         <label class="field"><span>Type DELETE to confirm</span><input class="input" value={typed} onInput={e => setTyped((e.target as HTMLInputElement).value)} /></label>
       </Modal>}
     </div>

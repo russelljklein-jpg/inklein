@@ -6,7 +6,7 @@ import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto'
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 resetKeyForTests();
-const q = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'kestrel', onnotice: () => {} });
+const q = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} });
 const sql = q as never as Parameters<typeof refreshCalendar>[0];
 const U = '00000000-0000-0000-0000-0000000000d1';
 const g = new FakeGoogle();

@@ -2,7 +2,7 @@
 import asyncio, re, sys
 from playwright.async_api import async_playwright, expect
 
-BASE = 'http://localhost:4173/kestrel/?now=2026-12-01T15:00:00-05:00&agreed&notips'
+BASE = 'http://localhost:4173/inklein/?now=2026-12-01T15:00:00-05:00&agreed&notips'
 results = []
 
 async def step(name, coro):

@@ -33,7 +33,7 @@ async function course(sql: Sql, userId: string, courseId: string) {
 
 async function needDrive(sql: Sql, userId: string) {
   const [i] = await sql`select status from integrations where user_id = ${userId} and service = 'drive'`;
-  if (!i || i.status !== 'connected') throw new HttpError(409, 'Connect Google Drive so Kestrel can open course files.');
+  if (!i || i.status !== 'connected') throw new HttpError(409, 'Connect Google Drive so Inklein can open course files.');
 }
 
 type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } }; link?: { url: string; title?: string } };
@@ -90,7 +90,7 @@ async function readFile(fileId: string, token: string, d: Deps): Promise<{ meta:
   if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     return { meta, text: docxText(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
   if (m.startsWith('text/')) return { meta, text: new TextDecoder().decode(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
-  throw new HttpError(422, 'Kestrel can read Google Docs, PDFs, Word files and Slides. This file is a different kind.');
+  throw new HttpError(422, 'Inklein can read Google Docs, PDFs, Word files and Slides. This file is a different kind.');
 }
 
 /** The text of a Word (.docx) file. Table rows stay on one line, cells separated by tabs. */
@@ -213,7 +213,7 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
   let doc;
   try { doc = await readFile(fileId, token, d); }
   catch (e) {
-    if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Kestrel can\'t open that file. It may not be shared with you.');
+    if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Inklein can\'t open that file. It may not be shared with you.');
     throw e;
   }
   if (doc.text != null && doc.text.trim().length < 40) throw new HttpError(422, 'That file has almost no text to read.');
@@ -238,7 +238,7 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
       if (local && (e instanceof GeminiBusy || e instanceof GeminiRejected || (e instanceof HttpError && e.status === 503))) proposal = local;
       else if (e instanceof GeminiBusy) {
         await queueDoc(sql, userId, courseId, fileId, doc.meta);
-        throw new HttpError(503, 'Gemini is busy right now. Kestrel will keep trying this file in the background and set up the class when it gets through.');
+        throw new HttpError(503, 'Gemini is busy right now. Inklein will keep trying this file in the background and set up the class when it gets through.');
       } else if (e instanceof GeminiRejected) throw new HttpError(422, 'Gemini couldn\'t read this file. Try another one.');
       else throw e;
     }
@@ -465,7 +465,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   try { file = upload ? await readUpload(sql, userId, doc.file_id.slice(7)) : await readFile(doc.file_id, await accessToken(sql, userId, d), d); }
   catch (e) {
     if (e instanceof GoogleError && e.kind === 'auth') throw e;
-    await done({ status: 'skip', modified: null, useful: false });   // not shared with the student, deleted, or a kind Kestrel can't read
+    await done({ status: 'skip', modified: null, useful: false });   // not shared with the student, deleted, or a kind Inklein can't read
     return {};
   }
   const meta = file.meta, modified = meta.modifiedTime ?? null;
@@ -479,7 +479,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
 
   const local = text ? localGrading(text) : null;
   const pol = await policyState(sql, c.id);
-  const ownsPolicy = !!doc.policy_sig && doc.policy_sig === pol.sig;           // Kestrel set it from this file and the student hasn't changed it
+  const ownsPolicy = !!doc.policy_sig && doc.policy_sig === pol.sig;           // Inklein set it from this file and the student hasn't changed it
   const wantsPolicy = pol.method === 'unset' || ownsPolicy;
   const needsAi = schedule || (grading && (wantsPolicy || upload) && !local);
 
@@ -527,7 +527,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
     } else if (proposal.confidence < APPLY_AT && pol.method === 'unset' && (aiOk || !needsAi)) {
       await saveRead(sql, userId, c.id, doc.file_id, meta, 'ok', proposal);
       await notify(sql, userId, 'syllabus', `Check the grading for ${c.name}`,
-        `Kestrel read "${meta.name}" but parts were unclear. Open the class and choose Read the syllabus to review it.`, `/grades/${c.id}`, `syllabus:review:${doc.id}`);
+        `Inklein read "${meta.name}" but parts were unclear. Open the class and choose Read the syllabus to review it.`, `/grades/${c.id}`, `syllabus:review:${doc.id}`);
     }
   }
 
@@ -592,7 +592,7 @@ function notifySetUp(sql: Sql, userId: string, courseId: string, name: string, f
 /**
  * Set up a class's grading from a proposal: categories, method, scale, missing-work rule, then sort the
  * class's work into the new categories. Checked inside the transaction: the class must still be unset, or
- * (when `replaceSig` is given) still exactly the setup Kestrel made, so a student's own changes are never
+ * (when `replaceSig` is given) still exactly the setup Inklein made, so a student's own changes are never
  * overwritten. Work the student sorted by hand stays put.
  */
 async function applyProposal(sql: Sql, userId: string, courseId: string, p: Proposal, url: string | null, how: 'ai' | 'text', replaceSig: string | null = null): Promise<boolean> {
@@ -640,7 +640,7 @@ async function applyProposal(sql: Sql, userId: string, courseId: string, p: Prop
 const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 
 /**
- * Turn a document's dated work into Kestrel assignments (source "syllabus"), and keep them in step with
+ * Turn a document's dated work into Inklein assignments (source "syllabus"), and keep them in step with
  * the document: a moved date updates the assignment, a new line adds one. Work already in Classroom isn't
  * added twice. Past work isn't added. The first read of a document sends one summary notification.
  */
@@ -704,7 +704,7 @@ async function importItems(sql: Sql, userId: string, course: { id: string; name:
     }
   }
   if (first && added) await notify(sql, userId, 'new_assignment', `Added ${added} assignment${added === 1 ? '' : 's'} to ${course.name}`,
-    `Dates from "${meta.name}". Kestrel checks it for changes every 15 minutes.`, `/grades/${course.id}`, `syllabus:items:${doc.id}`);
+    `Dates from "${meta.name}". Inklein checks it for changes every 15 minutes.`, `/grades/${course.id}`, `syllabus:items:${doc.id}`);
   return { added, total: items.length };
 }
 
@@ -719,7 +719,7 @@ export interface GradebookRow extends Pasted { match: { id: string; title: strin
 export async function readGradebook(sql: Sql, userId: string, courseId: string, d: Deps): Promise<{ rows: GradebookRow[]; title: string }> {
   const c = await course(sql, userId, courseId);
   const f = googleFileOf(c.gradebook_url);
-  if (!f) throw new HttpError(422, 'Kestrel can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
+  if (!f) throw new HttpError(422, 'Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
   await needDrive(sql, userId);
   const token = await accessToken(sql, userId, d);
   let text: string, title = 'Teacher\'s gradebook';
@@ -731,7 +731,7 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
     else if (meta.mimeType === 'application/vnd.google-apps.document') text = await gtext(`${DRIVE}/${f.id}/export?mimeType=text/plain`, token, d);
     else throw new HttpError(422, 'That link isn\'t a Google Sheet or Doc.');
   } catch (e) {
-    if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Kestrel can\'t open that sheet. Your teacher may not have shared it with your account.');
+    if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Inklein can\'t open that sheet. Your teacher may not have shared it with your account.');
     throw e;
   }
   let parsed: Pasted[];
@@ -750,7 +750,7 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
   return { rows, title };
 }
 
-/** Scheduled: tell a student when their teacher's sheet has grades Kestrel doesn't. Never changes grades. */
+/** Scheduled: tell a student when their teacher's sheet has grades Inklein doesn't. Never changes grades. */
 export async function checkGradebooks(sql: Sql, userId: string, d: Deps): Promise<number> {
   const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
     where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived

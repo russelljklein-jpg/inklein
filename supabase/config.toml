@@ -1,5 +1,5 @@
 # Supabase CLI settings for deploys (see docs/SETUP.md). The project itself is configured in the Supabase dashboard.
-project_id = "kestrel"
+project_id = "inklein"
 
 [functions.google]
 verify_jwt = false          # Google's redirect to /google/callback carries no Supabase token; /connect checks the user itself

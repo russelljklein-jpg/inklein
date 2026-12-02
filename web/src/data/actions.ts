@@ -253,7 +253,7 @@ export async function syncNow(services?: string[]) {
       // The server reads them in the background; pick up what it set up.
       for (const s of [20, 45, 90, 150]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
     }
-    else if (syl?.needsDrive) toast('Up to date. Connect Google Drive in Settings so Kestrel can read your syllabi and course expectations.', { ms: 6000 });
+    else if (syl?.needsDrive) toast('Up to date. Connect Google Drive in Settings so Inklein can read your syllabi and course expectations.', { ms: 6000 });
     else toast('Up to date');
   } catch (e) { fail(e); }
 }

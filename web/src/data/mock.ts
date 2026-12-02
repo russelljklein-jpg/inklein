@@ -44,7 +44,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     },
     async update<T>(table: Table, match: Record<string, string>, patch: Partial<T>) {
       await delay();
-      if (table === 'profiles') { Object.assign(snap.profile, patch); try { localStorage.setItem('kestrel.mock.prefs', JSON.stringify(snap.profile.prefs)); } catch { /* fine */ } return structuredClone(snap.profile) as T; }
+      if (table === 'profiles') { Object.assign(snap.profile, patch); try { localStorage.setItem('inklein.mock.prefs', JSON.stringify(snap.profile.prefs)); } catch { /* fine */ } return structuredClone(snap.profile) as T; }
       const row = list(table).find(r => matches(r, match));
       if (!row) throw new BackendError('Not found');
       const p = patch as Record<string, unknown>;
@@ -195,7 +195,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
 /** The preview keeps your choices (terms, look, tips) on this device, so a reload doesn't start over. */
 function mockPrefs(): Prefs {
   let p: Prefs = {};
-  try { p = JSON.parse(localStorage.getItem('kestrel.mock.prefs') ?? '{}') ?? {}; } catch { /* fine */ }
+  try { p = JSON.parse(localStorage.getItem('inklein.mock.prefs') ?? '{}') ?? {}; } catch { /* fine */ }
   const q = new URLSearchParams(location.search);
   if (q.has('agreed')) p.agreed = { version: 1, at: new Date().toISOString() };
   if (q.has('notips')) p.tips = { ...(p.tips ?? {}), off: true };
@@ -208,7 +208,7 @@ function mockPrefs(): Prefs {
 function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unknown {
   const c = snap.courses.find(x => x.id === b.courseId);
   if (!c) throw new BackendError('Class not found.');
-  if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Drive so Kestrel can open course files.');
+  if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Drive so Inklein can open course files.');
   if (path === '/candidates') return { files: [
     { fileId: 'f-syllabus-' + c.id, title: `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example', score: 10, from: 'Class materials' },
     { fileId: 'f-expect-' + c.id, title: 'Course Expectations', url: 'https://docs.google.com/document/d/example2', score: 6, from: 'Class materials' },
@@ -230,7 +230,7 @@ function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unkn
     return { id: row.id, status: 'ok', proposal, title: b.fileId?.startsWith('f-expect') ? 'Course Expectations' : `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example' };
   }
   if (path === '/gradebook') {
-    if (!c.gradebook_url || !/docs\.google\.com/.test(c.gradebook_url)) throw new BackendError('Kestrel can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
+    if (!c.gradebook_url || !/docs\.google\.com/.test(c.gradebook_url)) throw new BackendError('Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
     const work = snap.assignments.filter(a => a.course_id === c.id);
     const rows = work.slice(0, 4).map((a, i) => {
       const g = snap.grades.find(x => x.assignment_id === a.id);
@@ -265,7 +265,7 @@ function mockAdmin(snap: Snapshot, path: string, b: Record<string, unknown>): un
     ],
     errors: [
       { id: 11, at: ago(3), severity: 'error', category: 'sync', service: 'classroom', email: 'jordan@example.com', message: 'Google access expired or was removed. Reconnect to keep syncing.' },
-      { id: 12, at: ago(20), severity: 'warning', category: 'import', service: 'drive', email: 'maya.p@example.com', message: 'Gradebook sheet: Kestrel can\'t open that sheet. Your teacher may not have shared it with your account.' },
+      { id: 12, at: ago(20), severity: 'warning', category: 'import', service: 'drive', email: 'maya.p@example.com', message: 'Gradebook sheet: Inklein can\'t open that sheet. Your teacher may not have shared it with your account.' },
     ],
     settings: snap.settings,
     audit: [{ at: ago(26), action: 'settings.features', actor: 'alex@example.com', target: null, detail: { syllabus_ai: true } }],

@@ -1,7 +1,7 @@
 """Screenshots of every page at desktop and phone sizes against the mock backend. Usage: python3 tests/ui/screens.py [names...]"""
 import asyncio, sys
 from playwright.async_api import async_playwright
-BASE = 'http://localhost:4173/kestrel/?now=2026-12-01T15:00:00-05:00'
+BASE = 'http://localhost:4173/inklein/?now=2026-12-01T15:00:00-05:00'
 PAGES = {'dash': '#/', 'work': '#/assignments', 'week': '#/assignments?view=week', 'cal': '#/calendar', 'grades': '#/grades', 'bio': None, 'insights': '#/insights', 'settings': '#/settings/connections', 'signin': 'SIGNIN', 'onb': 'ONB'}
 async def main():
   want = sys.argv[1:] or list(PAGES)

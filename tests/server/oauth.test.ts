@@ -6,10 +6,10 @@ import { open, resetKeyForTests } from '../../supabase/functions/_shared/crypto'
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 resetKeyForTests();
-const q = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'kestrel', onnotice: () => {} });
+const q = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} });
 const sql = q as never as Parameters<typeof startConnect>[0];
 const U = '00000000-0000-0000-0000-0000000000e1';
-const cfg = { redirectUri: 'https://proj.supabase.co/functions/v1/google/callback', appUrl: 'https://app.example/kestrel/' };
+const cfg = { redirectUri: 'https://proj.supabase.co/functions/v1/google/callback', appUrl: 'https://app.example/inklein/' };
 const g = new FakeGoogle();
 g.now = Date.now();
 
@@ -32,7 +32,7 @@ describe('connecting Google', () => {
     const url = await startConnect(sql, { id: U, email: null }, 'classroom', '/onboarding', cfg, 'cid');
     const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url), code: 'good' }), g.deps(), cfg);
     expect(r.ok).toBe(true);
-    expect(r.redirect).toBe('https://app.example/kestrel/#/onboarding?connected=classroom');
+    expect(r.redirect).toBe('https://app.example/inklein/#/onboarding?connected=classroom');
     const [t] = await q`select refresh_token_enc, google_email from google_tokens where user_id = ${U}`;
     expect(t.refresh_token_enc).not.toContain('rt-new');
     expect(await open(t.refresh_token_enc)).toBe('rt-new');
@@ -61,7 +61,7 @@ describe('connecting Google', () => {
   it('return paths can never leave the app', async () => {
     const url = await startConnect(sql, { id: U, email: null }, 'classroom', 'https://evil.example', cfg, 'cid');
     const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url), code: 'good' }), g.deps(), cfg);
-    expect(r.redirect.startsWith('https://app.example/kestrel/#/settings/connections')).toBe(true);
+    expect(r.redirect.startsWith('https://app.example/inklein/#/settings/connections')).toBe(true);
   });
   it('disconnecting the last service revokes Google access and deletes the token', async () => {
     await q`update integrations set status = 'disconnected' where user_id = ${U} and service <> 'classroom'`;
