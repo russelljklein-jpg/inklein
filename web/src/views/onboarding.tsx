@@ -9,7 +9,8 @@ import { go, route, setQuery } from '../ui/router';
 
 export function SignIn() {
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  // A sign-in that came back from Google but didn't finish leaves its reason here.
+  const [err, setErr] = useState(() => { try { const m = sessionStorage.getItem('inklein.signinError') ?? ''; sessionStorage.removeItem('inklein.signinError'); return m; } catch { return ''; } });
   return (
     <div class="center">
       <div class="signin">

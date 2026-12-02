@@ -7,6 +7,28 @@ const PAGE = 1000;
 export function supabaseBackend(url: string, anonKey: string): Backend {
   const sb: SupabaseClient = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' } });
   let uid: string | null = null;
+
+  // Back from Google (through Inklein's oauth.html and the server): trade the one-time handoff for the
+  // Google ID token and sign in to Supabase with it, before anything asks who's signed in.
+  const signingIn = (async () => {
+    const m = /^#\/signin\?(.*)$/.exec(location.hash);
+    if (!m) return;
+    const q = new URLSearchParams(m[1]);
+    const done = (to: string) => history.replaceState(null, '', location.pathname + location.search + '#' + to);
+    try {
+      if (q.get('error')) throw new Error(q.get('error') === 'denied' ? 'You chose not to sign in with Google.' : 'Signing in with Google didn\'t finish. Try again.');
+      const r = await fetch(`${url}/functions/v1/google/signin/token`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: JSON.stringify({ handoff: q.get('handoff') }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id_token) throw new Error(j.error ?? 'That sign-in expired. Try again.');
+      const { error } = await sb.auth.signInWithIdToken({ provider: 'google', token: j.id_token });
+      if (error) throw new Error(friendly(error));
+      const to = q.get('to');
+      done(to && /^\/[\w/-]*$/.test(to) ? to : '/');
+    } catch (e) {
+      done('/');
+      try { sessionStorage.setItem('inklein.signinError', (e as Error).message); } catch { /* fine */ }
+    }
+  })();
   const toUser = (u: { id: string; email?: string | null; user_metadata?: Record<string, string> } | null | undefined): AuthUser | null =>
     u ? { id: u.id, email: u.email ?? null, name: u.user_metadata?.full_name ?? u.user_metadata?.name ?? null } : null;
 
@@ -25,11 +47,15 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
 
   const b: Backend = {
     kind: 'supabase',
-    async currentUser() { const { data } = await sb.auth.getUser(); const u = toUser(data.user); uid = u?.id ?? null; return u; },
+    async currentUser() { await signingIn; const { data } = await sb.auth.getUser(); const u = toUser(data.user); uid = u?.id ?? null; return u; },
     onAuthChange(cb) { sb.auth.onAuthStateChange((_e, s) => { const u = toUser(s?.user); uid = u?.id ?? null; cb(u); }); },
     async signInWithGoogle() {
-      const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
-      if (error) throw new BackendError(friendly(error));
+      // Through Inklein's own address (not Supabase's), so Google's screen can say Inklein.
+      const r = await fetch(`${url}/functions/v1/google/signin`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: '{}' })
+        .catch(() => { throw new BackendError('Couldn\'t reach the server. Check your connection.'); });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.url) throw new BackendError(j.error ?? 'Couldn\'t start signing in. Try again.');
+      location.assign(j.url);
     },
     async signOut() { await sb.auth.signOut(); uid = null; },
 

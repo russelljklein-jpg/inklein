@@ -70,3 +70,27 @@ describe('connecting Google', () => {
     expect(g.calls.some(c => c.startsWith('POST /revoke'))).toBe(true);
   });
 });
+
+describe('signing in with Google through Inklein\'s own address', () => {
+  it('sends Google back to oauth.html, hands the app the ID token once, and refuses replays and strangers', async () => {
+    const { startSignin, finishSignin, takeSignin } = await import('../../supabase/functions/_shared/oauth');
+    const q = sql as unknown as postgres.Sql;
+    const cfgS = { redirectUri: 'https://example.github.io/inklein/oauth.html', appUrl: 'https://example.github.io/inklein/' };
+    const url = new URL(await startSignin(sql, cfgS, 'cid', '/grades'));
+    expect(url.searchParams.get('redirect_uri')).toBe(cfgS.redirectUri);
+    expect(url.searchParams.get('scope')).toBe('openid email profile');
+    const state = url.searchParams.get('state')!;
+    const deps = { ...g.deps(), fetch: async () => new Response(JSON.stringify({ access_token: 'at', id_token: 'header.payload.sig', expires_in: 3600 }), { status: 200 }) };
+    const r = (await finishSignin(sql, new URLSearchParams({ code: 'c1', state }), deps, cfgS))!;
+    const back = new URL(r.redirect);
+    expect(back.origin + back.pathname).toBe('https://example.github.io/inklein/');
+    const h = new URLSearchParams(back.hash.replace(/^#\/signin\?/, ''));
+    expect(h.get('to')).toBe('/grades');
+    expect(await finishSignin(sql, new URLSearchParams({ code: 'c1', state }), deps, cfgS)).toBeNull();   // the state is used up
+    expect(await takeSignin(sql, h.get('handoff')!, deps)).toBe('header.payload.sig');
+    expect(await takeSignin(sql, h.get('handoff')!, deps)).toBeNull();                                  // once only
+    expect(await takeSignin(sql, 'not-a-real-handoff-key-123', deps)).toBeNull();
+    expect(await finishSignin(sql, new URLSearchParams({ code: 'x', state: 'unknown' }), deps, cfgS)).toBeNull();   // a connection, not a sign-in
+    expect((await q`select count(*)::int as n from google_signins`)[0].n).toBe(0);
+  });
+});

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Inklein</title>
+</head>
+<body>
+  <p style="font: 16px system-ui, sans-serif; margin: 40vh auto 0; text-align: center">Finishing with Google…</p>
+  <script>
+    // Google sends sign-ins and connections back to Inklein's own address, so its screens can name Inklein.
+    // This passes Google's answer straight on to Inklein's server, which finishes up and brings you back to the app.
+    location.replace('https://ngntzhggijbnypraskis.supabase.co/functions/v1/google/callback' + location.search);
+  </script>
+  <noscript>Turn on JavaScript to finish signing in.</noscript>
+</body>
+</html>

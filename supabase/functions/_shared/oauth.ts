@@ -29,6 +29,49 @@ export async function startConnect(sql: Sql, user: { id: string; email: string |
   return u.toString();
 }
 
+/**
+ * Signing in with Google, through Inklein's own address (see web/public/oauth.html) rather than Supabase's,
+ * so Google's screen names Inklein. Only openid, email and profile are asked for here.
+ */
+export async function startSignin(sql: Sql, cfg: OAuthConfig, clientId: string, returnTo: string | null): Promise<string> {
+  const state = randomToken(24);
+  await sql`delete from google_signins where expires_at < now()`;
+  await sql`insert into google_signins (state, return_to) values (${state}, ${safeReturn(returnTo)})`;
+  const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  u.searchParams.set('client_id', clientId);
+  u.searchParams.set('redirect_uri', cfg.redirectUri);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('scope', 'openid email profile');
+  u.searchParams.set('prompt', 'select_account');
+  u.searchParams.set('state', state);
+  return u.toString();
+}
+
+/** Google came back from a sign-in (not a connection): swap the code for an ID token and send the app a one-time handoff key. */
+export async function finishSignin(sql: Sql, params: URLSearchParams, d: Deps, cfg: OAuthConfig): Promise<{ redirect: string } | null> {
+  const state = params.get('state') ?? '';
+  const [st] = state ? await sql`select return_to, expires_at from google_signins where state = ${state} and handoff is null` : [];
+  if (!st) return null;
+  const back = (q: Record<string, string>) => { const u = new URL(cfg.appUrl); u.hash = '/signin?' + new URLSearchParams(q).toString(); return u.toString(); };
+  const drop = () => sql`delete from google_signins where state = ${state}`;
+  if (+new Date(st.expires_at) < d.now()) { await drop(); return { redirect: back({ error: 'expired' }) }; }
+  if (params.get('error')) { await drop(); return { redirect: back({ error: params.get('error') === 'access_denied' ? 'denied' : 'failed' }) }; }
+  let idToken: string | undefined;
+  try { idToken = (await exchangeCode(params.get('code') ?? '', cfg.redirectUri, d)).id_token; } catch { /* below */ }
+  if (!idToken) { await drop(); return { redirect: back({ error: 'failed' }) }; }
+  const handoff = randomToken(24);
+  await sql`update google_signins set handoff = ${handoff}, id_token_enc = ${await seal(idToken)}, expires_at = now() + interval '2 minutes' where state = ${state}`;
+  return { redirect: back({ handoff, ...(st.return_to ? { to: st.return_to } : {}) }) };
+}
+
+/** The app trades its handoff key (once) for the Google ID token, which it gives to Supabase to sign in. */
+export async function takeSignin(sql: Sql, handoff: string, d: Pick<Deps, 'now'>): Promise<string | null> {
+  if (!/^[\w-]{20,64}$/.test(handoff)) return null;
+  const [row] = await sql`delete from google_signins where handoff = ${handoff} returning id_token_enc, expires_at`;
+  if (!row || +new Date(row.expires_at) < d.now()) return null;
+  return await open(row.id_token_enc);
+}
+
 /** Only paths inside the app; never an outside URL. */
 function safeReturn(r: string | null): string | null { return r && /^\/[A-Za-z0-9/_\-?=&.]*$/.test(r) && !r.startsWith('//') ? r : null; }
 
