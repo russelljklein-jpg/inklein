@@ -250,3 +250,13 @@ describe('standards-based: summatives count double', () => {
     expect(n.earned).toBe(78.5);
   });
 });
+
+describe('guessCategory with punctuated category names', () => {
+  it('matches "Level 2: Formative Assessments" in a title', async () => {
+    const { guessCategory } = await import('../../supabase/functions/_shared/core/grades');
+    const cats = [{ id: 'e', name: 'Level 1: Engagement' }, { id: 'f', name: 'Level 2: Formative Assessments' }, { id: 's', name: 'Level 3: Source Papers / Final Assessment' }];
+    expect(guessCategory('Memo #0 Due Level 2: Formative Assessments', cats)).toBe('f');
+    expect(guessCategory('Source Paper #1 Level 3: Source Papers / Final Assessment', cats)).toBe('s');
+    expect(guessCategory('Engagement Q1 Level 1: Engagement', cats)).toBe('e');
+  });
+});

@@ -6,7 +6,7 @@ import { defaultDeps } from '../_shared/google.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect, logError } from '../_shared/db.ts';
-import { checkDocs, checkGradebooks, discoverDocs, docStatus, runDocJobs } from '../_shared/docs.ts';
+import { checkDocs, checkGradebooks, discoverDocs, docStatus, runDocJobs, sortUncategorized } from '../_shared/docs.ts';
 import { background } from '../_shared/env.ts';
 
 const windowOf = () => [new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5)] as const;
@@ -30,6 +30,7 @@ serve('sync', async (req, sql, path) => {
         if (r.service === 'classroom') {
           done.push({ user: r.user_id, ...(await syncClassroom(sql, r.user_id, 'scheduled', d)), stats: undefined });
           await discoverDocs(sql, r.user_id, d);
+          await sortUncategorized(sql, r.user_id).catch(() => 0);
         }
         else { const [a, b] = windowOf(); await refreshCalendar(sql, r.user_id, d, a, b); done.push({ user: r.user_id, service: 'calendar', status: 'ok' }); }
       } catch (e) {
@@ -72,6 +73,7 @@ serve('sync', async (req, sql, path) => {
   await sql`insert into app_events (user_id, name) values (${user.id}, 'sync.manual')`;
   // Find course documents (syllabi, course expectations, calendars), then read them in the background so the sync answers right away.
   if (has.has('classroom')) await discoverDocs(sql, user.id, d);
+  await sortUncategorized(sql, user.id).catch(() => 0);
   const docs = await docStatus(sql, user.id).catch(() => ({ reading: 0, needsDrive: false }));
   out.syllabus = docs;
   if (has.has('drive')) {

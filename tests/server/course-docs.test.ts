@@ -4,7 +4,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs } from '../../supabase/functions/_shared/docs';
+import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs, sortUncategorized } from '../../supabase/functions/_shared/docs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
@@ -34,10 +34,13 @@ const files: Record<string, { name: string; mimeType: string; text?: string; mod
   'f-notes': { name: 'Unit 1 Notes', mimeType: 'application/vnd.google-apps.document', text: 'Chapter 1 vocabulary.', modifiedTime: '2026-09-01T00:00:00Z' },
   'f-chem': { name: 'Chemistry Course Info', mimeType: 'application/pdf', modifiedTime: '2026-09-01T00:00:00Z' },
   [HIST]: { name: 'Course Expectations', mimeType: 'application/vnd.google-apps.document', text: AT_NYC, modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-eng': { name: 'Untitled document', mimeType: 'application/vnd.google-apps.document', text: 'English 10\nHow you are graded\nEssays 50%\nHomework 30%\nParticipation 20%', modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-eng-slides': { name: 'Untitled presentation', mimeType: 'application/vnd.google-apps.presentation', text: 'Gatsby chapter 3 discussion questions and themes for today.', modifiedTime: '2026-09-01T00:00:00Z' },
 };
 const mats: Record<string, unknown[]> = {
   drv: [{ title: 'Start here', materials: [{ driveFile: { driveFile: { id: 'f-drv', title: 'Driver Education Syllabus' } } }, { driveFile: { driveFile: { id: 'f-notes', title: 'Unit 1 Notes' } } }] }],
   chem: [{ title: 'Course info', materials: [{ driveFile: { driveFile: { id: 'f-chem', title: 'Chemistry Course Info' } } }] }],
+  eng: [{ title: 'Week 1', materials: [{ driveFile: { driveFile: { id: 'f-eng', title: 'Untitled document' } } }, { driveFile: { driveFile: { id: 'f-eng-slides', title: 'Untitled presentation' } } }] }],
 };
 const anns: Record<string, unknown[]> = { hist: [{ text: 'Welcome back! Here are the course expectations.', materials: [{ link: { url: `https://docs.google.com/document/d/${HIST}/edit`, title: 'Course Expectations' } }] }] };
 
@@ -181,6 +184,21 @@ describe('course documents', () => {
     g.works.set('hist', [...g.works.get('hist')!, work('hist', 'h2', 'Source Paper #3', { maxPoints: 100, dueDate: { year: 2026, month: 12, day: 17 } })]);
     await syncClassroom(sql, U, 'manual', g.deps());
     expect((await work_('hist'))[0]).toEqual(['Source Paper #3', '2026-12-17', 'hidden']);
+  });
+
+  it('reads untitled class materials only when their text has a grade breakdown, and sorts work the student added', async () => {
+    g.courses.push({ id: 'eng', name: 'English 10' });
+    g.works.set('eng', []);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    expect(await discoverDocs(sql, U, g.deps())).toBe(2);
+    geminiCalls.length = 0;
+    await run();
+    expect(geminiCalls).toHaveLength(0);                                         // the text was enough; the slides were never sent
+    expect(await cats('eng')).toEqual([['Essays', 50], ['Homework', 30], ['Participation', 20]]);
+    expect(await doc('f-eng-slides')).toMatchObject({ status: 'skip' });
+    await q`insert into assignments (user_id, course_id, source, title) values (${U}, ${await cid('hist')}, 'manual', 'Memo #4 Due Level 2: Formative Assessments')`;
+    expect(await sortUncategorized(sql, U)).toBeGreaterThanOrEqual(1);
+    expect((await q`select x.name from assignments a join grading_categories x on x.id = a.category_id where a.title = 'Memo #4 Due Level 2: Formative Assessments'`)[0].name).toBe('Formative Assessments');
   });
 
   it('updates grading it set up when the document changes, but never a setup the student changed', async () => {

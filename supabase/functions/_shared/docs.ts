@@ -23,7 +23,7 @@ const MAX_BYTES = 15_000_000;
 const MAX_TEXT = 80_000;
 const DAILY_AI_CALLS = 30;
 
-export interface Candidate { fileId: string; title: string; url: string | null; score: number; from: string }
+export interface Candidate { fileId: string; title: string; url: string | null; score: number; from: string; where: 'materials' | 'announcement' | 'assignment' | 'link' }
 
 async function course(sql: Sql, userId: string, courseId: string) {
   const [c] = await sql`select id, name, source, source_id, gradebook_url from courses where id = ${courseId} and user_id = ${userId}`;
@@ -42,15 +42,15 @@ type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateL
 export async function candidates(sql: Sql, userId: string, courseId: string, d: Deps, token?: string): Promise<Candidate[]> {
   const c = await course(sql, userId, courseId);
   const out = new Map<string, Candidate>();
-  const add = (fileId: string, title: string, url: string | null, from: string) => {
+  const add = (fileId: string, title: string, url: string | null, from: string, where: Candidate['where']) => {
     if (!fileId || out.has(fileId)) return;
-    out.set(fileId, { fileId, title, url, score: syllabusScore(title, c.name), from });
+    out.set(fileId, { fileId, title, url, score: syllabusScore(title, c.name), from, where });
   };
-  const addMats = (mats: GMat[] | undefined, from: string) => {
+  const addMats = (mats: GMat[] | undefined, from: string, where: Candidate['where']) => {
     for (const x of mats ?? []) {
       const f = x.driveFile?.driveFile;
-      if (f?.id) add(f.id, f.title ?? from ?? 'Drive file', f.alternateLink ?? null, from);
-      else if (x.link?.url) { const g = googleFileOf(x.link.url); if (g) add(g.id, x.link.title ?? from, x.link.url, from); }
+      if (f?.id) add(f.id, f.title ?? from ?? 'Drive file', f.alternateLink ?? null, from, where);
+      else if (x.link?.url) { const g = googleFileOf(x.link.url); if (g) add(g.id, x.link.title ?? from, x.link.url, from, where); }
     }
   };
   if (c.source === 'classroom' && c.source_id) {
@@ -63,16 +63,16 @@ export async function candidates(sql: Sql, userId: string, courseId: string, d: 
         allPages<Mat>(`${CLASSROOM}/courses/${c.source_id}/courseWorkMaterials?pageSize=100`, 'courseWorkMaterial', token, d, 10).catch(() => [] as Mat[]),
         allPages<Ann>(`${CLASSROOM}/courses/${c.source_id}/announcements?pageSize=50`, 'announcements', token, d, 4).catch(() => [] as Ann[]),
       ]);
-      for (const m of mats) addMats(m.materials, m.title ?? 'Class materials');
-      for (const an of anns) addMats(an.materials, (an.text ?? 'Announcement').split('\n')[0].slice(0, 80));
+      for (const m of mats) addMats(m.materials, m.title ?? 'Class materials', 'materials');
+      for (const an of anns) addMats(an.materials, (an.text ?? 'Announcement').split('\n')[0].slice(0, 80), 'announcement');
     }
   }
   const work = await sql`select title, materials from assignments where course_id = ${courseId} and user_id = ${userId} and source = 'classroom' and jsonb_array_length(materials) > 0`;
   for (const w of work) for (const m of w.materials as { type: string; title: string; url: string | null; driveId?: string }[]) {
-    if (m.type === 'drive' && m.driveId) add(m.driveId, m.title, m.url, w.title);
-    else if (m.type === 'link') { const g = googleFileOf(m.url); if (g) add(g.id, m.title, m.url, w.title); }
+    if (m.type === 'drive' && m.driveId) add(m.driveId, m.title, m.url, w.title, 'assignment');
+    else if (m.type === 'link') { const g = googleFileOf(m.url); if (g) add(g.id, m.title, m.url, w.title, 'assignment'); }
   }
-  if (c.gradebook_url) { const g = googleFileOf(c.gradebook_url); if (g && g.kind === 'doc') add(g.id, 'Linked document', c.gradebook_url, 'Your link'); }
+  if (c.gradebook_url) { const g = googleFileOf(c.gradebook_url); if (g && g.kind === 'doc') add(g.id, 'Linked document', c.gradebook_url, 'Your link', 'link'); }
   return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 40);
 }
 
@@ -266,7 +266,9 @@ export async function discoverDocs(sql: Sql, userId: string, d: Deps): Promise<n
     const token = await accessToken(sql, userId, d);
     await Promise.all([0, 1, 2].map(async lane => { for (let k = lane; k < classes.length; k += 3) { const c = classes[k];
       try {
-        const cands = (await candidates(sql, userId, c.id, d, token)).filter(x => x.score >= MIN_SCORE);
+        // Class materials and announcement files are checked whatever their title ("Untitled document" happens);
+        // files attached to ordinary assignments only when the title looks like a syllabus or schedule.
+        const cands = (await candidates(sql, userId, c.id, d, token)).filter(x => x.score >= MIN_SCORE || (x.where !== 'assignment' && x.score > -2));
         for (const x of cands) {
           const [r] = await sql`insert into course_docs (user_id, course_id, file_id, title, url, score)
             values (${userId}, ${c.id}, ${x.fileId}, ${x.title.slice(0, 300)}, ${x.url && /^https?:\/\//i.test(x.url) ? x.url : null}, ${x.score})
@@ -282,6 +284,20 @@ export async function discoverDocs(sql: Sql, userId: string, d: Deps): Promise<n
     await logError(sql, { severity: 'warning', category: 'import', service: 'classroom', userId, message: `Finding course documents: ${(e as Error).message}` });
   }
   return found;
+}
+
+/** Put work with no category (including work the student added) into the class's categories, by its title. */
+export async function sortUncategorized(sql: Sql, userId: string): Promise<number> {
+  const cats = await sql`select id, course_id, name, match_terms from grading_categories where user_id = ${userId}`;
+  if (!cats.length) return 0;
+  const work = await sql`select id, course_id, title from assignments where user_id = ${userId} and category_id is null and category_source is null
+    and not hidden and course_id = any(${[...new Set(cats.map(c => c.course_id as string))]})`;
+  let n = 0;
+  for (const a of work) {
+    const cid = guessCategory(a.title, cats.filter(c => c.course_id === a.course_id).map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+    if (cid) { await sql`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id} and category_id is null`; n++; }
+  }
+  return n;
 }
 
 /** A file the student picked by hand while Gemini was busy: read it first, soon. */
@@ -393,7 +409,11 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   }
   const meta = file.meta, modified = meta.modifiedTime ?? null;
   const text = file.text?.trim() ?? null;
-  const grading = text == null || looksLikeGrading(text), schedule = text == null || looksLikeSchedule(text);
+  const [{ score }] = await sql`select score from course_docs where id = ${doc.id}`;
+  const strong = score >= MIN_SCORE;   // titled like a syllabus or schedule; anything else must show it in its text
+  if (!strong && text == null) { await done({ status: 'skip', modified, useful: false }); return {}; }   // an untitled PDF or slide deck: not worth Gemini's quota
+  const grading = text == null || (strong ? looksLikeGrading(text) : !!localGrading(text) || (/grading|weight|categor/i.test(text) && /\d\s*%/.test(text)));
+  const schedule = text == null || (looksLikeSchedule(text) && (strong || /\bdue\b/i.test(text)));
   if (text != null && (text.length < 40 || (!grading && !schedule))) { await done({ status: 'skip', modified, useful: false }); return {}; }
 
   const local = text ? localGrading(text) : null;

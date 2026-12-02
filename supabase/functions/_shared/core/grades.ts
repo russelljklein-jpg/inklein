@@ -525,11 +525,12 @@ export const TEMPLATES: Template[] = [
 
 /** Pick a category for new work from its title, using each category's match words. */
 export function guessCategory(title: string, categories: { id: string; matchTerms?: string[]; name: string }[]): string | null {
-  const t = ' ' + title.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const t = ' ' + norm(title) + ' ';
   let best: { id: string; len: number } | null = null;
   for (const c of categories) {
-    for (const term of [...(c.matchTerms ?? []), c.name.toLowerCase().replace(/s$/, '')]) {
-      const k = term.toLowerCase().trim();
+    for (const term of [...(c.matchTerms ?? []), norm(c.name).replace(/s$/, '')]) {
+      const k = norm(term);   // "Level 2: Formative Assessments" matches a title containing "Level 2: Formative Assessment(s)"
       if (k && t.includes(' ' + k) && (!best || k.length > best.len)) best = { id: c.id, len: k.length };
     }
   }
