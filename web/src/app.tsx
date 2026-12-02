@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz } from './data/store';
+import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz, notes } from './data/store';
 import { markRead } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
@@ -15,6 +15,7 @@ import { Dashboard } from './views/dashboard';
 import { FolderPicker, NewFolder, SelectBar, clearSelect, selecting } from './views/folders';
 import { Grades } from './views/grades';
 import { Insights } from './views/insights';
+import { NoteEditor, NotesView, newNote } from './views/notes';
 import { Onboarding, SignIn, Terms, needsTerms } from './views/onboarding';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
@@ -60,6 +61,7 @@ function tabFacts(): Record<string, string> {
     '/calendar': nextEv ? `${nextEv.title.split(' ')[0]} ${clock(nextEv.at, tz.value)}` : new Date(now.value).toLocaleDateString('en-US', { timeZone: tz.value, month: 'short', day: 'numeric' }),
     '/grades': `${n} ${n === 1 ? 'class' : 'classes'}`,
     '/insights': test ? `Test ${test.d === addDays(t, 1) ? 'tmrw' : test.d === t ? 'today' : weekdayLong(test.d).slice(0, 3)}` : 'Your week',
+    '/notes': `${notes.value.length} ${notes.value.length === 1 ? 'note' : 'notes'}`,
   };
 }
 
@@ -97,14 +99,15 @@ function Shell() {
     case 'calendar': view = <CalendarView />; break;
     case 'grades': view = <Grades courseId={r.parts[1]} />; break;
     case 'insights': view = <Insights />; break;
+    case 'notes': view = <NotesView folderId={r.parts[1]} />; break;
     case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
     case 'admin': view = profile.value?.role === 'admin' ? <Admin /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
-  const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
+  const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights'], ['/notes', 'Notes']];
   const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments'));
   const facts = tabFacts();
-  const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', settings: 'You' }[page.value];
+  const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
   const help = (e: MouseEvent) => openMenu(e, [
     ...(hasTour() ? [{ label: 'Show tips for this page', icon: 'help', run: () => startTour() }] : []),
     { label: tipsOff() ? 'Turn tips back on' : 'Stop showing tips', icon: tipsOff() ? 'check' : 'close', run: () => setTipsOff(!tipsOff()) },
@@ -123,7 +126,9 @@ function Shell() {
       </header>
       {maint() && <div class="maint" role="status"><Icon name="alert" />{maint()}</div>}
       <main class={'main' + (entering ? ' enter' : '')} key={key} id="main">{view}</main>
-      {page.value !== 'settings' && r.parts[0] !== 'admin' && !selecting.value && <button class="fab" aria-label="Add a task or folder" onClick={addMenu}><Icon name="plus" /></button>}
+      {page.value !== 'settings' && r.parts[0] !== 'admin' && !selecting.value && (page.value === 'notes'
+        ? <button class="fab" aria-label="New note" onClick={() => newNote(r.parts[1] ?? null)}><Icon name="plus" /></button>
+        : <button class="fab" aria-label="Add a task, note or folder" onClick={addMenu}><Icon name="plus" /></button>)}
       <nav class="tabbar" aria-label="Sections">
         <div class="tabs-in" style={{ '--i': Math.max(0, idx), '--n': TABS.length }}>
           <span class="tab-ind" aria-hidden="true" style={idx < 0 ? { opacity: 0 } : undefined} />
@@ -132,6 +137,7 @@ function Shell() {
       </nav>
       {bell && <Updates onClose={() => setBell(false)} />}
       <AssignmentPanel />
+      <NoteEditor />
       {addOpen.value && <AddAssignment />}
       <SelectBar /><FolderPicker /><NewFolder />
       <Search />

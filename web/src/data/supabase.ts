@@ -65,7 +65,7 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
     async load(): Promise<Snapshot> {
       if (!uid) await b.currentUser();
       const since = new Date(Date.now() - 60 * 864e5).toISOString();
-      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores] = await Promise.all([
+      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos] = await Promise.all([
         sb.from('profiles').select('*').eq('id', uid!).single().then(r => { if (r.error) throw new BackendError(friendly(r.error)); return r.data; }),
         all('courses'), all('grading_policies'), all('grading_categories'), all('grading_periods'),
         all('assignments'), all('grades'), all('grade_history', q => q.order('at')),
@@ -77,8 +77,10 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
         sb.from('app_settings').select('key, value').then(r => Object.fromEntries((r.data ?? []).map(x => [x.key, x.value]))),
         all('folders'),
         all('skill_scores'),
+        all('notes'),
+        sb.from('user_photos').select('id, user_id, label, thumb, created_at').order('created_at').then(r => r.data ?? []),
       ]);
-      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores } as Snapshot;
+      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos } as Snapshot;
     },
     async insert(table, row) {
       const { data, error } = await sb.from(table).insert({ ...row, user_id: uid }).select().single();

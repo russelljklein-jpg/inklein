@@ -5,7 +5,7 @@
  */
 import type { AuthUser, Backend } from './backend';
 import { BackendError } from './backend';
-import type { Assignment, Category, Course, Grade, Policy, Prefs, Snapshot, Table } from './types';
+import type { Assignment, Category, Course, Grade, Note, Policy, Prefs, Snapshot, Table } from './types';
 import { DEFAULT_SCALE } from '@core/grades';
 
 let n = 0;
@@ -19,10 +19,12 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   const snap: Snapshot = seed(NOW, U, !!opts.empty);
   const tableOf: Record<Table, keyof Snapshot> = {
     profiles: 'profile', courses: 'courses', grading_policies: 'policies', grading_categories: 'categories', grading_periods: 'periods',
-    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads', skill_scores: 'skillScores',
+    assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads', skill_scores: 'skillScores', notes: 'notes', user_photos: 'photos',
   };
   if (!snap.docReads) snap.docReads = [];
   if (!snap.skillScores) snap.skillScores = [];
+  if (!snap.notes) snap.notes = [];
+  if (!snap.photos) snap.photos = [];
   const list = (t: Table) => snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
   const delay = () => new Promise(r => setTimeout(r, 30));
@@ -128,6 +130,13 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'Reading questions ch. 15', { at: at(1) }, { kind: 'reading', category_id: hn.id, est_minutes: 35 }, { state: 'ungraded', points_possible: 10 });
     const dbq = { id: id(), user_id: uid, name: 'Gilded Age DBQ', course_id: his.id, created_at: iso(now - 3 * D), updated_at: iso(now) };
     s.folders.push(dbq);
+    const note = (title: string, body: string, more: Partial<Note> = {}) => { s.notes!.push({ id: id(), user_id: uid, title, body, color: null, folder_id: null, course_id: null, pinned: false, created_at: iso(now - 2 * D), updated_at: iso(now - 2 * D), ...more }); };
+    s.notes = [];
+    note('Thesis ideas', 'Railroads as the engine of consolidation\nLabor unrest vs. "self-made" myth\nAsk Dr. Reyes if political cartoons count as a source', { folder_id: dbq.id, course_id: his.id, color: 'yellow', updated_at: iso(now - 3 * 36e5) });
+    note('Sources to find', 'Carnegie, "Wealth" (1889)\nHow the Other Half Lives photos\nPullman strike coverage', { folder_id: dbq.id, course_id: his.id });
+    note('Bio test topics', 'Cell transport: diffusion, osmosis, active transport\nMembrane structure\nTonicity problems from the lab', { color: 'green', pinned: true });
+    note('Spanish: la comida', 'el almuerzo, la cena, el desayuno\nme gusta / me gustan\npedir: pido, pides, pide');
+    note('Club meeting', 'Robotics: bring the laptop Thursday', { color: 'blue', updated_at: iso(now - 26 * 36e5) });
     work(his, 'DBQ: source notes', { at: at(3) }, { kind: 'reading', category_id: hn.id, est_minutes: 30, folder_id: dbq.id }, { state: 'ungraded', points_possible: 5 });
     work(his, 'DBQ outline: Gilded Age', { at: at(5) }, { kind: 'essay', category_id: hm.id, est_minutes: 60, importance: 'high', folder_id: dbq.id }, { state: 'ungraded', points_possible: 20 });
     work(his, 'DBQ: thesis paragraph', { at: at(6) }, { kind: 'essay', category_id: hm.id, est_minutes: 30, folder_id: dbq.id }, { state: 'ungraded', points_possible: 10 });

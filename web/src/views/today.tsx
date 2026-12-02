@@ -7,7 +7,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
 import { pctText } from '@core/priority';
-import { setDone, syncNow, updateAssignment } from '../data/actions';
+import { okAfterDue, setDone, syncNow, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
 import { courseById, courseColor, courseGrades, courseShort, lastSync, syncProblem, today, visibleCourses } from '../lib/derive';
@@ -21,6 +21,7 @@ import { Panel, openMenu, useLongPress, type MenuItem } from '../ui/kit';
 import { href } from '../ui/router';
 import { addOpen, assignmentMenu, openAssignment } from './assignment';
 import { folderMenu, newFolder, selected, selecting, startSelect, toggleSelect } from './folders';
+import { newNote } from './notes';
 import { Spread } from './planning';
 
 // ---------- small remembered UI state ----------
@@ -59,17 +60,21 @@ function testFlag(r: Row, t: string): { text: string; soon: boolean } | null {
 const dayName = (d: string, t: string) => d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d);
 /** For the middle of a sentence: "today", "tomorrow", "Thursday", "Dec 14". */
 const when = (d: string, t: string) => d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : d > t && d < addDays(t, 7) ? weekdayLong(d) : monthDay(d);
+/** "2:14 PM" today, otherwise "Mon" or "Nov 28". */
+function doneWhen(at: string, t: string): string {
+  const d = new Date(at).toLocaleDateString('en-CA', { timeZone: tz.value });
+  return d === t ? clock(at, tz.value) : d > addDays(t, -7) ? weekdayShort(d) : monthDay(d);
+}
 const DIFF: Record<string, string> = { easy: 'easy', moderate: 'medium', challenging: 'hard' };
 
 /** One list item: a task, or several parts of one folder that sit on the same day. */
 type Item = { kind: 'task'; r: Row } | { kind: 'folder'; f: Folder; parts: Row[] };
 function group(list: Row[]): Item[] {
   const out: Item[] = [], seen = new Map<string, { kind: 'folder'; f: Folder; parts: Row[] }>();
-  const count = new Map<string, number>();
-  for (const r of list) if (r.a.folder_id) count.set(r.a.folder_id, (count.get(r.a.folder_id) ?? 0) + 1);
   for (const r of list) {
     const fid = r.a.folder_id, f = fid ? folders.value.find(x => x.id === fid) : null;
-    if (f && (count.get(f.id) ?? 0) > 1) {
+    // A folder shows as one row wherever its parts are, even if only one part falls on that day.
+    if (f) {
       const g = seen.get(f.id);
       if (g) g.parts.push(r); else { const it = { kind: 'folder' as const, f, parts: [r] }; seen.set(f.id, it); out.push(it); }
     } else out.push({ kind: 'task', r });
@@ -89,14 +94,14 @@ export function Today() {
   useEffect(() => attachSortable(root.current!, {
     check: (id, day) => {
       const r = rows.value.find(x => x.a.id === id);
-      if (r?.due && day > r.due) return `After it's due (${weekdayShort(r.due)})`;
+      if (r?.due && day > r.due) return `after it's due ${weekdayShort(r.due)}`;
       return null;
     },
     label: day => dayName(day, today.value),
     onDrop: ({ id, day, ids }) => {
       const r = rows.value.find(x => x.a.id === id); if (!r) return;
-      capture(root.current);
-      moveTo(r, day, ids.filter(x => !x.startsWith('f:')));
+      const go = () => { capture(root.current); moveTo(r, day, ids.filter(x => !x.startsWith('f:'))); };
+      if (r.due && day > r.due) okAfterDue([r.a], day).then(ok => ok && go()); else go();
     },
   }), []);
 
@@ -193,11 +198,24 @@ function TodayBlock({ plan, t }: { plan: ReturnType<typeof buildPlan>; t: string
       {total > 0 && <div class="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done.length} aria-label={`${done.length} of ${total} done`}><i style={{ width: `${(done.length / total) * 100}%` }} /></div>}
       <div class="day-body">
         <Items list={list} t={t} />
-        {done.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={list.length + i} />)}
       </div>
       {!list.length && <p class="list-empty">{done.length ? `All ${done.length} done for today.` : 'Nothing to do today.'}</p>}
       <button class="add-row" onClick={() => (addOpen.value = { planned_on: t })}><Icon name="plus" />Add a task for today</button>
+      {done.length > 0 && <DoneToday done={done} t={t} />}
     </section>
+  );
+}
+
+/** What's finished today folds into one quiet line; open it to see (or undo) any of it. */
+function DoneToday({ done, t }: { done: Row[]; t: string }) {
+  const open = !!shut.value['done:today:open'];
+  return (
+    <div class={'done-today' + (open ? '' : ' shut')}>
+      <button class="done-toggle" onClick={() => { capture(document.querySelector('.page')); toggleShut('done:today:open'); }} aria-expanded={open}>
+        <span class="done-pip"><Icon name="check" /></span>{done.length} done today<Icon name="down" class="chev" />
+      </button>
+      <div class="collapse"><div class="day-body">{done.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}</div></div>
+    </div>
   );
 }
 
@@ -274,6 +292,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const lp = useLongPress(e => openMenu(e, assignmentMenu(a), true));
   const test = testFlag(r, t);
   const shown = done || leaving;
+  const late = !done && !!r.day && !!r.due && r.day > r.due;
   const sel = selected.value.has(a.id);
   const toggle = () => {
     if (done) { setDone(a, false); return; }
@@ -294,9 +313,11 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
         <span class="t-title">{a.title}</span>
         <span class="t-meta">
           {c ? <span class="t-cls">{courseShort(c)}</span> : <span class="t-cls" style={{ color: 'var(--ink-2)' }}>Personal</span>}
-          {r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
+          {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
+            : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
           {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing ? '' : 'Due '}</span>{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span>}
           {test && <span class={'t-flag' + (test.soon ? '' : ' soft')}>{test.text}</span>}
+          {done && a.completed_at && <span class="faint hide-sm">Done {doneWhen(a.completed_at, t)}</span>}
         </span>
       </button>
       {!done ? <Stats r={r} /> : <span />}
@@ -328,7 +349,7 @@ function FolderRow({ f, parts, t, i }: { f: Folder; parts: Row[]; t: string; i: 
         <span class="t-title">{f.name}</span>
         <span class="t-meta">
           {c && <span class="t-cls">{courseShort(c)}</span>}
-          <span>{parts.length} parts here</span>
+          <span>{parts.length === 1 ? parts[0].a.title : `${parts.length} parts here`}</span>
           {first?.due && <span class="t-due">next due {dueShort(first, t)}</span>}
           <span class="faint hide-sm">{doneN} of {all.length} done</span>
         </span>
@@ -374,6 +395,7 @@ function moveTo(r: Row, day: string, ids: string[]) {
 export function addMenu(e: MouseEvent) {
   openMenu(e, [
     { label: 'Task', icon: 'plus', run: () => (addOpen.value = {}) },
+    { label: 'Note', icon: 'doc', run: () => newNote() },
     { label: 'Folder', icon: 'folder', run: () => (newFolder.value = { ids: [], course_id: null }) },
   ], true);
 }

@@ -37,8 +37,8 @@ export const PHOTOS: Photo[] = [
   { id: 'meadow', label: 'Meadow', pos: 'center 55%' },
   { id: 'tree', label: 'Lone tree', pos: 'center 35%' },
 ];
-export type Page = 'today' | 'calendar' | 'grades' | 'insights' | 'settings';
-const PAGE_PHOTO: Record<Page, string> = { today: 'building-exterior', calendar: 'hotel-facade', grades: 'art-gallery', insights: 'meadow', settings: 'angular-roof' };
+export type Page = 'today' | 'calendar' | 'grades' | 'insights' | 'notes' | 'settings';
+const PAGE_PHOTO: Record<Page, string> = { today: 'building-exterior', calendar: 'hotel-facade', grades: 'art-gallery', insights: 'meadow', notes: 'tree', settings: 'angular-roof' };
 
 const LS_KEY = 'inklein.look', MINE_KEY = 'inklein.photo';
 // Settings saved before the rename to Inklein move over once.
@@ -64,7 +64,7 @@ export const photoUrl = (id: string, small = false) => new URL(`${BASE}photos/${
 
 export const page = computed<Page>(() => {
   const p = route.value.parts[0];
-  return p === 'calendar' || p === 'grades' || p === 'insights' || p === 'settings' ? p : 'today';
+  return p === 'calendar' || p === 'grades' || p === 'insights' || p === 'notes' || p === 'settings' ? p : 'today';
 });
 
 /** The header photo for a page, or null for none. */

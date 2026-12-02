@@ -4,8 +4,8 @@
  */
 import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
-import { setDone, updateAssignment } from '../data/actions';
-import { assignments, backend, drop, folders, put, toast } from '../data/store';
+import { okAfterDue, setDone, updateAssignment } from '../data/actions';
+import { assignments, backend, drop, folders, notes, put, toast } from '../data/store';
 import type { Assignment, Folder } from '../data/types';
 import { courseShort, courseById, liveAssignments, today, visibleCourses } from '../lib/derive';
 import { addDays, monthDay, weekdayLong } from '../lib/format';
@@ -63,11 +63,12 @@ export async function renameFolder(f: Folder, name: string) {
 /** Ungroup: the parts stay, the folder goes. */
 export async function removeFolder(f: Folder) {
   capture(document.querySelector('.page'));
-  const parts = assignments.value.filter(a => a.folder_id === f.id);
+  const parts = assignments.value.filter(a => a.folder_id === f.id), inside = notes.value.filter(n => n.folder_id === f.id);
   drop(folders, f.id);
   for (const a of parts) put(assignments, { ...a, folder_id: null });
+  for (const n of inside) put(notes, { ...n, folder_id: null });
   try { await backend.remove('folders', { id: f.id }); toast(`Ungrouped ${f.name}`); }
-  catch (e) { put(folders, f); for (const a of parts) put(assignments, a); fail(e); }
+  catch (e) { put(folders, f); for (const a of parts) put(assignments, a); for (const n of inside) put(notes, n); fail(e); }
 }
 
 export function folderMenu(f: Folder, partIds: string[]): MenuItem[] {
@@ -76,6 +77,7 @@ export function folderMenu(f: Folder, partIds: string[]): MenuItem[] {
     { label: 'Rename', icon: 'edit', run: async () => { const n = await askText('Rename folder', f.name); if (n) renameFolder(f, n); } },
     { label: `Mark ${partIds.length > 1 ? 'these' : 'this'} done`, icon: 'check', run: () => { capture(document.querySelector('.page')); for (const id of partIds) { const a = assignments.value.find(x => x.id === id); if (a) setDone(a, true); } } },
     { label: 'Select parts', icon: 'check', run: () => { selecting.value = true; selected.value = new Set(open.map(a => a.id)); } },
+    { label: 'Open folder', icon: 'folder', href: '#/notes/' + f.id },
     { sep: true, label: '' },
     { label: 'Ungroup (keep the tasks)', icon: 'close', danger: true, run: () => removeFolder(f) },
   ];
@@ -88,11 +90,11 @@ export function SelectBar() {
   const list = () => ids.map(id => assignments.value.find(a => a.id === id)).filter(Boolean) as Assignment[];
   const move = (e: MouseEvent) => openMenu(e, [
     { heading: true, label: 'Work on them' },
-    ...[0, 1, 2, 3, 4, 5, 6].map(k => addDays(t, k)).map(d => ({ label: d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : `${weekdayLong(d)}, ${monthDay(d)}`, run: () => {
+    ...[0, 1, 2, 3, 4, 5, 6].map(k => addDays(t, k)).map(d => ({ label: d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : `${weekdayLong(d)}, ${monthDay(d)}`, run: async () => {
+      if (!(await okAfterDue(list(), d))) return;
       capture(document.querySelector('.page'));
-      let skipped = 0;
-      for (const a of list()) { const due = a.due_date ?? (a.due_at ? a.due_at.slice(0, 10) : null); if (due && d > due) { skipped++; continue; } updateAssignment(a.id, { planned_on: d }); }
-      toast(skipped ? `Moved. ${skipped} left where they were (that's after they're due).` : 'Moved'); clearSelect();
+      for (const a of list()) updateAssignment(a.id, { planned_on: d });
+      toast('Moved. Deadlines stay the same.'); clearSelect();
     } })),
   ], true);
   return (

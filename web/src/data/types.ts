@@ -97,14 +97,18 @@ export interface Snapshot {
   profile: Profile;
   courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
-  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[];
   settings: Record<string, unknown>;
   /** Mock only: syllabus and sheet reads (the real app gets these from the docs function). */
   docReads?: Record<string, unknown>[];
 }
 
-export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores';
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores' | 'notes' | 'user_photos';
 export interface Folder { id: string; user_id: string; name: string; course_id: string | null; created_at: string; updated_at: string }
+export type NoteColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple' | 'orange' | 'gray';
+export interface Note { id: string; user_id: string; title: string; body: string; color: NoteColor | null; folder_id: string | null; course_id: string | null; pinned: boolean; created_at: string; updated_at: string }
+/** A student's own background photo. The snapshot carries only the small preview; the full photo loads when it's used. */
+export interface UserPhoto { id: string; user_id: string; label: string; thumb: string; data?: string; created_at: string }
 
 /** One score on one standard (e.g. Lab 3, Investigation: 3) in a department standards-based class. */
 export interface SkillScoreRow { id: string; user_id: string; course_id: string; assignment_id: string | null; title: string; standard: string; level: string; scored_on: string | null; created_at: string }

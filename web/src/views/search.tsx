@@ -1,12 +1,13 @@
 /** Search everything: assignments, classes and folders. Opens with the search button, / or ⌘K. */
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { folders } from '../data/store';
+import { folders, notes } from '../data/store';
 import { courseColor, courseName, courseShort, courseById, dueDayOf, liveAssignments, today, visibleCourses } from '../lib/derive';
 import { dayLabel } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { go } from '../ui/router';
 import { openAssignment } from './assignment';
+import { editing } from './notes';
 
 export const searchOpen = signal(false);
 
@@ -30,7 +31,8 @@ export function Search() {
   type R = { key: string; title: string; sub: string; color: string; icon: string; run: () => void };
   const res: R[] = !words.length ? [] : [
     ...visibleCourses.value.filter(c => hit(courseName(c), c.teacher)).map(c => ({ key: 'c' + c.id, title: courseName(c), sub: 'Class', color: courseColor(c.id), icon: 'grades', run: () => go(`/grades/${c.id}`) })),
-    ...folders.value.filter(f => hit(f.name)).map(f => ({ key: 'f' + f.id, title: f.name, sub: 'Folder', color: courseColor(f.course_id), icon: 'folder', run: () => go('/') })),
+    ...folders.value.filter(f => hit(f.name)).map(f => ({ key: 'f' + f.id, title: f.name, sub: 'Folder', color: courseColor(f.course_id), icon: 'folder', run: () => go('/notes/' + f.id) })),
+    ...notes.value.filter(n => hit(n.title, n.body)).map(n => ({ key: 'n' + n.id, title: n.title || n.body.split('\n')[0].slice(0, 60) || 'Untitled note', sub: 'Note', color: courseColor(n.course_id), icon: 'doc', run: () => { editing.value = { id: n.id, folder_id: n.folder_id, course_id: n.course_id }; } })),
     ...liveAssignments.value.filter(a => hit(a.title, courseShort(courseById.value.get(a.course_id ?? '')), a.kind))
       .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (dueDayOf(a) ?? 'z').localeCompare(dueDayOf(b) ?? 'z'))
       .map(a => ({ key: a.id, title: a.title, sub: [courseShort(courseById.value.get(a.course_id ?? '')), dueDayOf(a) ? 'due ' + dayLabel(dueDayOf(a)!, t) : null, a.status === 'done' ? 'done' : null].filter(Boolean).join(', '), color: courseColor(a.course_id), icon: 'check', run: () => (openAssignment.value = a.id) })),
@@ -41,7 +43,7 @@ export function Search() {
       <div class="modal search" role="dialog" aria-modal="true" aria-label="Search">
         <div class="search-in">
           <Icon name="search" />
-          <input ref={input} value={q} placeholder="Search assignments, classes, folders" aria-label="Search"
+          <input ref={input} value={q} placeholder="Search assignments, notes, classes, folders" aria-label="Search"
             onInput={e => { setQ((e.target as HTMLInputElement).value); setK(0); }}
             onKeyDown={e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowDown') { e.preventDefault(); setK(Math.min(k + 1, res.length - 1)); } else if (e.key === 'ArrowUp') { e.preventDefault(); setK(Math.max(0, k - 1)); } else if (e.key === 'Enter') pick(res[k]); }} />
           <button class="btn small ghost" onClick={close}>Close</button>

@@ -122,6 +122,35 @@ describe('folders', () => {
   });
 });
 
+describe('notes', () => {
+  it('are private, can sit in your own folder, and survive the folder being deleted', async () => {
+    const f = await as(A, async q => (await q`insert into folders (user_id, name) values (${A}, 'Essay') returning id`)[0].id as string);
+    const [n] = await as(A, q => q`insert into notes (user_id, title, body, color, folder_id, course_id) values (${A}, 'Ideas', 'one
+two', 'yellow', ${f}, ${courseA}) returning id, pinned`);
+    expect(n.pinned).toBe(false);
+    expect(await as(B, q => q`select id from notes`)).toHaveLength(0);
+    await fails(as(B, q => q`update notes set body = 'mine now' where id = ${n.id} returning id`).then(r => { if (!r.length) throw new Error('no rows'); }));
+    const [fb] = await as(B, q => q`insert into folders (user_id, name) values (${B}, 'B folder') returning id`);
+    await fails(as(A, q => q`update notes set folder_id = ${fb.id} where id = ${n.id}`));   // B's folder
+    await fails(as(A, q => q`insert into notes (user_id, title, color) values (${A}, 'x', 'Not A Color')`));
+    await as(A, q => q`delete from folders where id = ${f}`);
+    const [after] = await sql`select folder_id, title from notes where id = ${n.id}`;
+    expect(after).toEqual({ folder_id: null, title: 'Ideas' });
+  });
+});
+
+describe('background photos', () => {
+  const img = 'data:image/webp;base64,AAAA';
+  it('belong to one student and are capped at twelve', async () => {
+    for (let i = 0; i < 12; i++) await as(A, q => q`insert into user_photos (user_id, label, thumb, data) values (${A}, ${'p' + i}, ${img}, ${img})`);
+    const e = await fails(as(A, q => q`insert into user_photos (user_id, label, thumb, data) values (${A}, 'one more', ${img}, ${img})`));
+    expect(e.message).toMatch(/up to 12/);
+    expect(await as(B, q => q`select id from user_photos`)).toHaveLength(0);
+    await fails(as(A, q => q`insert into user_photos (user_id, thumb, data) values (${A}, 'javascript:alert(1)', ${img})`));
+    await sql`delete from user_photos where user_id = ${A}`;
+  });
+});
+
 describe('department standards scores', () => {
   it('a student records their own standard scores, and nobody else can see or add to them', async () => {
     await as(A, q => q`insert into grading_policies (course_id, user_id, method, skill_system) values (${courseA}, ${A}, 'skills', 'bio')

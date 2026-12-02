@@ -4,7 +4,7 @@
  */
 export interface Drop { id: string; day: string; ids: string[] }
 export interface SortOpts {
-  /** null when the task may go on that day; otherwise the reason it can't (shown on the tag). */
+  /** null when the day is fine; otherwise a warning for the tag (the drop still happens, after onDrop asks). */
   check: (id: string, day: string) => string | null;
   label: (day: string) => string;
   onDrop: (d: Drop) => void;
@@ -20,7 +20,7 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
     try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic events have no live pointer */ }
     const id = row.dataset.id!;
     const startY = e.clientY, startScroll = scrollY;
-    let y = e.clientY, moved = false, raf = 0, target: Drop | null = null, blocked: string | null = null;
+    let y = e.clientY, moved = false, raf = 0, target: Drop | null = null, warn: string | null = null;
     const line = document.createElement('div'); line.className = 'drop-line'; line.style.opacity = '0';
     const tag = document.createElement('div'); tag.className = 'drop-tag'; tag.style.opacity = '0';
 
@@ -41,16 +41,16 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
       }
       const day = best.dataset.drop!;
       const shut = best.classList.contains('shut');
-      const items = shut ? [] : [...best.querySelectorAll<HTMLElement>('.task[data-id]')].filter(n => n !== row && n.offsetParent !== null);
+      const items = shut ? [] : [...best.querySelectorAll<HTMLElement>('.task[data-id]:not(.done)')].filter(n => n !== row && n.offsetParent !== null && !n.closest('.shut'));
       let k = items.findIndex(n => { const r = n.getBoundingClientRect(); return y < r.top + r.height / 2; });
       if (k < 0) k = items.length;
       const head = best.querySelector<HTMLElement>('.day-head')!.getBoundingClientRect();
       const ref = items.length ? (k < items.length ? items[k].getBoundingClientRect().top - 4 : items[items.length - 1].getBoundingClientRect().bottom - 1) : head.bottom + 5;
       const box = (items[0] ?? best).getBoundingClientRect();
-      blocked = opts.check(id, day);
-      line.style.cssText = `opacity:1;top:${ref + scrollY}px;left:${box.left + 6}px;width:${box.width - 12}px;${blocked ? 'background:var(--ink-3);box-shadow:none' : ''}`;
-      tag.textContent = blocked ?? opts.label(day);
-      tag.style.cssText = `opacity:1;top:${ref + scrollY}px;left:${Math.max(8, box.right - tag.offsetWidth - 10)}px;${blocked ? 'background:var(--ink-2)' : ''}`;
+      warn = opts.check(id, day);
+      line.style.cssText = `opacity:1;top:${ref + scrollY}px;left:${box.left + 6}px;width:${box.width - 12}px;${warn ? 'background:var(--warn);box-shadow:none' : ''}`;
+      tag.textContent = warn ? `${opts.label(day)}: ${warn}` : opts.label(day);
+      tag.style.cssText = `opacity:1;top:${ref + scrollY}px;left:${Math.max(8, box.right - tag.offsetWidth - 10)}px;${warn ? 'background:var(--warn);color:#1b1206' : ''}`;
       const ids = items.map(n => n.dataset.id!); ids.splice(k, 0, id);
       target = { id, day, ids };
     };
@@ -73,10 +73,12 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
       if (!moved) return;
       const from = row.style.transform;
       // Drop first, while the row is still where the finger left it, so it glides from there to its new place.
-      if (target && !blocked) opts.onDrop(target);
+      // A drop with a warning goes back first; onDrop then asks, and moves it only if the student says so.
+      if (target && !warn) opts.onDrop(target);
       row.classList.remove('lifted');
       row.style.transform = '';
-      if (!target || blocked) row.animate([{ transform: from }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.25, 1.15, .4, 1)' });
+      if (!target || warn) row.animate([{ transform: from }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.25, 1.15, .4, 1)' });
+      if (target && warn) opts.onDrop(target);
     };
     handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
   };

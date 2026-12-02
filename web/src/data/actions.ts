@@ -8,7 +8,8 @@ import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
 import type { Proposal } from '@core/syllabus';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
 import { dayLabel } from '../lib/format';
-import { today } from '../lib/derive';
+import { dueDayOf, today } from '../lib/derive';
+import { askConfirm } from '../ui/kit';
 
 const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 
@@ -28,8 +29,23 @@ export function setDone(a: Assignment, done: boolean) {
   return updateAssignment(a.id, { status: done ? 'done' : 'todo', completed_at: done ? new Date().toISOString() : null }, { undo: done ? `Done: ${a.title}` : undefined });
 }
 
+/** Planning work for after its deadline is allowed, but only on purpose. The deadline itself never moves. */
+export async function okAfterDue(list: Assignment[], day: string | null): Promise<boolean> {
+  if (!day) return true;
+  const late = list.filter(a => { const d = dueDayOf(a); return a.status !== 'done' && !!d && day > d; });
+  if (!late.length) return true;
+  const one = late[0], due = dueDayOf(one)!;
+  return askConfirm(late.length === 1 ? 'Plan it for after it\'s due?' : `Plan ${late.length} tasks for after they're due?`, {
+    body: late.length === 1
+      ? `${one.title} is due ${dayLabel(due, today.value, { long: true })}. That deadline stays the same; this only changes the day you plan to work on it.`
+      : 'Their deadlines stay the same; this only changes the day you plan to work on them.',
+    ok: 'Plan it anyway',
+  });
+}
+
 /** Plans work for a day. Never changes the official deadline. */
-export function planFor(a: Assignment, day: string | null) {
+export async function planFor(a: Assignment, day: string | null) {
+  if (!(await okAfterDue([a], day))) return;
   backend.track('assignment.planned');
   return updateAssignment(a.id, { planned_on: day }, { undo: day ? `Planned for ${dayLabel(day, today.value, { long: true }).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/, m => m[0].toUpperCase() + m.slice(1))}` : 'Removed from your plan' });
 }

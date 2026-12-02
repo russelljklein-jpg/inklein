@@ -35,7 +35,7 @@ html[data-look="classic"] .week-title { font-weight: 600; }
 
 /* ---------- days ---------- */
 .day { position: relative; }
-.day-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 18px 2px 9px; border-bottom: 1px solid var(--line); text-align: left; transition: background .25s; border-radius: 0; }
+.day-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 2px 7px; border-bottom: 1px solid var(--line); text-align: left; transition: background .25s; border-radius: 0; }
 .day-head .dinfo { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .dline { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .dline .d1 { font: var(--display-weight) var(--t-lg)/1 var(--font-display); letter-spacing: var(--display-tracking); }
@@ -61,9 +61,13 @@ html[data-look="data"] .day-head { padding-top: 12px; padding-bottom: 6px; }
 
 /* collapsing: rows fold away instead of jumping */
 .collapse { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .4s var(--ease), opacity .3s; }
-.collapse > * { min-height: 0; overflow: hidden; }
+/* The clip box reaches a little past the cards so their shadows aren't cut into hard-edged rectangles. */
+.collapse > * { min-height: 0; overflow: hidden; padding-inline: 12px; margin-inline: -12px; padding-bottom: 16px; margin-bottom: -16px; visibility: visible; transition: visibility 0s; }
+.shut > .collapse > * { visibility: hidden; transition: visibility 0s .4s; }
+/* While a task is being dragged it has to be able to leave its day. */
+.dragging .collapse > *, .dragging .f-parts > div { overflow: visible; }
 .shut > .collapse { grid-template-rows: 0fr; opacity: .2; }
-.day-body { display: grid; gap: 0; padding-top: 8px; }
+.day-body { display: grid; gap: 0; padding-top: 6px; }
 .day.free .day-body { padding-top: 0; }
 
 /* workload: three rising bars */
@@ -80,7 +84,8 @@ html[data-look="bold"] .progress i { border-radius: var(--r-sm); }
 .task { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 26px; gap: 0 12px; align-items: start; padding: var(--row-pad) 8px var(--row-pad) 16px;
   background: var(--surface); border-radius: var(--r-sm); margin-bottom: 6px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
   transition: background .25s, box-shadow .25s, opacity .3s, transform .3s var(--ease); -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur); }
-.task::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3.5px; border-radius: 0 3px 3px 0; background: var(--c); }
+/* The class color runs the full height of the card and follows its rounded corners. */
+.task::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset var(--stripe, 4px) 0 0 var(--c); pointer-events: none; }
 .task:hover { box-shadow: var(--shadow), inset 0 0 0 1px var(--line-2); }
 .task.done { opacity: .6; }
 .task.missing { background: color-mix(in oklab, var(--bad) 5%, var(--surface)); }
@@ -104,6 +109,7 @@ html[data-mode="dark"] .t-cls { color: var(--c); }
 .t-flag { display: inline-block; padding: 0 6px; line-height: 1.55; border-radius: 4px; font-size: 11.5px; font-weight: 700; background: var(--bad); color: #fff; }
 .t-flag.soft { background: var(--surface-2); color: var(--ink-2); }
 .t-flag.plan { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1.3px currentColor; }
+.t-flag.late { background: none; color: color-mix(in oklab, var(--warn) 70%, var(--ink)); box-shadow: inset 0 0 0 1.3px currentColor; }
 .t-worth { font-weight: 650; color: var(--ink-2); }
 .t-link { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px currentColor; }
 .t-link svg { width: 12px; height: 12px; stroke-width: 2.4; }
@@ -135,12 +141,12 @@ html[data-mode="dark"] .t-cls { color: var(--c); }
 
 /* looks */
 html[data-look="bold"] .task { border-radius: var(--r-sm); box-shadow: none; padding-left: 20px; }
-html[data-look="bold"] .task::before { top: 0; bottom: 0; width: 6px; border-radius: var(--r-sm) 0 0 var(--r-sm); }
+html[data-look="bold"] .task { --stripe: 6px; }
 html[data-look="bold"] .t-title { font-weight: 650; }
 html[data-look="bold"] .check { border-radius: var(--r-sm); }
 html[data-look="data"] .task { margin-bottom: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--line); grid-template-columns: 22px minmax(0, 1fr) auto 22px; gap: 0 10px; }
 html[data-look="data"] .task + .task { margin-top: 1px; }
-html[data-look="data"] .task::before { top: 0; bottom: 0; width: 3px; border-radius: 0; }
+html[data-look="data"] .task { --stripe: 3px; }
 html[data-look="data"] .check { width: 20px; height: 20px; border-radius: 5px; }
 html[data-look="data"] .t-title { font-weight: 540; -webkit-line-clamp: 1; }
 html[data-look="data"] .t-meta { font-size: 12.5px; }
@@ -162,6 +168,16 @@ body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; 
 .add-row svg { width: 18px; height: 18px; }
 html[data-look="bold"] .add-row { border-radius: var(--r-sm); }
 .list-empty { padding: 14px 4px; color: var(--ink-2); font-size: var(--t-sm); }
+/* Today's finished tasks: one quiet line, folded by default. */
+.done-today { margin-top: 10px; }
+.done-toggle { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 6px; border-radius: 999px; font-size: var(--t-sm); font-weight: 650; color: var(--ink-2); transition: background .2s, color .2s; }
+.done-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.done-pip { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--good); color: #fff; }
+.done-pip svg { width: 12px; height: 12px; stroke-width: 3; }
+.done-today.shut .done-toggle .chev { transform: rotate(-90deg); }
+.done-today > .collapse > .day-body { padding-top: 6px; }
+html[data-look="bold"] .done-toggle { border-radius: var(--r-sm); }
+.chip.quiet { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .done-list .task { opacity: .7; }
 .more-row { display: flex; align-items: center; gap: 8px; padding: 12px 2px; color: var(--accent-text); font-weight: 650; font-size: var(--t-sm); }
 
@@ -188,12 +204,14 @@ html[data-look="bold"] .add-row { border-radius: var(--r-sm); }
 .stat small.hard { color: var(--warn); }
 html[data-look="bold"] .stat b { font: 800 17px/1 var(--font-display); }
 @media (max-width: 420px) { .t-stats { gap: 0 2px; grid-template-columns: 52px 42px; } .stat b { font-size: 13px; } }
-.t-hover { position: absolute; right: 46px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; padding-left: 18px; opacity: 0; pointer-events: none;
-  background: linear-gradient(90deg, transparent, var(--surface-solid, var(--surface)) 18px); transition: opacity .18s; }
-.hbtn { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--surface-2); }
+/* On hover the two numbers fade and the buttons take their place: no box painted over the card. */
+.t-hover { position: absolute; right: 46px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .18s; }
+.t-stats { transition: opacity .18s; }
+.hbtn { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ink); background: var(--surface-solid, var(--surface-2)); box-shadow: inset 0 0 0 1px var(--line); }
+.hbtn:not(a) { width: 32px; padding: 0; justify-content: center; }
 .hbtn:hover { background: var(--accent); color: var(--accent-ink); text-decoration: none; }
 .hbtn svg { width: 15px; height: 15px; }
-@media (hover: hover) and (pointer: fine) { .task:not(.lifted):hover > .t-hover { opacity: 1; pointer-events: auto; } }
+@media (hover: hover) and (pointer: fine) { .task:not(.lifted):hover > .t-hover { opacity: 1; pointer-events: auto; } .task:not(.lifted):not(.done):hover > .t-stats { opacity: 0; } }
 .dragging .t-hover { display: none; }
 html[data-look="bold"] .hbtn, html[data-look="data"] .hbtn { border-radius: var(--r-sm); }
 .task.selected { box-shadow: inset 0 0 0 2px var(--accent), var(--shadow); background: var(--accent-soft); }

@@ -5,11 +5,15 @@ from playwright.async_api import async_playwright, expect
 BASE = 'http://localhost:4173/inklein/?now=2026-12-01T15:00:00-05:00&agreed&notips'
 results = []
 
+ONLY = [a.lower() for a in sys.argv[1:]]   # run just the steps whose names contain these words
+
 async def step(name, coro):
+  if ONLY and not any(w in name.lower() for w in ONLY):
+    coro.close(); return
   try:
     await coro; results.append((name, 'ok'))
   except Exception as e:
-    results.append((name, 'FAIL: ' + str(e).split('\n')[0][:200]))
+    results.append((name, 'FAIL: ' + (str(e)[:3000] if ONLY else str(e).split('\n')[0][:200])))
 
 async def main():
   async with async_playwright() as p:
@@ -78,13 +82,28 @@ async def main():
     await step('drag to reorder within a day', drag_reorder())
 
     async def drag_blocked():
-      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      await pg.set_viewport_size({'width': 1360, 'height': 2400})
+      await pg.goto(BASE + '#/'); await pg.wait_for_selector('#splash', state='detached'); await pg.wait_for_timeout(300)
       src = pg.locator('.task', has_text='Read Act III')           # due today
       hb = await DAY('2026-12-03').locator('.day-head').bounding_box()
       await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      # It asks first, and Cancel leaves it where it was.
+      modal = pg.locator('.modal', has_text='after it')
+      await expect(modal).to_be_visible()
+      await modal.locator('button', has_text='Cancel').click()
       await expect(DAY('2026-12-01').locator('.task', has_text='Read Act III')).to_be_visible()
       assert await DAY('2026-12-03').locator('.task', has_text='Read Act III').count() == 0
-    await step("can't drag work past its due date", drag_blocked())
+      # Saying yes plans it late; the deadline stays and the row says so.
+      hb = await DAY('2026-12-03').locator('.day-head').bounding_box()
+      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      await pg.locator('.modal button', has_text='Plan it anyway').click()
+      moved = DAY('2026-12-03').locator('.task', has_text='Read Act III')
+      await expect(moved).to_be_visible()
+      await expect(moved.locator('.t-flag.late')).to_have_text('After due date')
+      await expect(moved.locator('.t-due')).to_contain_text('Today')
+      await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.set_viewport_size({'width': 1360, 'height': 900})
+    await step("dragging work past its due date asks first and keeps the deadline", drag_blocked())
 
     async def detail_locked_due():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
@@ -204,7 +223,7 @@ async def main():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(800)
       await pg.locator('.class-hero button[aria-label="More for this class"]').click()
-      await pg.locator('.menu button', has_text='Read the syllabus').click()
+      await pg.locator('.menu button', has_text='Read or upload the syllabus').click()
       await pg.locator('.modal button', has_text='Connect Google Drive').click()     # Drive isn't connected yet
       await expect(pg.locator('.modal .pick').first).to_be_visible()
       await expect(pg.locator('.modal .pick input[type=radio]:checked')).to_have_count(1)  # the likely syllabus is picked
