@@ -17,7 +17,7 @@ import { FolderPicker, NewFolder, SelectBar, clearSelect, selecting } from './vi
 import { Grades } from './views/grades';
 import { Insights } from './views/insights';
 import { JobsHost } from './views/jobs';
-import { NoteEditor, NotesView, newNote } from './views/notes';
+import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './views/notes';
 import { Onboarding, SignIn, Terms, needsTerms } from './views/onboarding';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
@@ -86,6 +86,8 @@ function Shell() {
   if (entered.current.key !== key) entered.current = { key, at: Date.now() };
   const [, tick] = useState(0);
   const entering = Date.now() - entered.current.at < 1400;
+  // The old Notes page now opens the notes window over Today.
+  useEffect(() => { if (r.parts[0] === 'notes' && !r.parts[1]) { notesOpen.value = true; go('/'); } }, [key]);
   // A new page opens at the top, set before the browser draws it, so it never shows at the old page's scroll and then jumps.
   useLayoutEffect(() => { if (scrollY) scrollTo(0, 0); }, [key]);
   useEffect(() => { preloadPhotos(); }, []);
@@ -113,12 +115,12 @@ function Shell() {
     case 'calendar': view = <CalendarView />; break;
     case 'grades': view = <Grades courseId={r.parts[1]} />; break;
     case 'insights': view = <Insights />; break;
-    case 'notes': view = <NotesView folderId={r.parts[1]} />; break;
+    case 'notes': view = r.parts[1] ? <FolderPage folderId={r.parts[1]} /> : <Today />; break;
     case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
     case 'admin': view = profile.value?.role === 'admin' ? <Admin /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
-  const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights'], ['/notes', 'Notes']];
+  const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
   const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments'));
   const facts = tabFacts();
   const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
@@ -133,6 +135,7 @@ function Shell() {
       <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
         <a class="mark" href="#/" aria-label="Inklein, go to Today"><Mark small /><Wordmark /></a>
         <span class="where" aria-hidden="true">{title}</span>
+        <NotesButton />
         <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>
         <button class="iconbtn" aria-label="Help and tips" onClick={help}><Icon name="help" /></button>
         <button class="iconbtn" aria-label={`Updates${unread ? `, ${unread} unread` : ''}`} onClick={() => setBell(!bell)}><Icon name="bell" />{unread > 0 && <span class="pip" />}</button>
@@ -151,7 +154,7 @@ function Shell() {
       </nav>
       {bell && <Updates onClose={() => setBell(false)} />}
       <AssignmentPanel />
-      <NoteEditor />
+      <NotesWindow />
       <JobsHost />
       {addOpen.value && <AddAssignment />}
       <SelectBar /><FolderPicker /><NewFolder />

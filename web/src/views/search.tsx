@@ -7,13 +7,14 @@ import { dayLabel } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { go } from '../ui/router';
 import { openAssignment } from './assignment';
-import { editing } from './notes';
+import { notesOpen, showNote } from './notes';
 
 export const searchOpen = signal(false);
 
 if (typeof addEventListener === 'function') addEventListener('keydown', e => {
   const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]');
   if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); searchOpen.value = true; }
+  else if (e.key === 'n' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); notesOpen.value = !notesOpen.value; }
 });
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -32,7 +33,7 @@ export function Search() {
   const res: R[] = !words.length ? [] : [
     ...visibleCourses.value.filter(c => hit(courseName(c), c.teacher)).map(c => ({ key: 'c' + c.id, title: courseName(c), sub: 'Class', color: courseColor(c.id), icon: 'grades', run: () => go(`/grades/${c.id}`) })),
     ...folders.value.filter(f => hit(f.name)).map(f => ({ key: 'f' + f.id, title: f.name, sub: 'Folder', color: courseColor(f.course_id), icon: 'folder', run: () => go('/notes/' + f.id) })),
-    ...notes.value.filter(n => hit(n.title, n.body)).map(n => ({ key: 'n' + n.id, title: n.title || n.body.split('\n')[0].slice(0, 60) || 'Untitled note', sub: 'Note', color: courseColor(n.course_id), icon: 'doc', run: () => { editing.value = { id: n.id, folder_id: n.folder_id, course_id: n.course_id }; } })),
+    ...notes.value.filter(n => hit(n.title, n.body)).map(n => ({ key: 'n' + n.id, title: n.title || n.body.split('\n')[0].slice(0, 60) || 'Untitled note', sub: 'Note', color: courseColor(n.course_id), icon: 'doc', run: () => showNote(n.id) })),
     ...liveAssignments.value.filter(a => hit(a.title, courseShort(courseById.value.get(a.course_id ?? '')), a.kind))
       .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (dueDayOf(a) ?? 'z').localeCompare(dueDayOf(b) ?? 'z'))
       .map(a => ({ key: a.id, title: a.title, sub: [courseShort(courseById.value.get(a.course_id ?? '')), dueDayOf(a) ? 'due ' + dayLabel(dueDayOf(a)!, t) : null, a.status === 'done' ? 'done' : null].filter(Boolean).join(', '), color: courseColor(a.course_id), icon: 'check', run: () => (openAssignment.value = a.id) })),

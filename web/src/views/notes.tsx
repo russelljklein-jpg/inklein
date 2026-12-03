@@ -1,20 +1,21 @@
 /**
- * Notes and folders. Quick notes and sticky notes, saved as you type. Folders live here too: a folder
- * holds the parts of a big job (its tasks) and any notes for it, so everything for that job is in one place.
+ * Notes, like sticky notes in a small window that floats over whatever page you're on. Every note is open and
+ * editable right where it sits: no separate editor. Saved as you type.
+ *
+ * Folders keep their own page (a folder holds the parts of a big job and its notes), reached from Today.
  */
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { assignments, backend, drop, folders, notes, now, put, toast } from '../data/store';
 import type { Folder, Note, NoteColor } from '../data/types';
 import { courseById, courseColor, courseShort, today, visibleCourses } from '../lib/derive';
 import { ago } from '../lib/format';
-import { capture } from '../lib/motion';
 import { rows } from '../lib/work';
 import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
-import { Panel, askConfirm, askText, openMenu, type MenuItem } from '../ui/kit';
+import { askConfirm, openMenu, type MenuItem } from '../ui/kit';
 import { go, href } from '../ui/router';
-import { folderMenu, newFolder, removeFolder, renameFolder } from './folders';
+import { folderMenu, removeFolder } from './folders';
 import { TaskRow } from './today';
 
 export const COLORS: { id: NoteColor; label: string; hex: string }[] = [
@@ -24,16 +25,20 @@ export const COLORS: { id: NoteColor; label: string; hex: string }[] = [
 ];
 const hexOf = (c: NoteColor | null) => COLORS.find(x => x.id === c)?.hex ?? null;
 
-/** The note open in the editor. A new note has no id until there's something in it. */
-export const editing = signal<{ id: string | null; folder_id: string | null; course_id: string | null } | null>(null);
-export const newNote = (folder_id: string | null = null, course_id: string | null = null) => { editing.value = { id: null, folder_id, course_id }; };
+/** The notes window, and what a new note should start with (a folder, a class) when something asks for one. */
+export const notesOpen = signal(false);
+const start = signal<{ folder_id: string | null; course_id: string | null; at: number } | null>(null);
+/** The note to bring into view and put the cursor in (from search). */
+const focusNote = signal<string | null>(null);
+
+export const newNote = (folder_id: string | null = null, course_id: string | null = null) => { notesOpen.value = true; start.value = { folder_id, course_id, at: Date.now() }; };
+export const showNote = (id: string) => { notesOpen.value = true; focusNote.value = id; };
 
 const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 const sorted = (list: Note[]) => [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated_at.localeCompare(a.updated_at));
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export async function deleteNote(n: Note) {
-  capture(document.querySelector('.page'));
   drop(notes, n.id);
   try {
     await backend.remove('notes', { id: n.id });
@@ -48,42 +53,257 @@ async function patchNote(n: Note, patch: Partial<Note>) {
   try { put(notes, await backend.update<Note>('notes', { id: n.id }, patch)); } catch (e) { put(notes, n); fail(e); }
 }
 
+const colorMenu = (n: Note): MenuItem[] => [
+  { heading: true, label: 'Color' },
+  ...[{ id: null, label: 'No color' }, ...COLORS].map(c => ({ label: c.label, on: n.color === c.id, run: () => patchNote(n, { color: c.id as NoteColor | null }) })),
+];
 function noteMenu(n: Note): MenuItem[] {
   return [
-    { label: n.pinned ? 'Unpin' : 'Pin to the top', icon: 'flag', run: () => patchNote(n, { pinned: !n.pinned }) },
-    { heading: true, label: 'Color' },
-    ...[{ id: null, label: 'No color' }, ...COLORS].map(c => ({ label: c.label, on: n.color === c.id, run: () => patchNote(n, { color: c.id as NoteColor | null }) })),
+    { heading: true, label: 'Folder' },
+    { label: 'No folder', on: !n.folder_id, run: () => patchNote(n, { folder_id: null }) },
+    ...folders.value.map(f => ({ label: f.name, on: n.folder_id === f.id, run: () => patchNote(n, { folder_id: f.id, course_id: n.course_id ?? f.course_id }) })),
+    { heading: true, label: 'Class' },
+    { label: 'No class', on: !n.course_id, run: () => patchNote(n, { course_id: null }) },
+    ...visibleCourses.value.map(c => ({ label: courseShort(c), on: n.course_id === c.id, run: () => patchNote(n, { course_id: c.id }) })),
     { sep: true, label: '' },
-    { label: 'Delete', icon: 'trash', danger: true, run: () => deleteNote(n) },
+    { label: 'Delete note', icon: 'trash', danger: true, run: () => deleteNote(n) },
   ];
 }
 
-// ---------- the page ----------
-export function NotesView({ folderId }: { folderId?: string }) {
+/** A textarea that grows with what's in it, so a whole note is always visible. */
+function grow(el: HTMLTextAreaElement | null) { if (!el) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+/** Grow again whenever the textarea gets wider or narrower (the window was resized), so text never hides. */
+function useGrow(ref: { current: HTMLTextAreaElement | null }) {
+  useEffect(() => {
+    const el = ref.current; if (!el || typeof ResizeObserver === 'undefined') return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== w) { w = el.clientWidth; grow(el); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+}
+
+// ---------- one note, editable in place ----------
+function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean }) {
+  const [title, setTitle] = useState(n.title);
+  const [body, setBody] = useState(n.body);
+  const editingRef = useRef(false);
+  const timer = useRef(0);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const root = useRef<HTMLElement>(null);
+  // Take the server's copy unless the student is mid-edit, so a save coming back never moves the cursor.
+  useEffect(() => { if (!editingRef.current) { setTitle(n.title); setBody(n.body); } }, [n.title, n.body]);
+  useLayoutEffect(() => grow(bodyRef.current), [body]);
+  useGrow(bodyRef);
+  useEffect(() => {
+    if (focusNote.value !== n.id) return;
+    focusNote.value = null;
+    root.current?.scrollIntoView({ block: 'nearest' });
+    bodyRef.current?.focus();
+  }, [focusNote.value]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const save = (t: string, b: string) => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const cur = notes.value.find(x => x.id === n.id);
+      if (cur && (cur.title !== t.trim() || cur.body !== b)) patchNote(cur, { title: t.trim(), body: b });
+    }, 450);
+  };
+  const flush = () => {
+    editingRef.current = false;
+    clearTimeout(timer.current);
+    const cur = notes.value.find(x => x.id === n.id);
+    if (cur && (cur.title !== title.trim() || cur.body !== body)) patchNote(cur, { title: title.trim(), body });
+  };
+  const c = n.course_id ? courseById.value.get(n.course_id) : null;
+  const f = showFolder && n.folder_id ? folders.value.find(x => x.id === n.folder_id) : null;
+  const hex = hexOf(n.color);
+  return (
+    <article ref={root} class={'knote' + (hex ? ' tinted' : '')} style={hex ? { '--nc': hex } : undefined}
+      onFocusIn={() => (editingRef.current = true)} onFocusOut={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) flush(); }}>
+      <input class="kn-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
+        onInput={e => { const v = (e.target as HTMLInputElement).value; setTitle(v); save(v, body); }}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bodyRef.current?.focus(); } }} />
+      <textarea ref={bodyRef} class="kn-body" rows={1} value={body} placeholder="Note" aria-label={`Note${n.title ? ': ' + n.title : ''}`}
+        onInput={e => { const el = e.target as HTMLTextAreaElement; setBody(el.value); grow(el); save(title, el.value); }} />
+      <footer class="kn-foot">
+        {c && <span class="note-tag" style={{ '--c': courseColor(c.id) }}>{courseShort(c)}</span>}
+        {f && <a class="note-tag folder" href={href('/notes/' + f.id)}><Icon name="folder" />{f.name}</a>}
+        <span class="kn-when">{ago(n.updated_at, now.value)}</span>
+        <span class="grow" />
+        <span class="kn-tools">
+          <button class={'kn-btn' + (n.pinned ? ' on' : '')} aria-pressed={n.pinned} aria-label={n.pinned ? 'Unpin' : 'Pin to the top'} title={n.pinned ? 'Unpin' : 'Pin'} onClick={() => patchNote(n, { pinned: !n.pinned })}><Icon name="pin" /></button>
+          <button class="kn-btn" aria-label="Color" title="Color" onClick={e => openMenu(e, colorMenu(n))}><Icon name="palette" /></button>
+          <button class="kn-btn" aria-label={`More for ${n.title || 'note'}`} title="More" onClick={e => openMenu(e, noteMenu(n))}><Icon name="more" /></button>
+        </span>
+      </footer>
+    </article>
+  );
+}
+
+// ---------- taking a new note ----------
+/** "Take a note…" is a real text field from the start, so the first key typed is never lost. The title shows once you're in it. */
+function Composer({ folderId = null, courseId = null }: { folderId?: string | null; courseId?: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [pre, setPre] = useState<{ folder_id: string | null; course_id: string | null }>({ folder_id: folderId, course_id: courseId });
+  const box = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => grow(bodyRef.current), [body, open]);
+  useGrow(bodyRef);
+  // Something asked for a new note (the + button, a folder): carry its folder and class, put the cursor in.
+  useEffect(() => {
+    const s = start.value;
+    if (!s || folderId) return;
+    start.value = null;
+    setPre({ folder_id: s.folder_id, course_id: s.course_id }); setOpen(true);
+    requestAnimationFrame(() => bodyRef.current?.focus());
+  }, [start.value]);
+  const done = async () => {
+    const t = title.trim(), b = body;
+    setTitle(''); setBody(''); setOpen(false);
+    bodyRef.current?.blur();
+    if (!t && !b.trim()) return;
+    try { put(notes, await backend.insert<Note>('notes', { title: t, body: b, folder_id: pre.folder_id, course_id: pre.course_id })); }
+    catch (e) { fail(e); setTitle(t); setBody(b); setOpen(true); }
+    setPre({ folder_id: folderId, course_id: courseId });
+  };
+  const f = pre.folder_id ? folders.value.find(x => x.id === pre.folder_id) : null;
+  return (
+    <div ref={box} class={'knote compose' + (open ? ' composing' : '')} onFocusIn={() => setOpen(true)}
+      onFocusOut={e => { if (!box.current?.contains(e.relatedTarget as Node)) done(); }}
+      onKeyDown={e => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); e.stopPropagation(); done(); } }}>
+      {open && <input class="kn-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
+        onInput={e => setTitle((e.target as HTMLInputElement).value)} onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); bodyRef.current?.focus(); } }} />}
+      <textarea ref={bodyRef} class="kn-body" rows={1} value={body} placeholder="Take a note…" aria-label="New note"
+        onInput={e => { const el = e.target as HTMLTextAreaElement; setBody(el.value); grow(el); }} />
+      {open && <footer class="kn-foot">
+        {f && <span class="note-tag folder"><Icon name="folder" />{f.name}</span>}
+        <span class="grow" />
+        <button class="btn small ghost" onMouseDown={e => e.preventDefault()} onClick={done}>Done</button>
+      </footer>}
+    </div>
+  );
+}
+
+// ---------- the window ----------
+type Box = { x: number; y: number; w: number; h: number };
+const BOX_KEY = 'ik.notes.box';
+const phone = () => matchMedia('(max-width: 640px)').matches;
+function fit(b: Box): Box {
+  const W = innerWidth, H = innerHeight;
+  const w = Math.min(Math.max(b.w, 300), W - 16), h = Math.min(Math.max(b.h, 260), H - 16);
+  return { w, h, x: Math.min(Math.max(b.x, 8), W - w - 8), y: Math.min(Math.max(b.y, 8), H - h - 8) };
+}
+function firstBox(): Box {
+  try { const b = JSON.parse(localStorage.getItem(BOX_KEY) || 'null'); if (b && [b.x, b.y, b.w, b.h].every(Number.isFinite)) return fit(b); } catch { /* none saved */ }
+  const w = 400, h = Math.min(620, innerHeight - 110);
+  return fit({ w, h, x: innerWidth - w - 24, y: 78 });
+}
+
+export function NotesWindow() {
   const [q, setQ] = useState('');
-  const f = folderId ? folders.value.find(x => x.id === folderId) : null;
-  if (folderId && !f) return <div class="page narrow"><div class="empty" style={{ marginTop: 40 }}><h3>That folder isn't here anymore</h3><a class="btn" href={href('/notes')}>All notes</a></div></div>;
+  const [searching, setSearching] = useState(false);
+  const [folder, setFolder] = useState<string | null>(null);
+  const [box, setBox] = useState<Box>(firstBox);
+  const el = useRef<HTMLDivElement>(null);
+  const live = useRef(box); live.current = box;
+  useEffect(() => {
+    const onResize = () => setBox(b => fit(b));
+    addEventListener('resize', onResize);
+    return () => removeEventListener('resize', onResize);
+  }, []);
+  useEffect(() => {
+    if (!notesOpen.value) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement)?.closest?.('.knote')) notesOpen.value = false; };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [notesOpen.value]);
+  if (!notesOpen.value) return null;
+
+  // Move and resize by setting the box directly on the element while the pointer is down (no re-render per
+  // frame), then keep it once the pointer lets go.
+  const track = (e: PointerEvent, how: 'move' | 'l' | 'r') => {
+    if (phone() || e.button !== 0) return;
+    if (how === 'move' && (e.target as HTMLElement).closest('button, input, a, label')) return;
+    e.preventDefault();
+    const n = el.current!; const s = { ...live.current }, x0 = e.clientX, y0 = e.clientY;
+    let b = s;
+    n.classList.add('moving');
+    const move = (m: PointerEvent) => {
+      const dx = m.clientX - x0, dy = m.clientY - y0;
+      b = fit(how === 'move' ? { ...s, x: s.x + dx, y: s.y + dy }
+        : how === 'r' ? { ...s, w: s.w + dx, h: s.h + dy }
+        : { ...s, x: s.x + Math.min(dx, s.w - 300), w: s.w - dx, h: s.h + dy });
+      n.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`; n.style.width = b.w + 'px'; n.style.height = b.h + 'px';
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      n.classList.remove('moving');
+      setBox(b); try { localStorage.setItem(BOX_KEY, JSON.stringify(b)); } catch { /* private mode */ }
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  };
+
   const words = norm(q).split(/\s+/).filter(Boolean);
   const hit = (n: Note) => { const h = norm(`${n.title} ${n.body} ${courseShort(courseById.value.get(n.course_id ?? ''))}`); return words.every(w => h.includes(w)); };
-  const list = sorted(notes.value.filter(n => (!f || n.folder_id === f.id) && hit(n)));
-  const total = notes.value.length;
+  const list = sorted(notes.value.filter(n => (!folder || n.folder_id === folder) && hit(n)));
+  const pinned = list.filter(n => n.pinned), rest = list.filter(n => !n.pinned);
+  const usedFolders = folders.value.filter(f => notes.value.some(n => n.folder_id === f.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const wide = box.w >= 560;
+  return (
+    <div ref={el} class={'nwin' + (wide ? ' wide' : '')} role="dialog" aria-label="Notes"
+      style={{ transform: `translate3d(${box.x}px, ${box.y}px, 0)`, width: box.w + 'px', height: box.h + 'px' }}>
+      <header class="nw-head" onPointerDown={e => track(e, 'move')} title="Drag to move">
+        <Icon name="note" class="nw-ico" />
+        <b>Notes</b>
+        <span class="grow" />
+        <button class={'iconbtn' + (searching ? ' on' : '')} aria-label="Search notes" aria-pressed={searching} onClick={() => { const s2 = !searching; setSearching(s2); if (!s2) setQ(''); }}><Icon name="search" /></button>
+        <button class="iconbtn" aria-label="Close notes" title="Close (Esc)" onClick={() => (notesOpen.value = false)}><Icon name="close" /></button>
+      </header>
+      {searching && <label class="nw-search"><Icon name="search" /><input autoFocus value={q} placeholder="Search notes" aria-label="Search notes"
+        onInput={e => setQ((e.target as HTMLInputElement).value)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setSearching(false); setQ(''); } }} /></label>}
+      {usedFolders.length > 0 && <div class="nw-chips" role="tablist" aria-label="Folders">
+        <button role="tab" aria-selected={!folder} class="chip" onClick={() => setFolder(null)}>All<span class="chip-n">{notes.value.length}</span></button>
+        {usedFolders.map(f => <button key={f.id} role="tab" aria-selected={folder === f.id} class="chip" style={{ '--c': courseColor(f.course_id) }} onClick={() => setFolder(folder === f.id ? null : f.id)}>
+          <Icon name="folder" />{f.name}<span class="chip-n">{notes.value.filter(n => n.folder_id === f.id).length}</span></button>)}
+      </div>}
+      <div class="nw-body">
+        {!words.length && <Composer key="compose" />}
+        {pinned.length > 0 && <h3 class="nw-h">Pinned</h3>}
+        {pinned.length > 0 && <div class="nw-grid">{pinned.map(n => <InlineNote key={n.id} n={n} />)}</div>}
+        {pinned.length > 0 && rest.length > 0 && <h3 class="nw-h">Others</h3>}
+        {rest.length > 0 && <div class="nw-grid">{rest.map(n => <InlineNote key={n.id} n={n} />)}</div>}
+        {!list.length && (words.length ? <p class="nw-empty">No notes match “{q}”.</p> : <p class="nw-empty">Notes you take show up here, ready to edit. Anything: what to ask a teacher, a reading list, a plan for the weekend.</p>)}
+      </div>
+      <span class="nw-grip l" aria-hidden="true" onPointerDown={e => track(e, 'l')} />
+      <span class="nw-grip r" aria-hidden="true" onPointerDown={e => track(e, 'r')} />
+    </div>
+  );
+}
+
+/** The button in the top bar that opens and closes the window. */
+export function NotesButton() {
+  return <button class={'iconbtn' + (notesOpen.value ? ' on' : '')} aria-label="Notes" aria-pressed={notesOpen.value} title="Notes (N)" onClick={() => (notesOpen.value = !notesOpen.value)}><Icon name="note" /></button>;
+}
+
+// ---------- a folder's page ----------
+export function FolderPage({ folderId }: { folderId: string }) {
+  const f = folders.value.find(x => x.id === folderId);
+  if (!f) return <div class="page narrow"><div class="empty" style={{ marginTop: 40 }}><h3>That folder isn't here anymore</h3><a class="btn" href={href('/')}>Go to Today</a></div></div>;
+  const list = sorted(notes.value.filter(n => n.folder_id === f.id));
   return (
     <div>
-      <Hero page="notes" title={f ? f.name : 'Notes'} sub={f ? folderSub(f) : `${total} ${total === 1 ? 'note' : 'notes'}, ${folders.value.length} ${folders.value.length === 1 ? 'folder' : 'folders'}`} />
-      <div class="page notes-page">
-        <Sidebar current={f?.id ?? null} />
-        <div class="notes-main">
-          <div class="notes-tools">
-            <label class="notes-search"><Icon name="search" /><input value={q} placeholder={f ? `Search ${f.name}` : 'Search notes'} aria-label="Search notes" onInput={e => setQ((e.target as HTMLInputElement).value)} /></label>
-            <button class="btn primary" onClick={() => newNote(f?.id ?? null, f?.course_id ?? null)}><Icon name="plus" />New note</button>
-            {f && <button class="iconbtn" aria-label={`More for ${f.name}`} onClick={e => openMenu(e, folderPageMenu(f))}><Icon name="more" /></button>}
-          </div>
-          {f && <FolderTasks f={f} />}
-          {f && <h2 class="notes-h">Notes</h2>}
-          {list.length ? <div class="note-grid">{list.map(n => <NoteCard key={n.id} n={n} showFolder={!f} />)}</div>
-            : words.length ? <p class="small muted" style={{ padding: '18px 2px' }}>No notes match “{q}”.</p>
-            : <div class="empty"><h3>{f ? 'No notes in this folder yet' : 'No notes yet'}</h3><p class="small">{f ? 'Notes you add here stay with this folder\'s tasks.' : 'Jot down anything: what to ask a teacher, a reading list, a plan for the weekend.'}</p>
-              <button class="btn" onClick={() => newNote(f?.id ?? null, f?.course_id ?? null)}><Icon name="plus" />New note</button></div>}
+      <Hero page="notes" title={f.name} sub={folderSub(f)}>
+        <div class="hero-actions"><button class="btn" onClick={e => openMenu(e, folderPageMenu(f))}><Icon name="more" />Folder</button></div>
+      </Hero>
+      <div class="page folder-page">
+        <FolderTasks f={f} />
+        <h2 class="notes-h">Notes</h2>
+        <div class="nw-grid page-grid">
+          <Composer folderId={f.id} courseId={f.course_id} />
+          {list.map(n => <InlineNote key={n.id} n={n} showFolder={false} />)}
         </div>
       </div>
     </div>
@@ -109,7 +329,7 @@ function folderPageMenu(f: Folder): MenuItem[] {
     { label: 'Delete folder (keep its tasks and notes)', icon: 'trash', danger: true, run: async () => {
       if (await askConfirm(`Delete ${f.name}?`, { body: 'Its tasks and notes stay; they just won\'t be in a folder.', ok: 'Delete folder', danger: true })) {
         for (const n of notes.value.filter(x => x.folder_id === f.id)) put(notes, { ...n, folder_id: null });
-        await removeFolder(f); go('/notes');
+        await removeFolder(f); go('/');
       }
     } },
   ];
@@ -118,23 +338,6 @@ function folderPageMenu(f: Folder): MenuItem[] {
 async function setFolderClass(f: Folder, courseId: string | null) {
   put(folders, { ...f, course_id: courseId });
   try { put(folders, await backend.update<Folder>('folders', { id: f.id }, { course_id: courseId })); } catch (e) { put(folders, f); fail(e); }
-}
-
-function Sidebar({ current }: { current: string | null }) {
-  const count = (id: string) => notes.value.filter(n => n.folder_id === id).length + assignments.value.filter(a => a.folder_id === id && !a.hidden && a.status !== 'done').length;
-  const list = [...folders.value].sort((a, b) => a.name.localeCompare(b.name));
-  return (
-    <nav class="notes-side" aria-label="Folders">
-      <a class="side-item" href={href('/notes')} aria-current={current === null ? 'page' : undefined}><Icon name="list" /><span class="grow">All notes</span><small>{notes.value.length}</small></a>
-      <div class="side-h">Folders</div>
-      {list.map(f => (
-        <a key={f.id} class="side-item" href={href('/notes/' + f.id)} aria-current={current === f.id ? 'page' : undefined} style={{ '--c': courseColor(f.course_id) }}
-          onContextMenu={e => openMenu(e, [{ label: 'Rename', icon: 'edit', run: async () => { const n = await askText('Rename folder', f.name); if (n) renameFolder(f, n); } }])}>
-          <Icon name="folder" /><span class="grow">{f.name}</span><small>{count(f.id) || ''}</small>
-        </a>))}
-      <button class="side-item add" onClick={() => (newFolder.value = { ids: [], course_id: null })}><Icon name="plus" /><span class="grow">New folder</span></button>
-    </nav>
-  );
 }
 
 /** A folder's tasks: what's left first, finished ones folded away. */
@@ -153,117 +356,5 @@ function FolderTasks({ f }: { f: Folder }) {
         {showDone && done.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}
       </>}
     </section>
-  );
-}
-
-function NoteCard({ n, showFolder }: { n: Note; showFolder: boolean }) {
-  const c = n.course_id ? courseById.value.get(n.course_id) : null;
-  const f = showFolder && n.folder_id ? folders.value.find(x => x.id === n.folder_id) : null;
-  const hex = hexOf(n.color);
-  return (
-    <article class={'note-card' + (hex ? ' tinted' : '')} style={hex ? { '--nc': hex } : undefined}
-      onContextMenu={e => openMenu(e, noteMenu(n))}>
-      <button class="note-open" onClick={() => (editing.value = { id: n.id, folder_id: n.folder_id, course_id: n.course_id })} aria-label={`Open note: ${n.title || 'Untitled'}`}>
-        {n.title && <b class="note-title">{n.title}</b>}
-        {n.body && <span class="note-body">{n.body}</span>}
-        {!n.title && !n.body && <span class="note-body faint">Empty note</span>}
-      </button>
-      <footer class="note-foot">
-        {n.pinned && <Icon name="flag" class="note-pin" />}
-        {c && <span class="note-tag" style={{ '--c': courseColor(c.id) }}>{courseShort(c)}</span>}
-        {f && <a class="note-tag folder" href={href('/notes/' + f.id)}><Icon name="folder" />{f.name}</a>}
-        <span class="grow" />
-        <span class="xs faint">{ago(n.updated_at, now.value)}</span>
-        <button class="note-more" aria-label={`More for ${n.title || 'note'}`} onClick={e => openMenu(e, noteMenu(n))}><Icon name="more" /></button>
-      </footer>
-    </article>
-  );
-}
-
-// ---------- the editor ----------
-/** Saves as you type (a moment after you stop), and once more when it closes. */
-export function NoteEditor() {
-  const ed = editing.value;
-  const existing = ed?.id ? notes.value.find(n => n.id === ed.id) ?? null : null;
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const id = useRef<string | null>(null);
-  const timer = useRef(0);
-  const pending = useRef<Promise<void> | null>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const titleRef = useRef(title); titleRef.current = title;
-  const key = ed ? (ed.id ?? 'new') : null;
-  useEffect(() => {
-    if (!ed) return;
-    id.current = ed.id; setTitle(existing?.title ?? ''); setBody(existing?.body ?? ''); setState('idle');
-    setTimeout(() => (ed.id ? bodyRef.current : document.querySelector<HTMLInputElement>('.note-ed-title'))?.focus(), 60);
-  }, [key]);
-  useEffect(() => { const el = bodyRef.current; if (el) { el.style.height = 'auto'; el.style.height = Math.max(220, el.scrollHeight) + 'px'; } }, [body, key]);
-  if (!ed) return null;
-  const cur = () => id.current ? notes.value.find(n => n.id === id.current) ?? null : null;
-
-  const save = async (patch: Partial<Note>) => {
-    setState('saving');
-    const run = async () => {
-      try {
-        const n = cur();
-        if (n) put(notes, await backend.update<Note>('notes', { id: n.id }, patch));
-        else {
-          const made = await backend.insert<Note>('notes', { title: '', body: '', folder_id: ed.folder_id, course_id: ed.course_id, ...patch });
-          id.current = made.id; put(notes, made);
-        }
-        setState('saved');
-      } catch (e) { setState('error'); fail(e); }
-    };
-    pending.current = (pending.current ?? Promise.resolve()).then(run);
-    await pending.current;
-  };
-  const later = (patch: Partial<Note>) => {
-    const n = cur(); if (n) put(notes, { ...n, ...patch });
-    clearTimeout(timer.current);
-    setState('saving');
-    timer.current = window.setTimeout(() => save({ title: titleRef.current, body: bodyRef.current?.value ?? '' }), 500);
-  };
-  const close = async () => {
-    clearTimeout(timer.current);
-    const n = cur();
-    const t = title.trim(), b = body;
-    if (n && (n.title !== t || n.body !== b)) await save({ title: t, body: b });
-    else if (!n && (t || b.trim())) await save({ title: t, body: b });
-    editing.value = null;
-  };
-  const n = cur();
-  const set = (patch: Partial<Note>) => { if (n) patchNote(n, patch); else save({ title: title.trim(), body, ...patch }); };
-  const color = n?.color ?? null;
-  const folderId = n ? n.folder_id : ed.folder_id, courseId = n ? n.course_id : ed.course_id;
-  return (
-    <Panel title={n ? 'Note' : 'New note'} sub={state === 'saving' ? 'Saving…' : state === 'saved' || n ? `Saved${n ? ', ' + ago(n.updated_at, now.value) : ''}` : 'Saves as you type'} onClose={close}
-      actions={n ? <button class="iconbtn" aria-label="More" onClick={e => openMenu(e, [
-        { label: n.pinned ? 'Unpin' : 'Pin to the top', icon: 'flag', run: () => patchNote(n, { pinned: !n.pinned }) },
-        { label: 'Delete', icon: 'trash', danger: true, run: () => { clearTimeout(timer.current); editing.value = null; deleteNote(n); } },
-      ])}><Icon name="more" /></button> : undefined}>
-      <div class="note-ed" style={color ? { '--nc': hexOf(color)! } : undefined}>
-        <input class="note-ed-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
-          onInput={e => { const v = (e.target as HTMLInputElement).value; setTitle(v); titleRef.current = v; later({ title: v }); }}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bodyRef.current?.focus(); } }} />
-        <textarea ref={bodyRef} class="note-ed-body" value={body} placeholder="Write something…" aria-label="Note"
-          onInput={e => { const v = (e.target as HTMLTextAreaElement).value; setBody(v); later({ body: v }); }} />
-        <div class="note-ed-opts">
-          <div class="swatches" role="radiogroup" aria-label="Color">
-            <button role="radio" aria-checked={!color} class="sw none" title="No color" aria-label="No color" onClick={() => set({ color: null })} />
-            {COLORS.map(c => <button key={c.id} role="radio" aria-checked={color === c.id} class="sw" title={c.label} aria-label={c.label} style={{ '--nc': c.hex }} onClick={() => set({ color: c.id })} />)}
-          </div>
-          <label class="field"><span>Folder</span>
-            <select class="input" value={folderId ?? ''} onChange={e => { const v = (e.target as HTMLSelectElement).value || null; if (n) patchNote(n, { folder_id: v }); else editing.value = { ...ed, folder_id: v }; }}>
-              <option value="">None</option>{folders.value.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select></label>
-          <label class="field"><span>Class</span>
-            <select class="input" value={courseId ?? ''} onChange={e => { const v = (e.target as HTMLSelectElement).value || null; if (n) patchNote(n, { course_id: v }); else editing.value = { ...ed, course_id: v }; }}>
-              <option value="">None</option>{visibleCourses.value.map(c => <option key={c.id} value={c.id}>{courseShort(c)}</option>)}
-            </select></label>
-        </div>
-      </div>
-    </Panel>
   );
 }

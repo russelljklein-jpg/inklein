@@ -33,11 +33,12 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.standing', title: 'Where you stand', text: 'Your grade between the cutoff below and the one above.' },
     { sel: '.cats', title: 'Each category', text: 'What each part of the grade is, and how much it counts.' },
     { sel: '.whatif', title: 'What if', text: 'Slide or type a score on work that isn\'t graded yet. Your real grade doesn\'t change.' },
-    { sel: '.class-hero .iconbtn', title: 'Teacher\'s own gradebook', text: 'Link a Google Sheet or website, or paste grades copied from it.' },
+    { sel: '.setup-line', title: 'How it\'s graded', text: 'Inklein sets this up by itself from Google Classroom or the syllabus. You don\'t need to do anything.' },
+    { sel: '.class-hero .btn', title: 'Something wrong?', text: 'If a grade looks off, fix it from here: weights, the syllabus, a missing grade.' },
   ],
   notes: [
-    { sel: '.notes-side', title: 'Folders', text: 'A folder holds the parts of a big job (its tasks) and its notes. Tap one to see both.' },
-    { sel: '.notes-tools .btn.primary, .fab', title: 'Write a note', text: 'It saves as you type. Give it a color, a class or a folder from the note itself.' },
+    { sel: '.folder-tasks', title: 'A folder', text: 'The parts of a big job (its tasks) and its notes, together.' },
+    { sel: '.page-grid', title: 'Notes', text: 'Type right into any note. It saves as you go.' },
   ],
   insights: [
     { sel: '.gchart', title: 'Grades over time', text: 'Drag along the chart to see each class on that day.' },
