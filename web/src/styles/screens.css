@@ -538,3 +538,4 @@ button.gb-link:hover { color: var(--accent-text); }
 .drive-ask .su-ico { width: 34px; height: 34px; background: var(--accent-soft); color: var(--accent-text); }
 .drive-ask .su-ico svg { width: 17px; height: 17px; }
 @media (max-width: 600px) { .drive-ask { flex-wrap: wrap; } .drive-ask .btn { width: 100%; justify-content: center; } }
+@media (max-width: 600px) { .drive-ask { align-items: flex-start; } }

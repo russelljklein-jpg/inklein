@@ -120,7 +120,7 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
   const f = showFolder && n.folder_id ? folders.value.find(x => x.id === n.folder_id) : null;
   const hex = hexOf(n.color);
   return (
-    <article ref={root} class={'knote' + (hex ? ' tinted' : '')} style={hex ? { '--nc': hex } : undefined}
+    <article ref={root} class={'knote' + (hex ? ' tinted' : '')} data-title={n.title} style={hex ? { '--nc': hex } : undefined}
       onFocusIn={() => (editingRef.current = true)} onFocusOut={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) flush(); }}>
       <input class="kn-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
         onInput={e => { const v = (e.target as HTMLInputElement).value; setTitle(v); save(v, body); }}
@@ -202,7 +202,7 @@ export function NotesWindow() {
   const usedFolders = folders.value.filter(f => notes.value.some(n => n.folder_id === f.id)).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <FloatWin name="notes" label="Notes" title="Notes" icon="note" class={wide ? 'wide' : ''} onClose={() => (notesOpen.value = false)} onWidth={w => setWide(w >= 560)}
-      def={() => { const w = 400, h = Math.min(620, innerHeight - 110); return { w, h, x: innerWidth - w - 24, y: 78 }; }}
+      def={() => { const w = 400, h = Math.min(620, innerHeight - 230); return { w, h, x: innerWidth - w - 24, y: 78 }; }}
       tools={<button class={'iconbtn' + (searching ? ' on' : '')} aria-label="Search notes" aria-pressed={searching} onClick={() => { const s2 = !searching; setSearching(s2); if (!s2) setQ(''); }}><Icon name="search" /></button>}
       below={<>
         {searching && <label class="nw-search"><Icon name="search" /><input autoFocus value={q} placeholder="Search notes" aria-label="Search notes"

@@ -12,6 +12,7 @@ import { addDays, monthDay, weekdayLong } from '../lib/format';
 import { capture } from '../lib/motion';
 import { Icon } from '../ui/icons';
 import { Modal, askText, openMenu, type MenuItem } from '../ui/kit';
+import { go } from '../ui/router';
 
 export const selected = signal<Set<string>>(new Set());
 export const selecting = signal(false);
@@ -137,7 +138,8 @@ export function NewFolder() {
   const close = () => { newFolder.value = null; setName(''); setPick(new Set()); };
   const choosing = !nf.ids.length;
   const open = liveAssignments.value.filter(a => a.status !== 'done' && (!cid || a.course_id === cid)).sort((a, b) => (a.due_at ?? a.due_date ?? 'z').localeCompare(b.due_at ?? b.due_date ?? 'z'));
-  const save = async () => { if (!name.trim()) return; await createFolder(name, cid || null, [...pick]); close(); clearSelect(); };
+  // A new folder opens, so you see where it lives and can add notes to it.
+  const save = async () => { if (!name.trim()) return; const f = await createFolder(name, cid || null, [...pick]); close(); clearSelect(); if (f && !nf.ids.length) go('/notes/' + f.id); };
   return (
     <Modal title="New folder" onClose={close} foot={<><button class="btn ghost" onClick={close}>Cancel</button><button class="btn primary" disabled={!name.trim()} onClick={save}>Make folder</button></>}>
       <label class="field"><span>Name</span><input class="input" autoFocus value={name} placeholder="Gilded Age DBQ" onInput={e => setName((e.target as HTMLInputElement).value)} onKeyDown={e => e.key === 'Enter' && save()} /></label>

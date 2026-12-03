@@ -109,7 +109,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
   // Everything a student might need if something looks wrong, in one place. Nothing here is needed otherwise.
   const fixMenu = (e: MouseEvent) => openMenu(e, [
     { heading: true, label: 'If something looks wrong' },
-    ...(g.skills ? [] : [{ label: 'Change categories or weights', icon: 'scale', run: () => setPolicyOpen(true) }]),
+    { label: 'Change how it\'s graded', icon: 'scale', run: () => setPolicyOpen(true) },
     ...(syllabusOn() && !g.skills ? [{ label: su.kind === 'syllabus' ? 'Read the syllabus again' : 'Upload the syllabus', icon: 'doc', run: () => setReading(true) }] : []),
     { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
     ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
