@@ -22,7 +22,7 @@ export function play(root: ParentNode | null | undefined) {
     if (!was) return;
     const r = n.getBoundingClientRect(), dx = was.left - r.left, dy = was.top - r.top;
     if (Math.abs(dy) < 1 && Math.abs(dx) < 1) return;
-    n.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.25, 1.15, .4, 1)' });
+    n.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2, .8, .2, 1)' });
   });
 }
 

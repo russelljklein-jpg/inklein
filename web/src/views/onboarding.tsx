@@ -4,6 +4,7 @@ import { connectGoogle, updateProfile } from '../data/actions';
 import { assignments, backend, meetings, profile, reload, runs } from '../data/store';
 import { startTour } from './tour';
 import { courseGrades, courseName, missingInfo, visibleCourses, classroom } from '../lib/derive';
+import { Mark, Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
@@ -15,7 +16,7 @@ export function SignIn() {
   return (
     <div class="center">
       <div class="signin">
-        <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
+        <div class="mark"><Mark small /><Wordmark /></div>
         <div class="stack" style={{ gap: 10 }}>
           <h1>Your assignments, grades and week in one place.</h1>
           <p class="muted">Your Classroom work and grades, planned out.</p>
@@ -46,7 +47,7 @@ export function Onboarding() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
+        <div class="mark"><Mark small /><Wordmark /></div>
         <div class="steps" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step + 1} aria-label={`Step ${step + 1} of 4`}>{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
         {step === 0 && <About next={() => set(1)} />}
         {step === 1 && <Connect next={() => set(2)} skip={() => set(3)} />}
@@ -179,7 +180,7 @@ export function Terms() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Icon name="logo" /><span class="word">inklein</span></div>
+        <div class="mark"><Mark small /><Wordmark /></div>
         <h1>Before you start</h1>
         <TermsText />
         <label class="agree"><input type="checkbox" checked={ok} onChange={e => setOk((e.target as HTMLInputElement).checked)} /><span>I understand, and I agree to these terms.</span></label>

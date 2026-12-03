@@ -82,6 +82,22 @@ export function loadPhoto(id: string) {
   }).catch(() => { /* keep showing the preview */ }).finally(() => fetching.delete(id));
 }
 
+/** Decoded header photos, kept so switching pages paints the photo in the same frame (no blank band, no pop-in). */
+const decoded = new Map<string, HTMLImageElement>();
+export const isDecoded = (src: string) => decoded.has(src);
+export function preloadPhotos() {
+  const pages: Page[] = ['today', 'calendar', 'grades', 'insights', 'notes', 'settings'];
+  const srcs = [...new Set(pages.map(pg => photoFor(pg)?.src).filter((x): x is string => !!x))];
+  const run = () => srcs.forEach(src => {
+    if (decoded.has(src)) return;
+    const img = new Image(); img.decoding = 'async'; img.src = src;
+    img.decode().then(() => decoded.set(src, img), () => {});
+  });
+  // After the first page is drawn, while the browser is idle.
+  const ric = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  ric ? ric(run, { timeout: 1500 }) : setTimeout(run, 300);
+}
+
 /** The header photo for a page, or null for none. */
 export function photoFor(pg: Page): { src: string; small: string; pos: string } | null {
   const p = look.value.photo;

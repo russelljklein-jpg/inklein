@@ -1,14 +1,18 @@
 /** Small pieces with character: the photo header, the workload meter, priority bars. */
 import type { ComponentChildren } from 'preact';
 import type { Load } from '@core/priority';
-import { photoFor, type Page } from '../lib/look';
+import { useState } from 'preact/hooks';
+import { isDecoded, photoFor, type Page } from '../lib/look';
 import { mins } from '../lib/format';
 
 export function Hero({ page, title, sub, narrow, children }: { page: Page; title: ComponentChildren; sub?: ComponentChildren; narrow?: boolean; children?: ComponentChildren }) {
   const ph = photoFor(page);
+  // A photo already decoded paints with the page. One that isn't waits invisibly, then fades in once, instead of drawing in strips.
+  const [ready, setReady] = useState(() => !ph || isDecoded(ph.src));
   return (
     <header class={'hero' + (ph ? '' : ' nophoto')}>
-      {ph && <div class="hero-photo" style={{ '--pos': ph.pos }}><img src={ph.src} alt="" decoding="async" fetchpriority="high" /></div>}
+      {ph && <div class="hero-photo" style={{ '--pos': ph.pos }}><img src={ph.src} alt="" decoding={ready ? 'sync' : 'async'} fetchpriority="high" class={ready ? undefined : 'wait'}
+        onLoad={e => { if (!ready) { const el = e.currentTarget; el.decode().catch(() => {}).finally(() => { el.classList.remove('wait'); el.classList.add('in'); setReady(true); }); } }} /></div>}
       {ph && <div class="hero-fx" aria-hidden="true"><i /><i /><i /></div>}
       <div class={'hero-in' + (narrow ? ' narrow' : '')}>
         <h1>{title}</h1>

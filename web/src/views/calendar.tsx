@@ -189,15 +189,6 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
     else { d.el.style.height = ''; moveSession(b.id, new Date(d.start).toISOString(), new Date(Math.max(d.start + 15 * 6e4, d.end + q)).toISOString()); }
   };
   const nowTop = days.includes(t) ? top(now.value, t) : null;
-  // The page scrolls, not a box inside it. On open, bring now (or 8 AM) into view if it's below the fold.
-  useEffect(() => {
-    const id = setTimeout(() => {
-      const el = scroller.current; if (!el || scrollY > 40) return;   // never pull the page away from where the student scrolled
-      const y = el.getBoundingClientRect().top + scrollY + (nowTop ?? (8 - H0) * HOUR);
-      if (y > scrollY + innerHeight - 90) scrollTo({ top: y - innerHeight * 0.4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    }, 380);
-    return () => clearTimeout(id);
-  }, []);
   const googleMenu = (e: MouseEvent, ev: CalEvent) => openMenu(e, [{ heading: true, label: 'From Google Calendar' }, ...(ev.html_link ? [{ label: 'Edit in Google Calendar', icon: 'external', href: ev.html_link, external: true }] : [])]);
   return (
     <div class={'cal' + (days.length === 1 ? ' one' : '')} style={{ '--hour': HOUR + 'px', '--days': days.length }}>

@@ -12,20 +12,20 @@
   background: color-mix(in oklab, var(--bg) 84%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
   transition: background-color .3s var(--ease), color .3s var(--ease), box-shadow .3s var(--ease); }
 .appbar.scrolled { box-shadow: 0 1px 0 var(--line); }
-.mark { display: inline-flex; align-items: center; gap: 8px; color: inherit; font: 800 17px/1 var(--font); letter-spacing: -.02em; }
-.mark svg { width: 30px; height: 30px; color: var(--accent); transition: transform .5s var(--spring); }
-.mark:hover svg { transform: translateY(-1px); }
-.mark span { transition: opacity .25s; }
-.mark .word { letter-spacing: -.01em; }   /* the wordmark is lowercase on purpose: both i's keep their dot, so it never reads as "lnklein" */
+.mark { display: inline-flex; align-items: center; gap: 10px; color: inherit; }
+.mark .ik-mark { height: 28px; width: auto; flex: none; }
+.mark .ik-word { height: 19px; width: auto; flex: none; transition: opacity .2s var(--ease); }
+/* The brand mark: body in the text color, the cap (dot of the i) in maroon. On maroon or photo grounds the cap goes white, like the app icon. */
+.ik-body { fill: currentColor; }
+.ik-cap { fill: var(--logo-cap, var(--accent)); }
 .appbar .where { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .35s var(--ease); }
 .appbar.scrolled .where { opacity: 1; transform: none; }
-.appbar.scrolled .mark span { opacity: 0; }
+.appbar.scrolled .mark .ik-word { opacity: 0; }
 .iconbtn { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: inherit; flex: none; transition: background .2s, transform .2s var(--spring); }
 .iconbtn:hover { background: color-mix(in oklab, currentColor 9%, transparent); }
 .iconbtn:active { transform: scale(.9); }
 .iconbtn svg { width: 21px; height: 21px; }
-.iconbtn .pip { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--bg); animation: pip 2.4s var(--ease) infinite; }
-@keyframes pip { 0%, 70%, 100% { transform: scale(1); } 80% { transform: scale(1.35); } }
+.iconbtn .pip { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--bg); }
 .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 2px solid currentColor; font-weight: 800; font-size: 12.5px; color: inherit; transition: transform .25s var(--spring); }
 a:hover > .avatar { transform: scale(1.06); }
 
@@ -43,14 +43,15 @@ a:hover > .avatar { transform: scale(1.06); }
 .hero .updated.bad { color: var(--bad); font-weight: 650; }
 .hero .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .hero-photo { position: absolute; inset: 0; z-index: -2; overflow: hidden; display: none; }
-.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: var(--pos, center 40%); display: block; animation: drift 1.6s var(--ease) both; }
-@keyframes drift { from { transform: scale(1.08); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: var(--pos, center 40%); display: block; }
+.hero-photo img.wait { opacity: 0; }
+.hero-photo img.in { animation: fade .3s var(--ease); }
 .hero-fx { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Bold: a solid accent block, the photo pressed into it as a duotone. */
 html[data-look="bold"] .appbar { background: var(--accent); color: var(--accent-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
-html[data-look="bold"] .appbar .mark svg { color: var(--accent-ink); }
+html[data-look="bold"] .appbar { --logo-cap: currentColor; }
 html[data-look="bold"] .appbar .iconbtn .pip { box-shadow: 0 0 0 2px var(--accent); background: #fff; }
 html[data-look="bold"] .hero { background: var(--accent); color: var(--accent-ink); padding-top: 14px; padding-bottom: 22px; overflow: hidden; }
 html[data-look="bold"] .hero-photo { display: block; mix-blend-mode: multiply; opacity: .72; }
@@ -68,7 +69,7 @@ html[data-look="classic"] .hero-photo img { filter: grayscale(1) contrast(1.05);
 html[data-look="classic"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(20, 8, 12, .12) 0%, rgba(20, 8, 12, .26) 45%, color-mix(in oklab, var(--accent) 86%, black) 100%); }
 html[data-look="classic"] .hero .sub, html[data-look="classic"] .hero .updated { color: rgba(255, 255, 255, .84); }
 html[data-look="classic"] .hero .summary .bad { color: #fff; background: #b3253b; padding: 0 6px; border-radius: 4px; }
-html[data-look="classic"] .appbar:not(.scrolled):not(.solid), html[data-look="glass"] .appbar:not(.scrolled):not(.solid) { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; color: #fff; }
+html[data-look="classic"] .appbar:not(.scrolled):not(.solid), html[data-look="glass"] .appbar:not(.scrolled):not(.solid) { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; color: #fff; --logo-cap: currentColor; }
 html[data-look="classic"] .appbar:not(.scrolled):not(.solid) .mark svg, html[data-look="glass"] .appbar:not(.scrolled):not(.solid) .mark svg { color: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
 html[data-look="classic"] .appbar:not(.scrolled):not(.solid) .mark span, html[data-look="glass"] .appbar:not(.scrolled):not(.solid) .mark span { text-shadow: 0 1px 6px rgba(0, 0, 0, .35); }
 
@@ -149,20 +150,16 @@ html[data-look="glass"] .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inse
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity .45s var(--ease), visibility .45s; }
 .splash.out { opacity: 0; visibility: hidden; }
 .ld { display: grid; justify-items: center; gap: 18px; }
-.ld-mark { width: 64px; height: 64px; color: var(--accent); animation: bob 2.4s var(--ease) infinite; }
-.ld-mark svg { width: 100%; height: 100%; }
-@keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-8px) rotate(-4deg); } }
-.ld-bar { width: 140px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.ld-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: ld 1.3s var(--ease) infinite; }
+.ld-mark { display: block; height: 58px; color: var(--ink); }
+.ld-mark svg { height: 100%; width: auto; display: block; }
+.ld-bar { width: 120px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; transform: translateZ(0); }
+.ld-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: ld 1.2s cubic-bezier(.45, 0, .55, 1) infinite; will-change: transform; }
 @keyframes ld { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
 .ld-msg { min-height: 1.4em; font-size: var(--t-sm); color: var(--ink-2); transition: opacity .2s; }
 
 /* ---------- page entrance ---------- */
-.enter .hero h1 { animation: rise .6s var(--ease) both; }
-.enter .hero .sub { animation: rise .6s .06s var(--ease) both; }
-.enter .hero .summary, .enter .hero .updated, .enter .hero .hero-actions { animation: rise .6s .12s var(--ease) both; }
-.enter .stagger > * { animation: rise .5s calc(.1s + min(var(--i, 0), 14) * 35ms) var(--ease) both; }
+/* A page opens with one short fade. Opacity only: no movement, no cascade, nothing for the browser to re-layout. */
+.main.enter { animation: fade .18s var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes fade { from { opacity: 0; } }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; animation-timing-function: var(--ease); }
 .updated.auto .sync-ico { display: inline-grid; animation: js-spin 1s linear infinite; }

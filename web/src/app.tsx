@@ -1,11 +1,12 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz, notes } from './data/store';
 import { autoSync, markRead, moveDevicePhoto } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
-import { page } from './lib/look';
+import { page, preloadPhotos } from './lib/look';
 import { rows, buildPlan } from './lib/work';
+import { Mark, Wordmark } from './ui/brand';
 import { Icon } from './ui/icons';
 import { AskHost, MenuHost, Panel, Toasts, openMenu } from './ui/kit';
 import { go, href, route } from './ui/router';
@@ -39,9 +40,16 @@ export function App() {
 /** The boot screen lives in index.html so it shows before any script runs; fade it out once there's something to show. */
 function hideSplash() {
   const s = document.getElementById('splash');
-  if (!s || s.classList.contains('out')) return;
-  s.classList.add('out');
-  setTimeout(() => s.remove(), 500);
+  if (!s || s.dataset.leaving) return;
+  s.dataset.leaving = '1';
+  // Wait for the type (so nothing reflows when the fonts swap in) and for the first frame of the app to be drawn,
+  // then fade. Never longer than a second and a half.
+  const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+  const ready = Promise.race([fonts ? fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 1500))]);
+  ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+    s.classList.add('out');
+    setTimeout(() => s.remove(), 500);
+  })));
 }
 
 /** Where to go back to when leaving Settings. */
@@ -78,12 +86,15 @@ function Shell() {
   if (entered.current.key !== key) entered.current = { key, at: Date.now() };
   const [, tick] = useState(0);
   const entering = Date.now() - entered.current.at < 1400;
+  // A new page opens at the top, set before the browser draws it, so it never shows at the old page's scroll and then jumps.
+  useLayoutEffect(() => { if (scrollY) scrollTo(0, 0); }, [key]);
+  useEffect(() => { preloadPhotos(); }, []);
   useEffect(() => {
     backend.track('view.' + (r.parts[0] ?? 'today'));
     if (r.parts[0] === 'assignments' && r.parts[1]) openAssignment.value = r.parts[1];
     if (r.parts[0] !== 'settings') lastPage.value = location.hash.slice(1) || '/';
     if (dash && !r.parts[0]) { let once = false; try { once = !!sessionStorage.getItem('inklein.dashOnce'); sessionStorage.setItem('inklein.dashOnce', '1'); } catch { /* fine */ } if (!once) go('/dashboard'); }
-    scrollTo(0, 0); clearSelect();
+    clearSelect();
     autoSync('page');
     const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id);
   }, [key]);
@@ -120,7 +131,7 @@ function Shell() {
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
-        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Icon name="logo" /><span class="word">inklein</span></a>
+        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Mark small /><Wordmark /></a>
         <span class="where" aria-hidden="true">{title}</span>
         <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>
         <button class="iconbtn" aria-label="Help and tips" onClick={help}><Icon name="help" /></button>

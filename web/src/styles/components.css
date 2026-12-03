@@ -68,23 +68,23 @@ html[data-look="data"] .section-head h2 { font-size: 18px; }
 /* ---------- side panel (desktop) / bottom sheet (phone) ---------- */
 .scrim { position: fixed; inset: 0; z-index: 39; background: rgba(12, 10, 10, .42); animation: fade .25s var(--ease); }
 .panel { position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; width: var(--panel-w); max-width: 100%; background: var(--surface-solid, var(--surface)); box-shadow: var(--shadow-lg);
-  display: flex; flex-direction: column; animation: panel-in .42s var(--glide); }
-@keyframes panel-in { from { transform: translateX(40px); opacity: 0; } }
+  display: flex; flex-direction: column; animation: panel-in .26s var(--ease) both; will-change: transform; }
+@keyframes panel-in { from { transform: translate3d(28px, 0, 0); opacity: 0; } }
 .panel-head { display: flex; align-items: flex-start; gap: 8px; padding: 18px 14px 14px 22px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { font: var(--display-weight) 22px/1.15 var(--font-display); letter-spacing: var(--display-tracking); }
 html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 .panel-body { flex: 1; overflow: auto; padding: 18px 22px 30px; overscroll-behavior: contain; }
 .panel-head .iconbtn { color: var(--ink-2); }
 @media (max-width: 959px) {
-  .panel { top: auto; left: 0; width: auto; max-height: 92dvh; border-radius: 20px 20px 0 0; animation: sheet-in .48s var(--glide); padding-bottom: env(safe-area-inset-bottom); }
+  .panel { top: auto; left: 0; width: auto; max-height: 92dvh; border-radius: 20px 20px 0 0; animation: sheet-in .3s var(--ease) both; padding-bottom: env(safe-area-inset-bottom); }
   .panel::before { content: ""; width: 40px; height: 5px; border-radius: 5px; background: var(--line-2); margin: 8px auto 0; flex: none; }
   html[data-look="bold"] .panel { border-radius: var(--r-sm); }
 }
-@keyframes sheet-in { from { transform: translateY(70px); opacity: 0; } }
+@keyframes sheet-in { from { transform: translate3d(0, 48px, 0); opacity: 0; } }
 .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(12, 10, 10, .45); animation: fade .2s; }
-.modal { width: min(520px, 100%); max-height: 90dvh; overflow: auto; background: var(--surface-solid, var(--surface)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); animation: pop-in .4s var(--glide); }
+.modal { width: min(520px, 100%); max-height: 90dvh; overflow: auto; background: var(--surface-solid, var(--surface)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); animation: pop-in .24s var(--ease) both; }
 .modal.wide { width: min(760px, 100%); }
-@keyframes pop-in { from { transform: translateY(18px) scale(.97); opacity: 0; } }
+@keyframes pop-in { from { transform: translate3d(0, 10px, 0); opacity: 0; } }
 .modal-head { display: flex; align-items: center; gap: 8px; padding: 18px 14px 4px 22px; }
 .modal-head h2 { font: var(--display-weight) 22px/1.15 var(--font-display); letter-spacing: var(--display-tracking); }
 .modal-head .iconbtn { color: var(--ink-2); }
@@ -92,7 +92,7 @@ html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 .modal, .panel-body { overflow-x: hidden; }
 .modal-body > *, .panel-body > * { min-width: 0; max-width: 100%; }
 .modal-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 0 22px 20px; }
-@media (max-width: 600px) { .modal-wrap { place-items: end stretch; padding: 0; } .modal { width: 100%; border-radius: 20px 20px 0 0; animation: sheet-in .45s var(--glide); padding-bottom: env(safe-area-inset-bottom); } }
+@media (max-width: 600px) { .modal-wrap { place-items: end stretch; padding: 0; } .modal { width: 100%; border-radius: 20px 20px 0 0; animation: sheet-in .3s var(--ease) both; padding-bottom: env(safe-area-inset-bottom); } }
 
 .detail-sec { padding: 16px 0; border-top: 1px solid var(--line); display: grid; gap: 10px; }
 .detail-sec:first-child { border-top: 0; padding-top: 0; }
@@ -106,8 +106,8 @@ html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 .impact span { font-size: 12px; color: var(--ink-2); }
 
 /* ---------- menu ---------- */
-.menu { position: fixed; z-index: 70; min-width: 230px; max-width: 290px; padding: 6px; border-radius: var(--r); background: var(--surface-solid, var(--surface)); box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line); animation: menu-in .22s var(--ease); transform-origin: top left; }
-@keyframes menu-in { from { opacity: 0; transform: scale(.94); } }
+.menu { position: fixed; z-index: 70; min-width: 230px; max-width: 290px; padding: 6px; border-radius: var(--r); background: var(--surface-solid, var(--surface)); box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line); animation: menu-in .16s var(--ease) both; }
+@keyframes menu-in { from { opacity: 0; transform: translate3d(0, -4px, 0); } }
 .menu button, .menu a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: var(--r-sm); font-size: 14px; text-align: left; color: var(--ink); }
 .menu button:hover, .menu a:hover, .menu button:focus-visible { background: var(--surface-2); text-decoration: none; outline: none; }
 .menu svg { width: 16px; height: 16px; color: var(--ink-2); }
@@ -116,14 +116,14 @@ html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 .menu .danger, .menu .danger svg { color: var(--bad); }
 .menu .on::after { content: "✓"; margin-left: auto; color: var(--accent-text); font-weight: 800; }
 @media (max-width: 959px) {
-  .menu.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: none; padding: 8px; animation: sheet-in .4s var(--glide); }
+  .menu.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: none; padding: 8px; animation: sheet-in .28s var(--ease) both; }
   .menu.sheet button, .menu.sheet a { padding: 12px; font-size: 15px; }
 }
 
 /* ---------- toasts ---------- */
 .toasts { position: fixed; z-index: 80; left: 50%; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 86px); transform: translateX(-50%); display: grid; gap: 8px; width: min(440px, calc(100% - 24px)); pointer-events: none; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: var(--r); background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 550; box-shadow: var(--shadow-lg); animation: toast-in .45s var(--glide); }
-@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: var(--r); background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 550; box-shadow: var(--shadow-lg); animation: toast-in .26s var(--ease) both; }
+@keyframes toast-in { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
 html[data-look="bold"] .toast { border-radius: var(--r-sm); }
 .toast.error { background: var(--bad); color: white; }
 .toast .grow { line-height: 1.35; }
@@ -262,8 +262,6 @@ html[data-look="bold"] .w-head h3 { font-size: 24px; }
 .quotes q { font-size: 12.5px; color: var(--ink-2); font-style: italic; padding-left: 10px; box-shadow: inset 2px 0 0 var(--line-2); }
 .pick.same { opacity: .6; }
 .pick .badge { flex: none; }
-.enter .stagger > .dash-col { animation: none; }
-.enter .dash-col > .dash-w { animation: rise .5s calc(.1s + min(var(--i, 0), 14) * 35ms) var(--ease) both; }
 @media (max-width: 600px) {
   .dash .widget.wide { background: none; box-shadow: none; padding: 2px 0 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .dash .widget.wide .w-head { padding: 0 2px; }
@@ -292,3 +290,6 @@ html[data-look="bold"] .w-head h3 { font-size: 24px; }
 .job-h b { flex: 1; min-width: 0; font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job-h .iconbtn { width: 28px; height: 28px; }
 .job-h .iconbtn svg { width: 15px; height: 15px; }
+
+/* Numbers that count up keep a fixed width while they count, so nothing beside them shifts. */
+[data-count] { font-variant-numeric: tabular-nums; }
