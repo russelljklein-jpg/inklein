@@ -50,7 +50,14 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
 
   const b: Backend = {
     kind: 'supabase',
-    async currentUser() { await signingIn; const { data } = await sb.auth.getUser(); const u = toUser(data.user); uid = u?.id ?? null; return u; },
+    async currentUser() {
+      await signingIn;
+      const { data, error } = await sb.auth.getUser();
+      let u = toUser(data.user);
+      // Offline the check can't reach the server; the session saved on this device still says who's signed in.
+      if (!u && error && /fetch|network|Load failed/i.test(error.message)) u = toUser((await sb.auth.getSession().catch(() => null))?.data.session?.user);
+      uid = u?.id ?? null; return u;
+    },
     onAuthChange(cb) {
       sb.auth.onAuthStateChange((e, s) => {
         // A refresh in flight can briefly report no session; only an actual sign-out signs you out here.

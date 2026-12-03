@@ -32,6 +32,10 @@ export interface Prefs {
   themes?: { id: string; name: string; look: import('../lib/look').LookPrefs }[];
   /** What each task row shows. */
   show?: { priority?: boolean; time?: boolean; worth?: boolean };
+  /** Phone vibration on taps (default on). */
+  haptics?: boolean;
+  /** After finishing a task, ask how long it took, to learn time estimates (default on). */
+  askTime?: boolean;
 }
 
 export interface Course {

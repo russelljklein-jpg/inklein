@@ -1,3 +1,4 @@
+import { forget } from '../data/offline';
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
 import { useRef, useState } from 'preact/hooks';
@@ -60,6 +61,7 @@ function SignOutRow() {
   );
 }
 export async function signOutNow() {
+  await forget();   // the copy kept for offline goes with you
   await backend.signOut();
   // Land on the sign-in page at the top of the app, not on whatever page was open.
   if (location.hash && location.hash !== '#/') history.replaceState(null, '', location.pathname + location.search + '#/');
@@ -330,6 +332,8 @@ function Look() {
       </div>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={profile.value?.prefs?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
+        <div class="set-row"><div class="grow"><b>Vibration</b><p class="small muted">A light tap on phones when you finish a task, drag or flip a switch.</p></div><Switch label="Vibration" on={profile.value?.prefs?.haptics !== false} onChange={v => updatePrefs({ haptics: v })} /></div>
+        <div class="set-row"><div class="grow"><b>Ask how long work took</b><p class="small muted">One tap in the Done message, while Inklein is still learning your pace. It makes time estimates fit you.</p></div><Switch label="Ask how long work took" on={profile.value?.prefs?.askTime !== false} onChange={v => updatePrefs({ askTime: v })} /></div>
         <div class="set-row"><div class="grow"><b>Tips</b><p class="small muted">The short pop-ups that point things out.</p></div><button class="btn small" onClick={() => { replayAll(); toast('Tips will show again on each page'); }}>Show them again</button></div>
       </div>
       <DashboardPrefs />

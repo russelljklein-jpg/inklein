@@ -3,7 +3,9 @@ import { render } from 'preact';
 import './styles/app.css';
 import './lib/look';
 import { App } from './app';
-import { backend, pinNow, reload, setBackend, user } from './data/store';
+import { backend, loadedAt, pinNow, reload, setBackend, setOnErrorToast, toast, user } from './data/store';
+import { haptic } from './lib/haptics';
+import { offlineSince, readKept } from './data/offline';
 import type { Backend } from './data/backend';
 import { autoSync } from './data/actions';
 
@@ -27,6 +29,8 @@ async function makeBackend(): Promise<Backend> {
 // woke up and the tab reloaded). Inklein decides where each page opens instead.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
+setOnErrorToast(() => haptic('warn'));
+
 async function boot() {
   const root = document.getElementById('app')!;
   try {
@@ -41,9 +45,18 @@ async function boot() {
   addEventListener('unhandledrejection', e => backend.reportError(String((e.reason as Error)?.message ?? e.reason)));
   // Session refreshes (common when a laptop wakes) report the same person again; only a real change re-renders.
   backend.onAuthChange(u => { const was = user.value?.id ?? null; if ((u?.id ?? null) === was) return; user.value = u; if (u) reload(); });
-  const u = await backend.currentUser();
+  // With no connection the sign-in check can't reach Google or the server; open the last sync kept here instead.
+  let u = await backend.currentUser().catch(() => null);
+  if (!u && !navigator.onLine) { const k = await readKept(); if (k) u = k.user; }
   user.value = u;
-  if (u) { await reload(); autoSync('open'); }
+  if (u) { await reload(); if (!offlineSince.value) autoSync('open'); }
+  addEventListener('online', () => { if (user.value) reload().then(() => { if (!offlineSince.value) { toast('Back online', { ms: 2200 }); autoSync('return'); } }); });
+  addEventListener('offline', () => { if (user.value && !offlineSince.value) offlineSince.value = loadedAt || Date.now(); });
+  // The app's own files, kept for opening offline. Not in development, where files change constantly.
+  if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    const reg = () => navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {});
+    if (document.readyState === 'complete') reg(); else addEventListener('load', reg);
+  }
   // Pick up background sync results while the app is open.
   let last = Date.now();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user.value && Date.now() - last > 120_000) { last = Date.now(); reload().then(() => autoSync('return')); } });

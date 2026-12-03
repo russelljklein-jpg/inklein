@@ -1,3 +1,4 @@
+import { haptic } from './haptics';
 /**
  * Drag a task by its handle (mouse, pen or finger) onto any day, in any position. A line shows where
  * it will land and a tag names the day. Works on touch screens: the handle owns its gestures.
@@ -28,7 +29,7 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
       moved = true;
       document.body.append(line, tag);
       row.classList.add('lifted'); root.classList.add('dragging'); document.body.classList.add('dragging');
-      navigator.vibrate?.(10);
+      haptic();
     };
     const place = () => {
       const days = [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null);

@@ -1,3 +1,4 @@
+import { offlineSince } from './data/offline';
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { loaded, loadError, notifications, profile, reload, user, backend, now, events, sessions, settings, tz, notes } from './data/store';
@@ -61,6 +62,12 @@ function hideSplash() {
       setTimeout(() => s.remove(), 500);
     }, bar ? 240 : 0);
   })));
+}
+
+function fmtKept(at: number) {
+  const d = new Date(at), sameDay = d.toDateString() === new Date().toDateString();
+  const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return sameDay ? t : `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${t}`;
 }
 
 /** Where to go back to when leaving Settings. */
@@ -153,6 +160,7 @@ function Shell() {
         <a href={href('/settings')} aria-label="Your settings and look" style={{ color: 'inherit' }}><span class="avatar">{initials}</span></a>
       </header>
       {maint() && <div class="maint" role="status"><Icon name="alert" />{maint()}</div>}
+      {offlineSince.value != null && <div class="maint offline" role="status"><Icon name="cloud-off" />You're offline. Nothing has synced since {fmtKept(offlineSince.value)}, so grades and assignments may be out of date.</div>}
       <main class={'main' + (entering ? ' enter' : '')} key={key} id="main">{view}</main>
       {page.value !== 'settings' && r.parts[0] !== 'admin' && !selecting.value && (page.value === 'notes'
         ? <button class="fab" aria-label="New note" onClick={() => newNote(r.parts[1] ?? null)}><Icon name="plus" /></button>

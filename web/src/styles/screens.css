@@ -540,3 +540,5 @@ button.gb-link:hover { color: var(--accent-text); }
 @media (max-width: 600px) { .drive-ask { align-items: flex-start; } }
 
 .signout-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 22px; padding: 16px 2px 4px; border-top: 1px solid var(--line); }
+.maint.offline { background: var(--surface-2); color: var(--ink-2); font-weight: 550; }
+.maint.offline svg { color: var(--ink-3); }

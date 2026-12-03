@@ -1,4 +1,5 @@
 /** Small shared pieces: panels, modals, menus, toasts, toggles. */
+import { haptic } from '../lib/haptics';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -98,7 +99,7 @@ export function MenuHost() {
 export function useLongPress(fn: (e: { clientX: number; clientY: number }) => void) {
   const t = useRef<number | undefined>(undefined);
   return {
-    onTouchStart: (e: TouchEvent) => { const p = e.touches[0]; t.current = window.setTimeout(() => { fn({ clientX: p.clientX, clientY: p.clientY }); navigator.vibrate?.(8); }, 480); },
+    onTouchStart: (e: TouchEvent) => { const p = e.touches[0]; t.current = window.setTimeout(() => { fn({ clientX: p.clientX, clientY: p.clientY }); haptic(); }, 480); },
     onTouchEnd: () => clearTimeout(t.current), onTouchMove: () => clearTimeout(t.current),
   };
 }
@@ -107,8 +108,10 @@ export function Toasts() {
   return (
     <div class="toasts" aria-live="polite">
       {toasts.value.map(t => (
-        <div key={t.id} class={'toast' + (t.tone === 'error' ? ' error' : '')} role={t.tone === 'error' ? 'alert' : 'status'}>
+        <div key={t.id} class={'toast' + (t.tone === 'error' ? ' error' : '') + (t.choices ? ' asks' : '')} role={t.tone === 'error' ? 'alert' : 'status'}>
           <span class="grow">{t.text}</span>
+          {t.choices && <span class="t-ask" role="group" aria-label={t.choices.lead}><small>{t.choices.lead}</small>
+            {t.choices.options.map(o => <button key={o.label} class="t-chip" onClick={() => { haptic(); o.run(); dismissToast(t.id); }}>{o.label}</button>)}</span>}
           {t.action && <button onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}
           <button aria-label="Dismiss" onClick={() => dismissToast(t.id)}><Icon name="close" class="sr-hide" /></button>
         </div>
@@ -118,7 +121,7 @@ export function Toasts() {
 }
 
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <button class="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
+  return <button class="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => { haptic(); onChange(!on); }} />;
 }
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {

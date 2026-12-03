@@ -1,4 +1,5 @@
 /** App state. Each collection is a signal; views re-render when the ones they read change. */
+import { isOffline, keep, offlineSince, readKept } from './offline';
 import { batch, computed, signal } from '@preact/signals';
 import type { AuthUser, Backend } from './backend';
 import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting, Course, CourseDoc, Folder, Note, UserPhoto, SkillScoreRow, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
@@ -53,20 +54,39 @@ export function applySnapshot(s: Snapshot) {
   });
 }
 
+/** When data last came from the server (for "not synced since" while offline). */
+export let loadedAt = 0;
 export async function reload() {
-  try { applySnapshot(await backend.load()); }
-  catch (e) { loadError.value = (e as Error).message; }
+  try {
+    const s = await backend.load();
+    applySnapshot(s);
+    offlineSince.value = null; loadedAt = Date.now();
+    if (backend.kind !== 'mock' && user.value) keep(user.value, s);
+  } catch (e) {
+    // No connection: open to the last sync kept on this device instead of an error.
+    if (isOffline(e)) {
+      const k = await readKept();
+      if (k && (!user.value || k.user.id === user.value.id)) { applySnapshot(k.snap); offlineSince.value = k.at; return; }
+    }
+    if (!loaded.value) loadError.value = (e as Error).message;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Toasts (with undo)
 // ---------------------------------------------------------------------------
-export interface Toast { id: number; text: string; action?: { label: string; run: () => void }; tone?: 'error' | 'info' }
+export interface Toast { id: number; text: string; action?: { label: string; run: () => void }; tone?: 'error' | 'info';
+  /** One-tap answers shown inside the toast (e.g. how long a task took). Tapping one closes it. */
+  choices?: { lead: string; options: { label: string; run: () => void }[] } }
 export const toasts = signal<Toast[]>([]);
 let tid = 0;
-export function toast(text: string, opts: { action?: Toast['action']; tone?: Toast['tone']; ms?: number } = {}) {
-  const t = { id: ++tid, text, action: opts.action, tone: opts.tone };
+/** Set by the app so an error message can be felt as well as seen (haptics live in lib, which imports this file). */
+export let onErrorToast: (() => void) | null = null;
+export const setOnErrorToast = (f: () => void) => { onErrorToast = f; };
+export function toast(text: string, opts: { action?: Toast['action']; tone?: Toast['tone']; ms?: number; choices?: Toast['choices'] } = {}) {
+  const t = { id: ++tid, text, action: opts.action, tone: opts.tone, choices: opts.choices };
   toasts.value = [...toasts.value, t].slice(-3);
+  if (opts.tone === 'error') onErrorToast?.();
   setTimeout(() => { toasts.value = toasts.value.filter(x => x.id !== t.id); }, opts.ms ?? (opts.action ? 7000 : 3500));
 }
 export const dismissToast = (id: number) => { toasts.value = toasts.value.filter(x => x.id !== id); };

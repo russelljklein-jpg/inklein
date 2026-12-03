@@ -15,20 +15,65 @@ import { askConfirm } from '../ui/kit';
 
 const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 
-export async function updateAssignment(id: string, patch: Partial<Assignment>, opts: { undo?: string } = {}) {
+export async function updateAssignment(id: string, patch: Partial<Assignment>, opts: { undo?: string; choices?: NonNullable<Parameters<typeof toast>[1]>['choices'] } = {}) {
   const prev = assignments.value.find(a => a.id === id);
   if (!prev) return;
   const before: Partial<Assignment> = Object.fromEntries(Object.keys(patch).map(k => [k, prev[k as keyof Assignment]]));
   put(assignments, { ...prev, ...patch });
   try {
     put(assignments, await backend.update<Assignment>('assignments', { id }, patch));
-    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => updateAssignment(id, before) } });
+    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => updateAssignment(id, before) }, choices: opts.choices, ms: opts.choices ? 9000 : undefined });
   } catch (e) { put(assignments, prev); fail(e); }
 }
 
 export function setDone(a: Assignment, done: boolean) {
   backend.track(done ? 'assignment.done' : 'assignment.undone');
-  return updateAssignment(a.id, { status: done ? 'done' : 'todo', completed_at: done ? new Date(nowMs()).toISOString() : null }, { undo: done ? `Done: ${a.title}` : undefined });
+  const ask = done && shouldAskTime(a);
+  return updateAssignment(a.id, { status: done ? 'done' : 'todo', completed_at: done ? new Date(nowMs()).toISOString() : null },
+    { undo: done ? (ask ? 'Done' : `Done: ${a.title}`) : undefined, choices: ask ? { lead: 'Took', options: timeChoices(a).map(m => ({ label: fmtShort(m), run: () => recordTime(a, m) })) } : undefined });
+}
+
+/* ---------- learning how long work takes ----------
+   Estimates start from typical times and move toward how long the student's own work took (core/work). The only
+   way to learn that is to ask, so finishing a task can offer one-tap answers inside the Done message. It asks
+   while a class's kind of work is still being learned, then only now and then, and backs off if ignored. */
+const ASK_KEY = 'ik.askTime';
+function askState(): { ignored: number } { try { return JSON.parse(localStorage.getItem(ASK_KEY) || '{"ignored":0}'); } catch { return { ignored: 0 }; } }
+function setAskState(s: { ignored: number }) { try { localStorage.setItem(ASK_KEY, JSON.stringify(s)); } catch { /* private mode */ } }
+
+export function shouldAskTime(a: Assignment): boolean {
+  if (profile.value?.prefs?.askTime === false || a.actual_minutes || !a.est_minutes) return false;
+  const known = assignments.value.filter(x => x.actual_minutes && x.course_id === a.course_id && x.kind === a.kind).length;
+  const st = askState();
+  // Count this as ignored until it's answered; an answer resets the count.
+  const hash = [...a.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const ask = known < 3 ? st.ignored < 4 || hash % 3 === 0 : hash % (st.ignored >= 4 ? 8 : 4) === 0;
+  if (ask) setAskState({ ignored: st.ignored + 1 });
+  return ask;
+}
+
+/** Four answers around the estimate: half, about right, half again, double. Rounded the way people say times. */
+export function timeChoices(a: Assignment): number[] {
+  const e = a.est_minutes ?? 30;
+  const nice = (m: number) => m < 60 ? Math.max(5, Math.round(m / 5) * 5) : Math.round(m / 15) * 15;
+  return [...new Set([e * .5, e, e * 1.5, e * 2].map(nice))];
+}
+const fmtShort = (m: number) => m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+
+export async function recordTime(a: Assignment, minutes: number) {
+  setAskState({ ignored: 0 });
+  backend.track('assignment.time', { minutes, est: a.est_minutes });
+  await updateAssignment(a.id, { actual_minutes: minutes });
+  // Re-estimate this class's open work that Inklein estimated (never times the student set).
+  const past = assignments.value.filter(x => x.actual_minutes).map(x => ({ title: x.title, courseId: x.course_id, kind: x.kind, estMinutes: x.est_minutes, actualMinutes: x.actual_minutes }));
+  const open = assignments.value.filter(x => x.status !== 'done' && x.course_id === a.course_id && x.est_source !== 'student' && !x.hidden).slice(0, 40);
+  let moved = 0;
+  for (const x of open) {
+    const e = estimateMinutes({ title: x.title, courseId: x.course_id, kind: x.kind, difficulty: x.difficulty }, past);
+    if (x.est_minutes != null && Math.abs(e.minutes - x.est_minutes) < 5) continue;
+    try { put(assignments, await backend.update<Assignment>('assignments', { id: x.id }, { est_minutes: e.minutes, est_source: 'estimated' })); moved++; } catch { /* next sync will try */ }
+  }
+  if (moved) toast(`Updated ${moved} time ${moved === 1 ? 'estimate' : 'estimates'} to fit your pace`, { ms: 2600 });
 }
 
 /** Planning work for after its deadline is allowed, but only on purpose. The deadline itself never moves. */

@@ -3,6 +3,8 @@
  * how much work it holds, then later work. Tap a task to edit it; hold (or right-click) for quick
  * actions; drag ≡ to move it to another day. Its deadline never changes.
  */
+import { offlineSince } from '../data/offline';
+import { haptic } from '../lib/haptics';
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
@@ -144,6 +146,7 @@ export function SyncLine() {
   const icon = useRef<HTMLSpanElement>(null);
   const prob = syncProblem.value;
   if (prob) return <a class="updated bad" href={href('/settings/connections')}><Icon name="alert" />{prob.status === 'restricted' ? 'Blocked by your school. Tap for help.' : prob.status === 'expired' ? 'Reconnect Google to keep syncing' : 'Sync problem. Tap for details.'}</a>;
+  if (offlineSince.value != null) return <span class="updated bad"><Icon name="cloud-off" />Offline. Not synced since {new Date(offlineSince.value).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>;
   if (!lastSync.value) return null;
   const go = async () => {
     if (busy) return;
@@ -300,7 +303,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const toggle = () => {
     if (done) { setDone(a, false); return; }
     setLeaving(true);
-    navigator.vibrate?.(8);
+    haptic('success');
     setTimeout(() => { capture(document.querySelector('.page')); setDone(a, true); setLeaving(false); }, 560);
   };
   const click = (e: MouseEvent) => {

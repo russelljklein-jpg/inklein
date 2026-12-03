@@ -293,3 +293,17 @@ html[data-look="bold"] .w-head h3 { font-size: 24px; }
 
 /* Numbers that count up keep a fixed width while they count, so nothing beside them shifts. */
 [data-count] { font-variant-numeric: tabular-nums; }
+
+/* Done message with one-tap answers ("Took 15m 30m 45m 1h"). Stays one line on a phone. */
+.toast.asks { gap: 8px; }
+.toast.asks .grow { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-ask { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 10px; border-left: 1px solid color-mix(in oklab, var(--bg) 22%, transparent); }
+.t-ask small { font-size: 12px; font-weight: 600; opacity: .7; margin-right: 4px; }
+.toast .t-chip { font-weight: 700; font-size: 13px; padding: 6px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.toast .t-chip:hover { background: rgba(255, 255, 255, .16); }
+@media (max-width: 520px) {
+  .toast.asks { padding-left: 12px; gap: 4px; max-width: calc(100vw - 20px); }
+  .toast.asks > button[aria-label="Dismiss"] { display: none; }
+  .toast.asks .t-chip { padding: 6px 6px; }
+  .t-ask { padding-left: 6px; }
+}
