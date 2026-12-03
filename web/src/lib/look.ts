@@ -12,6 +12,8 @@ export type Mode = 'auto' | 'light' | 'dark';
 export interface LookPrefs {
   theme: LookName; mode: Mode; accent: string | null; font: 'theme' | 'sans' | 'serif' | 'condensed';
   density: 'compact' | 'regular' | 'roomy'; radius: number | null;
+  /** 'small' = the Data look's type sizes and spacing, on any look. */
+  size?: 'look' | 'small';
   /** 'pages' = a different photo per page; a built-in photo id; 'user:<id>' = one the student added (synced); 'mine' = an older device-only photo; 'none'. */
   photo: string;
 }
@@ -123,6 +125,7 @@ effect(() => {
   const p = look.value, d = dark.value, root = document.documentElement;
   root.dataset.look = p.theme;
   root.dataset.mode = d ? 'dark' : 'light';
+  if (p.size === 'small' && p.theme !== 'data') root.dataset.size = 'compact'; else delete root.dataset.size;
   const set = (k: string, v: string | null) => (v == null ? root.style.removeProperty(k) : root.style.setProperty(k, v));
   set('--accent', p.accent ? (d ? `color-mix(in oklab, ${p.accent} 62%, white)` : p.accent) : null);
   set('--accent-text', p.accent ? (d ? `color-mix(in oklab, ${p.accent} 45%, white)` : p.accent) : null);

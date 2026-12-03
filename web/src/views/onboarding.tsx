@@ -16,7 +16,7 @@ export function SignIn() {
   return (
     <div class="center">
       <div class="signin">
-        <div class="mark"><Mark small /><Wordmark /></div>
+        <div class="mark"><Mark /></div>
         <div class="stack" style={{ gap: 10 }}>
           <h1>Your assignments, grades and week in one place.</h1>
           <p class="muted">Your Classroom work and grades, planned out.</p>

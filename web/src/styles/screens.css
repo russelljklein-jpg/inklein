@@ -311,9 +311,8 @@ html[data-look="bold"] .set-h { font-size: 30px; }
 
 /* ---------- sign in / onboarding ---------- */
 .signin { width: min(440px, 100%); display: grid; gap: 22px; }
-.signin .mark { gap: 12px; }
-.signin .mark .ik-mark { height: 40px; }
-.signin .mark .ik-word { height: 26px; }
+.signin .mark { height: auto; }
+.signin .mark .ik-mark { position: static; height: 54px; opacity: 1; transform: none; }
 .signin h1, .onb h1 { font: var(--display-weight) 40px/1.02 var(--font-display); letter-spacing: var(--display-tracking); }
 html[data-look="bold"] .signin h1, html[data-look="bold"] .onb h1 { font-size: 54px; }
 .gbtn { display: flex; align-items: center; justify-content: center; gap: 12px; height: 50px; border-radius: 999px; font-weight: 700; background: var(--surface); box-shadow: var(--shadow), inset 0 0 0 1px var(--line-2); transition: transform .2s var(--spring); }
@@ -539,3 +538,5 @@ button.gb-link:hover { color: var(--accent-text); }
 .drive-ask .su-ico svg { width: 17px; height: 17px; }
 @media (max-width: 600px) { .drive-ask { flex-wrap: wrap; } .drive-ask .btn { width: 100%; justify-content: center; } }
 @media (max-width: 600px) { .drive-ask { align-items: flex-start; } }
+
+.signout-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 22px; padding: 16px 2px 4px; border-top: 1px solid var(--line); }

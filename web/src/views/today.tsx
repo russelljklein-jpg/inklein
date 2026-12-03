@@ -308,7 +308,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
     openAssignment.value = a.id;
   };
   return (
-    <div class={'task' + (shown ? ' done' : '') + (sel ? ' selected' : '') + (r.missing || r.overdue ? ' missing' : '') + (done ? ' no-handle' : '')}
+    <div class={'task' + (shown ? ' done' : '') + (sel ? ' selected' : '') + (r.missing || r.overdue ? ' missing' : '') + (done ? ' no-handle' : '') + (leaving ? ' done-now' : '')}
       data-id={a.id} style={{ '--c': courseColor(a.course_id), '--i': Math.min(i, 14) }}
       onContextMenu={e => openMenu(e, assignmentMenu(a))} {...lp}>
       <button class="check" role="checkbox" aria-checked={shown} aria-label={`${shown ? 'Mark not done' : 'Mark done'}: ${a.title}`} onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="check" /></button>

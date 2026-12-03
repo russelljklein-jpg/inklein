@@ -35,7 +35,11 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     async currentUser() { return signedIn ? { id: U, email: 'alex@example.com', name: 'Alex Rivera' } : null; },
     onAuthChange(cb) { authCbs.push(cb); },
     async signInWithGoogle() { signedIn = true; authCbs.forEach(cb => cb({ id: U, email: 'alex@example.com', name: 'Alex Rivera' })); },
-    async signOut() { signedIn = false; authCbs.forEach(cb => cb(null)); },
+    async signOut() {
+      signedIn = false;
+      if (import.meta.env.BASE_URL.endsWith('/demo/')) { location.replace(import.meta.env.BASE_URL.replace(/demo\/$/, '')); return; }
+      authCbs.forEach(cb => cb(null));
+    },
     async load() { await delay(); return structuredClone(snap); },
     async insert<T>(table: Table, row: Partial<T>) {
       await delay();
@@ -99,7 +103,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
     const at = (days: number, h = 23, m = h === 23 ? 59 : 0) => { const d = new Date(+day0 + days * D); d.setHours(h, m, 0, 0); return iso(+d); };
     const dateOnly = (days: number) => { const d = new Date(+day0 + days * D); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: (new URLSearchParams(location.search).has('student') ? 'student' : 'admin') as 'student' | 'admin', status: 'active' as const, prefs: mockPrefs(), onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
+    const profile = { id: uid, email: 'alex@example.com', display_name: 'Alex Rivera', avatar_url: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, grad_year: 2028, school_name: null, role: (new URLSearchParams(location.search).has('admin') ? 'admin' : 'student') as 'student' | 'admin', status: 'active' as const, prefs: mockPrefs(), onboarding: empty ? {} : { done: true }, tutorial_done_at: empty ? null : iso(now), created_at: iso(now - 40 * D), last_active_at: iso(now) };
     const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], folders: [], settings: { features: { insights: true, syllabus_ai: true, calendar_push: true }, sync: { interval_minutes: 60, paused: false }, maintenance: { on: false, message: '' } } };
     if (empty) return s;
     const course = (name: string, color: string, extra: Partial<Course> = {}): Course => {

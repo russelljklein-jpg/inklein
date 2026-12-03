@@ -48,8 +48,18 @@ function hideSplash() {
   const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
   const ready = Promise.race([fonts ? fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 1500))]);
   ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
-    s.classList.add('out');
-    setTimeout(() => s.remove(), 500);
+    // Finish the bar, then fade. The page underneath gets one short welcome as the boot screen lifts.
+    const bar = s.querySelector<HTMLElement>('.ld-bar i');
+    if (bar) { bar.dataset.done = '1'; bar.style.transition = 'transform .26s cubic-bezier(.3, 0, .2, 1)'; bar.style.transform = 'scaleX(1)'; }
+    setTimeout(() => {
+      const root = document.documentElement;
+      // The welcome never gets in the way: any touch, click or key ends it on the spot.
+      const end = () => { root.classList.remove('intro'); removeEventListener('pointerdown', end, true); removeEventListener('keydown', end, true); };
+      root.classList.add('intro'); setTimeout(end, 1400);
+      addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
+      s.classList.add('out');
+      setTimeout(() => s.remove(), 500);
+    }, bar ? 240 : 0);
   })));
 }
 
@@ -134,7 +144,7 @@ function Shell() {
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
-        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Mark small /><Wordmark /></a>
+        <a class="mark" href="#/" aria-label="Inklein, go to Today"><Wordmark /><Mark small /></a>
         <span class="where" aria-hidden="true">{title}</span>
         <NotesButton />
         <button class="iconbtn" aria-label="Search" title="Search (/)" onClick={() => (searchOpen.value = true)}><Icon name="search" /></button>

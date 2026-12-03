@@ -1,0 +1,41 @@
+/* Compact: the Data look's smaller type and tighter spacing, on any look. The look keeps its own colors, fonts,
+   photos and shapes; only sizes and spacing come down. Turned on in You > Look ("Text size: Small"). */
+html[data-size="compact"][data-look] {
+  --density: .78; --t-3xl: 30px; --t-2xl: 28px; --t-xl: 17px; --t-lg: 15.5px; --t-md: 14.5px; --t-sm: 13px;
+}
+html[data-size="compact"][data-look] .hero { padding-top: 10px; padding-bottom: 14px; }
+html[data-size="compact"][data-look] .hero h1 { font-size: 38px; }
+html[data-size="compact"][data-look] .hero .summary { font-size: var(--t-md); margin-top: 8px; }
+html[data-size="compact"][data-look="classic"] .hero, html[data-size="compact"][data-look="glass"] .hero { min-height: 0; padding-bottom: 22px; }
+@media (min-width: 900px) {
+  html[data-size="compact"][data-look] .hero { padding-top: 14px; padding-bottom: 18px; }
+  html[data-size="compact"][data-look] .hero h1 { font-size: 46px; }
+  html[data-size="compact"][data-look="classic"] .hero, html[data-size="compact"][data-look="glass"] .hero { min-height: 220px; }
+}
+html[data-size="compact"][data-look] .chip { height: 30px; }
+html[data-size="compact"][data-look] .btn { min-height: 36px; }
+html[data-size="compact"][data-look] .week-title { font-size: 20px; }
+html[data-size="compact"][data-look] .dline .d1 { font-size: 16px; }
+html[data-size="compact"][data-look] .day.today > .day-head .d1 { font-size: 26px; }
+html[data-size="compact"][data-look] .day.free > .day-head .d1 { font-size: 15px; }
+html[data-size="compact"][data-look] .day-head { padding-top: 12px; padding-bottom: 6px; }
+html[data-size="compact"][data-look] .check { width: 20px; height: 20px; }
+html[data-size="compact"][data-look] .t-meta { font-size: 12.5px; }
+html[data-size="compact"][data-look] .progress { height: 6px; }
+html[data-size="compact"][data-look] .section-head h2 { font-size: 21px; }
+html[data-size="compact"][data-look] .panel-head h2 { font-size: 20px; }
+html[data-size="compact"][data-look] .w-head h3, html[data-size="compact"][data-look] .side-card h3 { font-size: 18px; }
+html[data-size="compact"][data-look] .tour-tip b { font-size: 18px; }
+html[data-size="compact"][data-look] .stat b { font-size: 15px; }
+html[data-size="compact"][data-look] .tab b { font-size: 15px; }
+html[data-size="compact"][data-look] .cal-nav .label { font-size: 18px; }
+html[data-size="compact"][data-look] .dayhead h2 { font-size: 26px; }
+html[data-size="compact"][data-look] .class-row { padding: 11px 10px 11px 16px; }
+html[data-size="compact"][data-look] .class-row .letter { font-size: 30px; }
+html[data-size="compact"][data-look] .class-hero { padding: 12px 0 12px; }
+html[data-size="compact"][data-look] .class-hero h1 { font-size: 30px; }
+html[data-size="compact"][data-look] .big-grade .letter { font-size: 58px; }
+html[data-size="compact"][data-look] .grade-hero { padding: 16px 18px 16px 22px; }
+html[data-size="compact"][data-look] .set-h { font-size: 22px; }
+html[data-size="compact"][data-look] .kn-title { font-size: var(--t-sm); padding-top: 10px; }
+html[data-size="compact"][data-look] .kn-body { font-size: 13px; }

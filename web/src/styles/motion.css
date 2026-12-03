@@ -1,0 +1,19 @@
+/* ---------- motion ----------
+   One welcome as the boot screen lifts, then small acknowledgements of what you did. Transform and opacity only,
+   so Safari composites them on the GPU instead of repainting. "Reduce motion" turns all of it off (base.css). */
+
+/* Welcome: the header settles in, then the first few tasks follow a beat behind. Runs once per load, never on navigation. */
+html.intro .hero-in > * { animation: settle .7s cubic-bezier(.2, .8, .2, 1) both; }
+html.intro .hero-in > :nth-child(2) { animation-delay: .05s; }
+html.intro .hero-in > :nth-child(3) { animation-delay: .1s; }
+html.intro .hero-in > :nth-child(n+4) { animation-delay: .15s; }
+html.intro:not([data-look="glass"]) .day.today .task:nth-child(-n+6) { animation: settle .6s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.16s + var(--i, 0) * 45ms); }
+html.intro .tabs .tab-ind { animation: fade .5s .2s both; }
+@keyframes settle { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+
+/* A finished task's card gives a brief nod. */
+.task.done-now { animation: done-nod .5s cubic-bezier(.2, .8, .2, 1); }
+@keyframes done-nod { 30% { transform: translate3d(3px, 0, 0); } }
+
+/* Counts that change (tab facts, folder counts) cross-fade instead of snapping. */
+.tab small { transition: opacity .25s; }

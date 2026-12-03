@@ -41,11 +41,28 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
           {section === 'notifications' && <Notifs />}
           {(section === 'look' || section === 'display') && <Look />}
           {section === 'privacy' && <Privacy />}
+          <SignOutRow />
         </div>
       </div>
       </div>
     </div>
   );
+}
+
+/** At the end of every settings page, so signing out is never more than a scroll away. */
+function SignOutRow() {
+  const demo = backend.kind === 'mock';
+  return (
+    <div class="signout-row">
+      <span class="small muted">{demo ? 'You\'re in the demo, with sample data.' : `Signed in as ${profile.value?.email ?? ''}`}</span>
+      <button class="btn" onClick={signOutNow}><Icon name="logout" />{demo ? 'Leave the demo' : 'Sign out'}</button>
+    </div>
+  );
+}
+export async function signOutNow() {
+  await backend.signOut();
+  // Land on the sign-in page at the top of the app, not on whatever page was open.
+  if (location.hash && location.hash !== '#/') history.replaceState(null, '', location.pathname + location.search + '#/');
 }
 
 function ProfileSec() {
@@ -291,6 +308,8 @@ function Look() {
           </div></div>
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Headings</b></div>
           <div class="seg">{FONTS.map(([v, l]) => <button key={v} aria-pressed={p.font === v} onClick={() => save({ font: v })}>{l}</button>)}</div></div>
+        {p.theme !== 'data' && <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Text size</b><p class="small muted">Small uses the Data look's sizes and spacing, with this look's colors and fonts.</p></div>
+          <div class="seg">{([['look', 'Regular'], ['small', 'Small']] as const).map(([v, l]) => <button key={v} aria-pressed={(p.size ?? 'look') === v} onClick={() => save({ size: v })}>{l}</button>)}</div></div>}
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Spacing</b></div>
           <div class="seg">{DENS.map(([v, l]) => <button key={v} aria-pressed={p.density === v} onClick={() => save({ density: v })}>{l}</button>)}</div></div>
         <div class="set-row"><label class="grow field" style={{ gap: 8 }}><b>Corner roundness</b>
@@ -314,7 +333,7 @@ function Look() {
         <div class="set-row"><div class="grow"><b>Tips</b><p class="small muted">The short pop-ups that point things out.</p></div><button class="btn small" onClick={() => { replayAll(); toast('Tips will show again on each page'); }}>Show them again</button></div>
       </div>
       <DashboardPrefs />
-      <div class="card pad"><div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages' })}>Reset</button></div></div>
+      <div class="card pad"><div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look' })}>Reset</button></div></div>
     </div>
   );
 }
@@ -423,7 +442,7 @@ function Privacy() {
       </div>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b>Download your data</b><p class="small muted">Everything stored about you, as a JSON file.</p></div><button class="btn set-btn" onClick={exportData}><Icon name="download" />Download</button></div>
-        <div class="set-row"><div class="grow"><b>Sign out</b><p class="small muted">Your work stays saved. Sign back in with the same Google account.</p></div><button class="btn set-btn" onClick={() => backend.signOut()}><Icon name="logout" />Sign out</button></div>
+        <div class="set-row"><div class="grow"><b>Sign out</b><p class="small muted">Your work stays saved. Sign back in with the same Google account.</p></div><button class="btn set-btn" onClick={signOutNow}><Icon name="logout" />Sign out</button></div>
       </div>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger set-btn" onClick={() => setDel(true)}><Icon name="trash" />Delete…</button></div>

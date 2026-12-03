@@ -37,6 +37,15 @@
       <span class="ld-msg" id="ld-msg">Getting your week ready</span>
     </div>
   </div>
+  <script>
+    (function () {
+      var i = document.querySelector('.ld-bar i'); if (!i) return;
+      requestAnimationFrame(function () { requestAnimationFrame(function () {
+        i.style.transform = 'scaleX(.7)';
+        setTimeout(function () { if (i.isConnected && !i.dataset.done) { i.style.transitionDuration = '12s'; i.style.transform = 'scaleX(.94)'; } }, 2600);
+      }); });
+    })();
+  </script>
   <div id="app"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

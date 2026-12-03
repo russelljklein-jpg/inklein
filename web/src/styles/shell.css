@@ -12,15 +12,19 @@
   background: color-mix(in oklab, var(--bg) 84%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
   transition: background-color .3s var(--ease), color .3s var(--ease), box-shadow .3s var(--ease); }
 .appbar.scrolled { box-shadow: 0 1px 0 var(--line); }
-.mark { display: inline-flex; align-items: center; gap: 10px; color: inherit; }
-.mark .ik-mark { height: 28px; width: auto; flex: none; }
-.mark .ik-word { height: 19px; width: auto; flex: none; transition: opacity .2s var(--ease); }
+.mark { position: relative; display: inline-flex; align-items: center; color: inherit; height: 32px; }
+/* The wordmark and the mark never sit side by side: the bar shows the wordmark, and once you scroll (and the page
+   title takes its place) the mark alone stays as the way home. */
+.mark .ik-word { height: 21px; width: auto; flex: none; transition: opacity .22s var(--ease), transform .22s var(--ease); }
+.mark .ik-mark { position: absolute; left: 0; top: 50%; height: 26px; width: auto; opacity: 0; transform: translate3d(0, -50%, 0) scale(.9); transition: opacity .22s var(--ease), transform .22s var(--ease); pointer-events: none; }
 /* The brand mark: body in the text color, the cap (dot of the i) in maroon. On maroon or photo grounds the cap goes white, like the app icon. */
 .ik-body { fill: currentColor; }
 .ik-cap { fill: var(--logo-cap, var(--accent)); }
 .appbar .where { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .35s var(--ease); }
 .appbar.scrolled .where { opacity: 1; transform: none; }
-.appbar.scrolled .mark .ik-word { opacity: 0; }
+/* Scrolled: the mark takes the wordmark's place (and its width), so the page title sits right after it. */
+.appbar.scrolled .mark .ik-word { position: absolute; left: 0; top: 50%; opacity: 0; transform: translate3d(0, -50%, 0); }
+.appbar.scrolled .mark .ik-mark { position: static; opacity: 1; transform: none; }
 .iconbtn { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: inherit; flex: none; transition: background .2s, transform .2s var(--spring); }
 .iconbtn:hover { background: color-mix(in oklab, currentColor 9%, transparent); }
 .iconbtn:active { transform: scale(.9); }
@@ -148,13 +152,17 @@ html[data-look="glass"] .fab { bottom: calc(var(--tabbar-h) + env(safe-area-inse
 
 /* ---------- loading screen: the bird, a progress line, a note on what's happening ---------- */
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); transition: opacity .45s var(--ease), visibility .45s; }
-.splash.out { opacity: 0; visibility: hidden; }
+.splash.out { opacity: 0; visibility: hidden; pointer-events: none; }
 .ld { display: grid; justify-items: center; gap: 18px; }
 .ld-mark { display: block; height: 58px; color: var(--ink); }
 .ld-mark svg { height: 100%; width: auto; display: block; }
-.ld-bar { width: 120px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; transform: translateZ(0); }
-.ld-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: ld 1.2s cubic-bezier(.45, 0, .55, 1) infinite; will-change: transform; }
-@keyframes ld { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+.ld-bar { width: 132px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; transform: translateZ(0); }
+/* The bar fills, it doesn't race: a slow ease toward most of the way (index.html starts it), then it finishes when the app is ready. */
+.ld-bar i { display: block; width: 100%; height: 100%; border-radius: 3px; background: var(--accent); transform: scaleX(.04); transform-origin: left center;
+  transition: transform 2.6s cubic-bezier(.16, .7, .3, 1); will-change: transform; }
+.ld-mark .ik-body { animation: fade .45s var(--ease) both; }
+.ld-mark .ik-cap { fill: var(--accent); animation: cap-in .8s .12s cubic-bezier(.2, .9, .25, 1) both; }
+@keyframes cap-in { from { opacity: 0; transform: translate3d(0, -7px, 0); } }
 .ld-msg { min-height: 1.4em; font-size: var(--t-sm); color: var(--ink-2); transition: opacity .2s; }
 
 /* ---------- page entrance ---------- */
