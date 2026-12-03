@@ -1,9 +1,10 @@
-/** First run: about you, connect Classroom, see what was found and what's missing, optionally connect Calendar. Every step can be skipped. */
-import { useEffect, useState } from 'preact/hooks';
-import { connectGoogle, updateProfile } from '../data/actions';
-import { assignments, backend, meetings, profile, reload, runs } from '../data/store';
+/** First run: about you, connect Google (required: Inklein sets itself up from it), watch the import land, then a short tour. */
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { connectGoogle, syncNow, updateProfile } from '../data/actions';
+import { assignments, backend, docs, grades, integrations, meetings, profile, reload, runs } from '../data/store';
 import { startTour } from './tour';
-import { courseGrades, courseName, missingInfo, visibleCourses, classroom } from '../lib/derive';
+import { courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Mark, Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
@@ -35,7 +36,10 @@ export function SignIn() {
 
 export function Onboarding() {
   const q = route.value.query;
-  const step = Number(q.get('step') ?? (q.get('connected') ? 2 : 0));
+  const connected = classroom.value?.status === 'connected';
+  const asked = Number(q.get('step') ?? (q.get('connected') ? 2 : 0));
+  // Importing needs Classroom; without it the step is Connect, whatever the address says.
+  const step = asked === 2 && !connected ? 1 : asked;
   const set = (n: number) => setQuery({ step: String(n), connected: null, error: null, service: null });
   const finish = async (tour: boolean) => {
     await updateProfile({ onboarding: { ...(profile.value?.onboarding ?? {}), done: true } });
@@ -47,20 +51,20 @@ export function Onboarding() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Mark small /><Wordmark /></div>
-        <div class="steps" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step + 1} aria-label={`Step ${step + 1} of 4`}>{[0, 1, 2, 3].map(i => <i key={i} class={i <= step ? 'on' : ''} />)}</div>
-        {step === 0 && <About next={() => set(1)} />}
-        {step === 1 && <Connect next={() => set(2)} skip={() => set(3)} />}
-        {step === 2 && <Found next={() => set(3)} />}
-        {step === 3 && <Ready finish={finish} />}
-        {err && <Callout tone={err === 'partial' ? 'warn' : 'bad'}>{err === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet. You can keep going and add work yourself; Settings, Connections explains what to send IT.'
-          : err === 'partial' ? <>Some boxes were left unchecked, so {missed.map(m => NAMES[m] ?? m).join(' and ') || 'part of it'} isn't connected. <button class="link" onClick={() => connectGoogle('all', '/onboarding?step=2')}>Try again</button> and check every box, or carry on without it.</>
-          : 'That connection didn\'t finish. You can try again or skip for now.'}</Callout>}
+        <div class="mark"><Wordmark /></div>
+        <div class="steps" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step + 1} aria-label={`Step ${step + 1} of 4`}>{[0, 1, 2, 3].map(i => <i key={i} class={i < step ? 'on' : i === step ? 'now' : ''} />)}</div>
+        <div class="onb-step" key={step}>
+          {step === 0 && <About next={() => set(1)} />}
+          {step === 1 && <Connect err={err} missed={missed} next={() => set(2)} skip={() => set(3)} />}
+          {step === 2 && <Import next={() => set(3)} partial={err === 'partial' ? missed : []} />}
+          {step === 3 && <Ready finish={finish} />}
+        </div>
       </div>
     </div>
   );
 }
 const NAMES: Record<string, string> = { classroom: 'Classroom', calendar: 'Calendar', drive: 'Drive' };
+const list = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
 function About({ next }: { next: () => void }) {
   const p = profile.value!;
@@ -68,7 +72,7 @@ function About({ next }: { next: () => void }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Welcome to Inklein</h1><p class="muted">Your classes, work and grades in one place, kept up to date for you. Setup takes about a minute.</p></div>
+      <div class="stack" style={{ gap: 6 }}><h1>Welcome to Inklein</h1><p class="muted">Your classes, work and grades in one place, set up and kept current for you. This takes about a minute.</p></div>
       <div class="card pad stack">
         <label class="field"><span>What should we call you?</span><input class="input" value={name} onInput={e => setName((e.target as HTMLInputElement).value)} /></label>
         <label class="field"><span>Graduation year (optional)</span><input class="input num" type="number" style={{ width: 140 }} value={year} onInput={e => setYear((e.target as HTMLInputElement).value)} /></label>
@@ -79,78 +83,138 @@ function About({ next }: { next: () => void }) {
   );
 }
 
-/** One Google screen for everything, with what each part can and can't do spelled out first. */
-function Connect({ next, skip }: { next: () => void; skip: () => void }) {
+/** One Google screen for everything. Inklein sets itself up from it, so it isn't optional; a school that blocks it is the only way past. */
+function Connect({ err, missed, next, skip }: { err: string | null; missed: string[]; next: () => void; skip: () => void }) {
   const c = classroom.value;
-  const [pick, setPick] = useState(false);
-  useEffect(() => { if (c?.status === 'connected') next(); }, [c?.status]);
+  useEffect(() => { if (c?.status === 'connected' && err !== 'partial') next(); }, [c?.status]);
+  const blocked = err === 'admin_blocked';
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>Connect your Google account</h1><p class="muted">One step brings in your classes, deadlines, calendar and syllabi. Everything is read-only except Inklein's own study calendar.</p></div>
+      <div class="stack" style={{ gap: 6 }}><h1>Connect Google</h1><p class="muted">Inklein builds everything from your school Google account: classes, assignments, grades, syllabi and your calendar. There's nothing to type in.</p></div>
       <div class="card pad perms">
         <div><Icon name="classroom" /><span><b>Classroom</b><small>Reads your classes, assignments, materials and your own grades. Can't see classmates' work, post, or turn anything in.</small></span></div>
-        <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
         <div><Icon name="drive" /><span><b>Drive</b><small>Opens the syllabus and course expectations your teachers share, to set up grading and add due dates. Nothing else is read.</small></span></div>
-        <p class="xs faint">Only the course document itself is sent to Google's Gemini to read it, never your grades or name. Disconnect any part in Settings.</p>
+        <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
+        <p class="xs faint">Only a course document itself is sent to Google's Gemini to read it, never your grades or name. Disconnect any part in Settings.</p>
       </div>
-      {pick && <div class="card pad stack" style={{ gap: 8 }}>
-        <p class="small muted">Rather connect one at a time? Start with Classroom; add the others later in Settings, Connections.</p>
-        <button class="btn" onClick={() => connectGoogle('classroom', '/onboarding?step=2')}><Icon name="classroom" />Connect Classroom only</button>
-      </div>}
-      <div class="row"><button class="btn ghost" onClick={skip}>Skip for now</button>{!pick && <button class="btn ghost" onClick={() => setPick(true)}>Choose what to connect</button>}<span class="grow" />
-        <button class="btn primary" onClick={() => connectGoogle('all', '/onboarding?step=2')}><Icon name="google" />Connect Google</button></div>
+      {blocked && <Callout tone="bad">Your school's Google admin hasn't approved Inklein yet. Settings, Connections explains what to send IT. Until then you can add classes and work yourself.</Callout>}
+      {err && !blocked && err !== 'partial' && <Callout tone="bad">Google didn't finish connecting. Try again.</Callout>}
+      {err === 'partial' && <Callout tone="warn">{list(missed.map(m => NAMES[m] ?? m)) || 'Part of it'} wasn't allowed. Inklein needs every box checked to set up your classes.</Callout>}
+      <div class="row">{blocked && <button class="btn ghost" onClick={skip}>Continue without Google</button>}<span class="grow" />
+        <button class="btn primary big" onClick={() => connectGoogle('all', '/onboarding?step=2')}><Icon name="google" />{err ? 'Try again' : 'Connect Google'}</button></div>
+      {!err && <p class="xs faint" style={{ textAlign: 'right' }}>Google asks about each part. Leave every box checked.</p>}
     </>
   );
 }
 
-function Found({ next }: { next: () => void }) {
-  const [tries, setTries] = useState(0);
-  const running = !runs.value.length || runs.value[0].status === 'running';
+type StageState = 'wait' | 'now' | 'done';
+interface Stage { key: string; label: string; state: StageState; value?: ComponentChildren; note?: string }
+
+/** The first import, live: each part lights up as it lands, with real counts. Classes appear as they're found. */
+function Import({ next, partial }: { next: () => void; partial: string[] }) {
+  const t0 = useRef(Date.now());
+  const [tick, setTick] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   useEffect(() => {
-    if ((!running && tries > 6) || tries > 30) return;
-    const t = setTimeout(async () => { await reload(); setTries(x => x + 1); }, 2500);
+    const t = setTimeout(async () => { await reload(); setTick(x => x + 1); }, backend.kind === 'mock' ? 600 : 2000);
     return () => clearTimeout(t);
-  }, [tries, running]);
-  const list = visibleCourses.value;
-  const total = assignments.value.length;
-  const fromDocs = assignments.value.filter(a => a.source === 'syllabus').length;
-  const setUp = list.filter(c => !missingInfo(c.id).some(m => m.key === 'policy')).length;
+  }, [tick]);
+  const cls = classroom.value;
+  const since = cls?.connected_at ? +new Date(cls.connected_at) - 15_000 : 0;
+  const run = runs.value.find(r => r.service === 'classroom' && +new Date(r.started_at) >= since);
+  const waited = Date.now() - t0.current;
+  const importing = (!run && waited < 25_000) || run?.status === 'running';
+  const failed = run?.status === 'error' ? (run.error || 'Classroom didn\'t answer.') : null;
+  const drive = integrations.value.some(i => i.service === 'drive' && i.status === 'connected');
+  const cal = integrations.value.some(i => i.service === 'calendar' && i.status === 'connected');
+  const courses = visibleCourses.value, nCls = courses.length;
+  const work = assignments.value.filter(a => !a.hidden).length;
+  const graded = grades.value.filter(g => g.state === 'graded').length;
+  const kinds = courses.map(c => setupOf(c.id).kind);
+  const setUp = kinds.filter(k => k !== 'estimate' && k !== 'reading').length;
+  const reading = docs.value.filter(d => d.status === 'pending' || d.status === 'reading').length;
+  const docsRead = docs.value.filter(d => d.status === 'read').length;
   const times = new Set(meetings.value.map(m => m.course_id)).size;
-  const err = runs.value[0]?.status === 'error' ? runs.value[0].error : null;
-  const busy = running && tries <= 30;
+  // After the classes arrive, give documents and calendars a moment to turn up before calling them done.
+  const doneAt = useRef(0);
+  if (!importing && !doneAt.current) doneAt.current = Date.now();
+  const settled = (ms: number) => !importing && Date.now() - doneAt.current > ms;
+  const docsNow = drive && (importing ? false : reading > 0 || (!docs.value.length && !settled(backend.kind === 'mock' ? 2500 : 12_000)));
+  const calNow = cal && !importing && !times && !settled(backend.kind === 'mock' ? 2500 : 15_000);
+  const stages: Stage[] = [
+    { key: 'cls', label: 'Classes', state: nCls ? (importing && !work ? 'now' : 'done') : importing ? 'now' : 'done', value: <Count n={nCls} /> },
+    { key: 'work', label: 'Assignments', state: !nCls ? 'wait' : importing ? 'now' : 'done', value: <Count n={work} /> },
+    { key: 'grades', label: 'Grades so far', state: !work ? (importing ? 'wait' : 'done') : importing ? 'now' : 'done', value: <Count n={graded} /> },
+    { key: 'setup', label: 'How each class is graded', state: !nCls ? 'wait' : importing || reading ? 'now' : 'done', value: nCls ? <><Count n={setUp} /> of {nCls}</> : null },
+    ...(drive ? [{ key: 'docs', label: 'Syllabi and course expectations', state: (importing ? 'wait' : docsNow ? 'now' : 'done') as StageState, value: docs.value.length ? <><Count n={docsRead} /> read</> : importing ? null : docsNow ? null : 'None found' }] : []),
+    ...(cal ? [{ key: 'cal', label: 'Class times from your calendar', state: (importing ? 'wait' : calNow ? 'now' : 'done') as StageState, value: importing ? null : <Count n={times} /> }] : []),
+  ];
+  const core = !importing && !failed;
+  const all = core && stages.every(s => s.state === 'done');
+  const slow = importing && waited > 180_000;
+  const frac = stages.reduce((n, s) => n + (s.state === 'done' ? 1 : s.state === 'now' ? .45 : 0), 0) / stages.length;
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>{busy ? 'Bringing in your classes…' : `Found ${list.length} class${list.length === 1 ? '' : 'es'} and ${total} assignment${total === 1 ? '' : 's'}`}</h1>
-        <p class="muted">{busy ? 'This usually takes under a minute. Syllabi keep being read in the background after this.' : 'Here\'s what Inklein set up. Anything marked can be finished from the class later.'}</p></div>
-      {err && <Callout tone="bad">{err}</Callout>}
-      {!busy && list.length > 0 && <div class="onb-facts">
-        <span><b>{setUp}</b> of {list.length} with grading set up</span>
-        <span><b>{fromDocs}</b> due dates from syllabi</span>
-        <span><b>{times}</b> with class times</span>
-      </div>}
-      <div class="found">
-        {list.map(c => {
-          const n = assignments.value.filter(a => a.course_id === c.id).length, miss = missingInfo(c.id), g = courseGrades.value.get(c.id);
-          return <div key={c.id}><span class="dot" style={{ '--c': c.color }} /><span class="grow"><b>{courseName(c)}</b><br /><span class="xs muted">{n} assignment{n === 1 ? '' : 's'}{g?.hasGrades ? ', grades found' : ''}</span></span>
-            {miss.length > 0 && <span class="badge warn">{miss.length} to set up</span>}</div>;
-        })}
-        {!list.length && !busy && <p class="small muted">No classes found. Check you connected your school account, or add classes yourself.</p>}
+      <div class="stack" style={{ gap: 6 }}>
+        <h1>{all ? 'Everything\'s in' : core ? 'Almost there' : 'Setting up Inklein'}</h1>
+        <p class="muted">{all ? `${nCls} class${nCls === 1 ? '' : 'es'} and ${work} assignment${work === 1 ? '' : 's'}, ready to go.` : core ? 'Your classes are in. Inklein is reading course documents to finish the grading; this keeps going if you continue.' : 'Bringing in everything from your Google account. Keep this open, it usually takes under a minute.'}</p>
       </div>
-      <div class="row"><span class="grow" /><button class="btn primary" onClick={next}>{busy ? 'Continue in the background' : 'Continue'}</button></div>
+      <div class="imp-bar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(.04, frac)})` }} /></div>
+      {partial.length > 0 && <Callout tone="warn">{list(partial.map(m => NAMES[m] ?? m))} wasn't allowed, so that part is skipped. <button class="link" onClick={() => connectGoogle('all', '/onboarding?step=2')}>Allow it</button></Callout>}
+      {failed && <Callout tone="bad">{failed} <button class="link" disabled={retrying} onClick={async () => { setRetrying(true); await syncNow(); setRetrying(false); setTick(x => x + 1); }}>{retrying ? 'Trying…' : 'Try again'}</button></Callout>}
+      <ol class="imp" aria-live="polite">
+        {stages.map(s => <li key={s.key} class={s.state}><StageIcon state={s.state} /><span class="grow">{s.label}</span><span class="imp-v">{s.value}</span></li>)}
+      </ol>
+      {courses.length > 0 && <div class="imp-classes">
+        {courses.map((c, i) => { const su = setupOf(c.id); return (
+          <div key={c.id} style={{ '--c': c.color, '--i': Math.min(i, 10) }}><span class="dot" /><b class="grow">{courseName(c)}</b>
+            <span class={'imp-how ' + su.kind}>{su.kind === 'reading' ? <><i class="imp-spin" />Reading the syllabus</> : su.kind === 'estimate' ? (importing ? '' : 'Total points') : su.label}</span></div>); })}
+      </div>}
+      {!importing && !failed && !nCls && <Callout tone="warn">No classes turned up. Check that you connected your school Google account, or add classes yourself in Grades.</Callout>}
+      <div class="row">{(failed || slow) && <button class="btn ghost" onClick={next}>Continue anyway</button>}<span class="grow" />
+        <button class="btn primary big" disabled={!core} onClick={next}>{core ? 'Continue' : 'Bringing in your classes…'}</button></div>
+      {core && !all && <p class="xs faint" style={{ textAlign: 'right' }}>Grading fills in by itself as documents are read.</p>}
     </>
   );
+}
+
+function StageIcon({ state }: { state: StageState }) {
+  return <span class={'st-ico ' + state} aria-label={state === 'done' ? 'Done' : state === 'now' ? 'Working' : 'Waiting'}>
+    {state === 'done' ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg> : state === 'now' ? <i /> : null}</span>;
+}
+
+/** A number that counts up to its new value instead of jumping. */
+function Count({ n }: { n: number }) {
+  const [v, setV] = useState(n);
+  const cur = useRef(n);
+  useEffect(() => {
+    if (n === cur.current) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { cur.current = n; setV(n); return; }
+    const a = cur.current, start = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / 700), e = 1 - Math.pow(1 - k, 3), x = Math.round(a + (n - a) * e);
+      cur.current = x; setV(x);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [n]);
+  return <span class="count">{v}</span>;
 }
 
 function Ready({ finish }: { finish: (tour: boolean) => void }) {
+  const nCls = visibleCourses.value.length, work = assignments.value.filter(a => a.status !== 'done' && !a.hidden).length;
   return (
     <>
-      <div class="stack" style={{ gap: 6 }}><h1>You're set</h1><p class="muted">Inklein keeps checking Classroom, your calendar and your syllabi, so new work and changed deadlines show up by themselves.</p></div>
-      <div class="card pad stack" style={{ gap: 6 }}>
-        <p class="small"><b>Today</b> is your list, sorted by day. Check things off, drag them to another day.</p>
-        <p class="small"><b>Grades</b> shows each class's grade and how it's worked out.</p>
-        <p class="small"><b>Notes</b> holds quick notes and your folders.</p>
+      <div class="stack" style={{ gap: 6 }}><h1>You're set</h1><p class="muted">Inklein keeps checking Classroom, your syllabi and your calendar, so new work, grades and changed deadlines show up by themselves.</p></div>
+      {nCls > 0 && <div class="onb-facts"><span><b>{nCls}</b> classes</span><span><b>{work}</b> things to do</span></div>}
+      <div class="card pad stack onb-tabs" style={{ gap: 8 }}>
+        <p class="small"><b>Today</b> Your list, by day. Check things off or drag them to another day.</p>
+        <p class="small"><b>Grades</b> Every class's grade, worked out the way your teacher grades.</p>
+        <p class="small"><b>Notes</b> The note button by search: quick notes and folders.</p>
       </div>
-      <div class="row"><button class="btn ghost" onClick={() => finish(false)}>Start using Inklein</button><span class="grow" /><button class="btn primary" onClick={() => finish(true)}>Show me around</button></div>
+      <div class="row"><button class="btn ghost" onClick={() => finish(false)}>Skip the tour</button><span class="grow" /><button class="btn primary big" onClick={() => finish(true)}>Show me around</button></div>
     </>
   );
 }
@@ -180,7 +244,7 @@ export function Terms() {
   return (
     <div class="center">
       <div class="onb">
-        <div class="mark"><Mark small /><Wordmark /></div>
+        <div class="mark"><Wordmark /></div>
         <h1>Before you start</h1>
         <TermsText />
         <label class="agree"><input type="checkbox" checked={ok} onChange={e => setOk((e.target as HTMLInputElement).checked)} /><span>I understand, and I agree to these terms.</span></label>

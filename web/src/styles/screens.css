@@ -321,9 +321,44 @@ html[data-look="bold"] .signin h1, html[data-look="bold"] .onb h1 { font-size: 5
 .gbtn svg { width: 20px; height: 20px; }
 html[data-look="bold"] .gbtn { border-radius: var(--r-sm); }
 .steps { display: flex; gap: 6px; }
-.steps i { flex: 1; height: 4px; border-radius: 4px; background: var(--line); transition: background .4s; }
-.steps i.on { background: var(--accent); }
-.onb { width: min(560px, 100%); display: grid; gap: 22px; animation: rise .5s var(--ease); }
+.steps i { position: relative; flex: 1; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.steps i::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform: scaleX(0); transform-origin: left center; transition: transform .7s cubic-bezier(.2, .8, .2, 1); }
+.steps i.on::after { transform: none; }
+.steps i.now::after { transform: scaleX(.35); }
+.onb { width: min(560px, 100%); display: grid; gap: 22px; }
+.onb > .mark { height: auto; }
+.onb > .mark .ik-word { height: 26px; }
+.onb-step { display: grid; gap: 22px; animation: settle .55s cubic-bezier(.2, .8, .2, 1) both; }
+.btn.big { min-height: 48px; padding: 0 22px; font-size: 15.5px; }
+
+/* First import, live */
+.imp-bar { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: -6px; }
+.imp-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform .9s cubic-bezier(.2, .8, .2, 1); }
+.imp { list-style: none; margin: 0; padding: 6px 0; display: grid; background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
+.imp li { display: flex; align-items: center; gap: 14px; padding: 11px 18px; font-size: var(--t-md); font-weight: 600; color: var(--ink); transition: color .4s; }
+.imp li + li { box-shadow: inset 0 1px 0 var(--line); }
+.imp li.wait { color: var(--ink-3); }
+.imp-v { font-variant-numeric: tabular-nums; font-weight: 750; color: var(--ink-2); min-width: 3ch; text-align: right; }
+.imp li.done .imp-v { color: var(--ink); }
+.st-ico { position: relative; flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.8px var(--line-2); transition: background .35s, box-shadow .35s; }
+.st-ico.now { box-shadow: inset 0 0 0 1.8px color-mix(in oklab, var(--accent) 22%, transparent); }
+.st-ico.now i { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--accent) 0 28%, transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.8px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.8px));
+  animation: spin .85s linear infinite; will-change: transform; }
+.st-ico.done { background: var(--accent); box-shadow: none; animation: pop .45s var(--spring); }
+.st-ico svg { width: 14px; height: 14px; fill: none; stroke: var(--on-accent, #fff); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 21; stroke-dashoffset: 21; animation: draw .35s .08s cubic-bezier(.3, 0, .2, 1) forwards; }
+html[data-look="bold"] .st-ico, html[data-look="data"] .st-ico { border-radius: 6px; }
+html[data-look="bold"] .st-ico.now i, html[data-look="data"] .st-ico.now i { border-radius: 6px; }
+.imp-classes { display: grid; gap: 6px; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.imp-classes > div { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), inset 4px 0 0 var(--c);
+  font-size: 14px; animation: settle .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 50ms); }
+.imp-classes .dot { display: none; }
+.imp-classes b { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-how { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; animation: fade .4s both; }
+.imp-how.classroom, .imp-how.syllabus { color: var(--good); }
+.imp-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.count { font-variant-numeric: tabular-nums; }
+.onb-tabs b { display: inline-block; min-width: 64px; }
 .perms { display: grid; gap: 14px; }
 .perms > div { display: flex; gap: 12px; align-items: flex-start; }
 .perms > div > svg { width: 22px; height: 22px; flex: none; margin-top: 2px; color: var(--accent-text); }

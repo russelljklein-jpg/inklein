@@ -82,7 +82,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
           const row = { service: svc as 'classroom', status: 'connected' as const, scopes: [], google_email: 'alex@example.com', connected_at: iso(Date.now()), last_success_at: iso(Date.now()), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(Date.now()) };
           if (i) Object.assign(i, row); else snap.integrations.push(row);
         }
-        if (opts.empty && (b.service === 'classroom' || b.service === 'all')) Object.assign(snap, seed(NOW, U, false), { profile: snap.profile, integrations: snap.integrations });
+        if (opts.empty && (b.service === 'classroom' || b.service === 'all')) stagedImport();
         const back = b.returnTo ?? '/settings/connections';
         return { url: `#${back}${back.includes('?') ? '&' : '?'}connected=${b.service}` } as T;
       }
@@ -98,6 +98,25 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     },
     track() {}, reportError() {},
   };
+
+  /** The demo's first import arrives in stages, the way a real one does, so onboarding can show it filling in. */
+  function stagedImport() {
+    const full = seed(NOW, U, false);
+    const runId = id();
+    snap.runs = [{ id: runId, service: 'classroom', trigger: 'connect', status: 'running', started_at: iso(Date.now()), finished_at: null, stats: {}, error: null }];
+    const fromDocs = new Set(full.policies.filter(p => p.source === 'extracted').map(p => p.course_id));
+    const later = (ms: number, f: () => void) => setTimeout(f, ms);
+    later(900, () => { snap.courses = full.courses.slice(0, Math.ceil(full.courses.length / 2)); });
+    later(1500, () => { snap.courses = full.courses; });
+    later(2300, () => { snap.assignments = full.assignments.filter(a => a.source !== 'syllabus'); snap.categories = full.categories; snap.periods = full.periods; });
+    later(3200, () => { snap.grades = full.grades; snap.history = full.history; snap.policies = full.policies.filter(p => !fromDocs.has(p.course_id)); });
+    later(3900, () => {
+      snap.runs[0] = { ...snap.runs[0], status: 'ok', finished_at: iso(Date.now()), stats: { created: full.assignments.length } };
+      snap.docs = (full.docs ?? []).map(d => ({ ...d, status: 'reading' as const, read_at: null }));
+    });
+    later(4800, () => { snap.calendars = full.calendars; snap.events = full.events; snap.meetings = full.meetings; snap.sessions = full.sessions; });
+    later(6800, () => { snap.policies = full.policies; snap.assignments = full.assignments; snap.docs = full.docs; Object.assign(snap, { folders: full.folders, notes: full.notes, notifications: full.notifications, changes: full.changes, skillScores: full.skillScores, photos: full.photos }); });
+  }
 
   function seed(now: number, uid: string, empty: boolean): Snapshot {
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
