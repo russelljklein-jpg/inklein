@@ -41,6 +41,8 @@ export interface Prefs {
 export interface Course {
   id: string; user_id: string; source: 'classroom' | 'manual'; source_id: string | null; name: string; nickname: string | null;
   section: string | null; teacher: string | null; link: string | null; gradebook_url: string | null; color: string; term: string | null;
+  /** 'found': Inklein found it in the class; 'student': set by the student. */
+  gradebook_source?: 'found' | 'student' | null; gradebook_title?: string | null;
   hidden: boolean; archived: boolean; created_at: string; updated_at: string; last_seen_at: string | null;
 }
 
@@ -78,7 +80,7 @@ export interface Assignment {
 export interface Grade {
   id: string; user_id: string; course_id: string; assignment_id: string; state: GradeState;
   points_earned: number | null; points_possible: number | null; letter: string | null; weight: number; extra_credit: boolean;
-  source: 'classroom' | 'student'; classroom_earned: number | null; classroom_possible: number | null; graded_at: string | null;
+  source: 'classroom' | 'student' | 'gradebook'; classroom_earned: number | null; classroom_possible: number | null; graded_at: string | null;
   note: string | null; created_at: string; updated_at: string;
 }
 

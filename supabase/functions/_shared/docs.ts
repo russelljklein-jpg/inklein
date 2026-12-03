@@ -16,7 +16,7 @@ import { APPLY_AT, chooseProposal, localGrading, looksLikeGrading, looksLikeSche
   SYLLABUS_PROMPT, SYLLABUS_SCHEMA, type DocItem, type Proposal } from './core/syllabus.ts';
 import { backoffMinutes, cooldownFor, FALLBACK_MODELS, rankModels, tryOrder } from './core/gemini.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
-import { googleFileOf, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
+import { googleFileOf, gradebookScore, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind, similarity } from './core/work.ts';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
@@ -44,6 +44,7 @@ type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateL
 export async function candidates(sql: Sql, userId: string, courseId: string, d: Deps, token?: string): Promise<Candidate[]> {
   const c = await course(sql, userId, courseId);
   const out = new Map<string, Candidate>();
+  const links: { title: string; url: string }[] = [];   // every link seen, for finding the teacher's gradebook
   const add = (fileId: string, title: string, url: string | null, from: string, where: Candidate['where']) => {
     if (!fileId || out.has(fileId)) return;
     out.set(fileId, { fileId, title, url, score: syllabusScore(title, c.name), from, where });
@@ -51,8 +52,8 @@ export async function candidates(sql: Sql, userId: string, courseId: string, d: 
   const addMats = (mats: GMat[] | undefined, from: string, where: Candidate['where']) => {
     for (const x of mats ?? []) {
       const f = x.driveFile?.driveFile;
-      if (f?.id) add(f.id, f.title ?? from ?? 'Drive file', f.alternateLink ?? null, from, where);
-      else if (x.link?.url) { const g = googleFileOf(x.link.url); if (g) add(g.id, x.link.title ?? from, x.link.url, from, where); }
+      if (f?.id) { add(f.id, f.title ?? from ?? 'Drive file', f.alternateLink ?? null, from, where); if (f.alternateLink) links.push({ title: f.title ?? from, url: f.alternateLink }); }
+      else if (x.link?.url) { links.push({ title: x.link.title || from, url: x.link.url }); const g = googleFileOf(x.link.url); if (g) add(g.id, x.link.title ?? from, x.link.url, from, where); }
     }
   };
   if (c.source === 'classroom' && c.source_id) {
@@ -66,16 +67,39 @@ export async function candidates(sql: Sql, userId: string, courseId: string, d: 
         allPages<Ann>(`${CLASSROOM}/courses/${c.source_id}/announcements?pageSize=50`, 'announcements', token, d, 4).catch(() => [] as Ann[]),
       ]);
       for (const m of mats) addMats(m.materials, m.title ?? 'Class materials', 'materials');
-      for (const an of anns) addMats(an.materials, (an.text ?? 'Announcement').split('\n')[0].slice(0, 80), 'announcement');
+      for (const an of anns) {
+        addMats(an.materials, (an.text ?? 'Announcement').split('\n')[0].slice(0, 80), 'announcement');
+        // Links typed into an announcement ("Grades are posted here: https://..."), titled by their own line.
+        for (const ln of (an.text ?? '').split('\n')) for (const u of ln.match(/https?:\/\/[^\s)>\]]+/g) ?? []) links.push({ title: ln.replace(u, '').trim().slice(0, 120) || 'Announcement link', url: u });
+      }
     }
   }
   const work = await sql`select title, materials from assignments where course_id = ${courseId} and user_id = ${userId} and source = 'classroom' and jsonb_array_length(materials) > 0`;
   for (const w of work) for (const m of w.materials as { type: string; title: string; url: string | null; driveId?: string }[]) {
     if (m.type === 'drive' && m.driveId) add(m.driveId, m.title, m.url, w.title, 'assignment');
     else if (m.type === 'link') { const g = googleFileOf(m.url); if (g) add(g.id, m.title, m.url, w.title, 'assignment'); }
+    if (m.url) links.push({ title: m.title || w.title, url: m.url });
   }
+  await adoptGradebook(sql, userId, { id: c.id as string, gradebook_url: (c.gradebook_url as string | null) ?? null }, links);
   if (c.gradebook_url) { const g = googleFileOf(c.gradebook_url); if (g && g.kind === 'doc') add(g.id, 'Linked document', c.gradebook_url, 'Your link', 'link'); }
   return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 40);
+}
+
+/**
+ * The teacher's gradebook, found among the class's links: kept on the class so it shows as a link and (for a
+ * Google Sheet) is read on every sync. A link the student set is never replaced; one Inklein found is replaced
+ * only by a likelier one.
+ */
+async function adoptGradebook(sql: Sql, userId: string, c: { id: string; gradebook_url: string | null }, links: { title: string; url: string }[]) {
+  const best = links.map(l => ({ ...l, s: gradebookScore(l.title, l.url) })).filter(l => l.s >= 6).sort((a, b) => b.s - a.s)[0];
+  if (!best || best.url === c.gradebook_url) return;
+  const [cur] = await sql`select gradebook_source, gradebook_title, gradebook_url from courses where id = ${c.id}`;
+  if (cur?.gradebook_url && (cur.gradebook_source !== 'found' || gradebookScore(cur.gradebook_title ?? '', cur.gradebook_url) >= best.s)) return;
+  await sql`update courses set gradebook_url = ${best.url.slice(0, 1000)}, gradebook_source = 'found', gradebook_title = ${best.title.slice(0, 200)}, gradebook_checked_at = null where id = ${c.id}`;
+  const [k] = await sql`select name from courses where id = ${c.id}`;
+  const sheet = googleFileOf(best.url)?.kind === 'sheet';
+  await notify(sql, userId, 'gradebook', `Found the gradebook for ${k?.name ?? 'a class'}`,
+    sheet ? 'Inklein checks it on every sync and fills in grades Classroom doesn\'t have.' : 'It\'s linked on the class page. Grades from that site can be pasted in.', `/grades/${c.id}`, `gradebook:found:${c.id}:${best.url.slice(0, 200)}`);
 }
 
 interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string }
@@ -876,6 +900,7 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
   let parsed: Pasted[];
   try { parsed = f.kind === 'sheet' ? parseSheet(text) : parseGrades(text); }
   catch (e) { if (e instanceof SheetError) throw new HttpError(422, e.message); throw e; }
+  if (!parsed.length && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
   const work = await sql`select a.id, a.title, g.points_earned, g.points_possible from assignments a
     left join grades g on g.assignment_id = a.id where a.course_id = ${courseId} and a.user_id = ${userId} and not a.hidden`;
   const rows: GradebookRow[] = parsed.map(p => {
@@ -889,26 +914,77 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
   return { rows, title };
 }
 
-/** Scheduled: tell a student when their teacher's sheet has grades Inklein doesn't. Never changes grades. */
+/**
+ * On sync: read each class's teacher sheet and fill in grades Classroom doesn't have. Classroom's own grade always
+ * wins, and a grade the student typed is never touched. Rows that don't match an assignment are left for the
+ * student to look at (one notice). Checked at most every 30 minutes per class.
+ */
 export async function checkGradebooks(sql: Sql, userId: string, d: Deps): Promise<number> {
   const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
     where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived
-      and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - interval '6 hours') limit 5`;
+      and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - interval '30 minutes') limit 8`;
   let n = 0;
   for (const c of due) {
     try {
-      const { rows } = await readGradebook(sql, userId, c.id, d);
-      const diff = rows.filter(r => r.change !== 'same');
-      if (!diff.length) continue;
-      const key = 'gradebook:' + c.id + ':' + diff.map(r => `${r.title}=${r.earned}/${r.possible}`).sort().join('|').slice(0, 400);
-      await sql`insert into notifications (user_id, kind, title, body, url, dedupe_key)
-        values (${userId}, 'gradebook', ${`New grades in your teacher's sheet: ${c.name}`}, ${`${diff.length} to review`}, ${'/grades/' + c.id}, ${key})
-        on conflict (user_id, dedupe_key) do nothing`;
-      n++;
+      const { rows, title } = await readGradebook(sql, userId, c.id, d);
+      const applied: string[] = [];
+      for (const r of rows) {
+        if (!r.match || r.change === 'same' || !(r.possible > 0)) continue;
+        const [g] = await sql`select id, source, state, classroom_earned from grades where assignment_id = ${r.match.id}`;
+        if (g && (g.source === 'student' || g.classroom_earned != null)) continue;   // the student's entry, or Classroom has graded it
+        if (g) await sql`update grades set state = 'graded', points_earned = ${r.earned}, points_possible = ${r.possible}, source = 'gradebook', graded_at = coalesce(graded_at, now()), updated_at = now() where id = ${g.id}`;
+        else await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, graded_at) values (${userId}, ${c.id}, ${r.match.id}, 'graded', ${r.earned}, ${r.possible}, 'gradebook', now())`;
+        await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${r.match.id}, ${c.id}, ${g?.state === 'graded' ? 'regraded' : 'graded'}, ${sql.json({ earned: r.earned, possible: r.possible, from: title } as never)}, 'gradebook')`;
+        applied.push(`${r.match.title} ${r.earned}/${r.possible}`);
+      }
+      if (applied.length) {
+        n++;
+        await notify(sql, userId, 'graded', `${applied.length === 1 ? 'New grade' : `${applied.length} new grades`} from the gradebook: ${c.name}`,
+          applied.slice(0, 4).join(', ') + (applied.length > 4 ? ', and more' : ''), '/grades/' + c.id, `gradebook:applied:${c.id}:${applied.join('|').slice(0, 300)}`);
+      }
+      const loose = rows.filter(r => !r.match && r.change === 'new');
+      if (loose.length) await notify(sql, userId, 'gradebook', `${loose.length} grade${loose.length === 1 ? '' : 's'} in the gradebook didn't match: ${c.name}`,
+        `${loose.slice(0, 3).map(r => r.title).join(', ')}. Open the class and choose Check the teacher's gradebook to add them.`, '/grades/' + c.id,
+        `gradebook:loose:${c.id}:${loose.map(r => r.title).sort().join('|').slice(0, 300)}`);
     } catch (e) {
       await sql`update courses set gradebook_checked_at = now() where id = ${c.id}`;
       await sql`insert into error_logs (severity, category, service, user_id, message) values ('warning', 'import', 'drive', ${userId}, ${('Gradebook sheet: ' + (e as Error).message).slice(0, 2000)})`;
     }
   }
   return n;
+}
+
+const GRADES_SCHEMA = { type: 'OBJECT', properties: { grades: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+  title: { type: 'STRING' }, earned: { type: 'NUMBER' }, possible: { type: 'NUMBER' } }, required: ['title', 'earned', 'possible'] } } }, required: ['grades'] };
+
+/**
+ * Grades in a layout Inklein's own reader can't follow, read by an AI. Never Gemini (its free tier may keep what
+ * it's sent; Inklein sends Gemini course documents only), so this needs a Claude or OpenAI key and is off without one.
+ * Email addresses and phone numbers are taken out first; the student's name is never sent.
+ */
+export async function aiGrades(sql: Sql, userId: string, text: string, d: Deps): Promise<Pasted[]> {
+  const ps = providers().filter(p => p === 'anthropic' || p === 'openai') as Exclude<Provider, 'gemini'>[];
+  if (!ps.length) throw new HttpError(501, 'Inklein couldn\'t find scores in that. Copy the rows that show each assignment with its score.');
+  if (await aiCapped(sql, userId)) throw new HttpError(429, 'That\'s a lot of reading today. Try again tomorrow, or paste fewer lines.');
+  const [p] = await sql`select display_name, email from profiles where id = ${userId}`;
+  let clean = redact(text);
+  for (const w of [p?.display_name, ...(String(p?.display_name ?? '').split(/\s+/))].filter((x): x is string => !!x && x.length >= 3)) clean = clean.split(w).join('[name]');
+  const ask = { system: 'You read a student\'s own grades copied from a teacher\'s gradebook website or sheet. List each assignment that has a score: its title as written, the points earned and the points possible. A percent means possible is 100. Leave out totals, averages, category or term grades, and anything without a score. Never invent a score.',
+    schema: GRADES_SCHEMA, header: 'Copied gradebook text:\n\n', maxText: 20_000 };
+  for (const prov of ps) {
+    const t0 = Date.now();
+    try {
+      const r = await askOther(prov, { title: 'Pasted grades', text: clean }, ask, d, 40_000);
+      await logCall(sql, { userId, provider: prov, model: r.model, task: 'grades', ok: true, ms: Date.now() - t0, inChars: clean.length, outChars: r.outChars });
+      const list = ((r.raw as { grades?: unknown[] })?.grades ?? []) as { title?: unknown; earned?: unknown; possible?: unknown }[];
+      return list.map(g => ({ title: String(g.title ?? '').trim().slice(0, 200), earned: Number(g.earned), possible: Number(g.possible), line: '' }))
+        .filter(g => g.title && isFinite(g.earned) && g.possible > 0 && g.earned >= 0 && g.earned <= g.possible * 1.5)
+        // Only scores that really appear in what was pasted: no made-up numbers.
+        .filter(g => new RegExp(`(^|[^\\d.])${String(g.earned).replace('.', '\\.')}([^\\d]|$)`).test(text))
+        .slice(0, 300);
+    } catch (e) {
+      await logCall(sql, { userId, provider: prov, model: '?', task: 'grades', ok: false, ms: Date.now() - t0, inChars: clean.length, outChars: 0, error: (e as Error).message });
+    }
+  }
+  throw new HttpError(503, 'Couldn\'t read those grades right now. Try again in a minute.');
 }

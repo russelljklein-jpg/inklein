@@ -151,7 +151,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       { state: 'ungraded', points_possible: 20 });
     work(bio, 'Quiz: cell transport', { at: at(3, 9, 0) }, { kind: 'quiz', category_id: quizzes.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 10 });
     work(bio, 'Unit 4 Test', { at: at(6, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', difficulty: 'challenging', est_minutes: 120 }, { state: 'ungraded', points_possible: 100 });
-    const eng = course('English 10', '#2b4f9e', { teacher: 'Mr. Hale' });
+    const eng = course('English 10', '#2b4f9e', { teacher: 'Mr. Hale', gradebook_url: 'https://portals.veracross.com/school/student/grades', gradebook_source: 'found', gradebook_title: 'Check your grades on Veracross' });
     policy(eng, { method: 'unset' });
     work(eng, 'Read Act III', { date: dateOnly(0) }, { kind: 'reading', est_minutes: 30, difficulty: 'easy' });
     work(eng, 'Essay draft: symbolism in Macbeth', { at: at(4) }, { kind: 'essay', importance: 'high', difficulty: 'challenging', est_minutes: 150 }, { state: 'ungraded', points_possible: 50 });
@@ -290,6 +290,8 @@ function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unkn
     snap.docReads!.push(row);
     return { id: row.id, status: 'ok', proposal, title: b.fileId?.startsWith('f-expect') ? 'Course Expectations' : `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example' };
   }
+  // The demo has no AI key, so it answers the way Inklein does without one.
+  if (path === '/paste') throw new BackendError('Inklein couldn\'t find scores in that. Copy the rows that show each assignment with its score.');
   if (path === '/gradebook') {
     if (!c.gradebook_url || !/docs\.google\.com/.test(c.gradebook_url)) throw new BackendError('Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
     const work = snap.assignments.filter(a => a.course_id === c.id);

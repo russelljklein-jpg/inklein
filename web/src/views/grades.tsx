@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
-import { assignments, categories, history, profile, toast } from '../data/store';
+import { assignments, backend, categories, history, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
 import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
@@ -13,7 +13,7 @@ import { Hero } from '../ui/bits';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
 import { SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
-import { googleFileOf, parseGrades } from '../lib/paste';
+import { googleFileOf, parseGrades, type Pasted } from '../lib/paste';
 import { GradebookCheck, SyllabusReader, syllabusOn } from './docs';
 import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
@@ -113,8 +113,8 @@ function ClassGrade({ courseId }: { courseId: string }) {
     ...(syllabusOn() && !g.skills ? [{ label: su.kind === 'syllabus' ? 'Read the syllabus again' : 'Upload the syllabus', icon: 'doc', run: () => setReading(true) }] : []),
     { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
     ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
-    ...(gb && googleFileOf(gb) ? [{ label: 'Check the teacher\'s sheet', icon: 'sync', run: () => setChecking(true) }] : []),
-    { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null }); } },
+    ...(gb && googleFileOf(gb) ? [{ label: 'Check the teacher\'s gradebook now', icon: 'sync', run: () => setChecking(true) }] : []),
+    { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null, gradebook_source: u ? 'student' : null, gradebook_title: null }); } },
     ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
   return (
@@ -122,6 +122,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       <a class="back" href={href('/grades')}><Icon name="back" />All grades</a>
       <div class="class-hero" style={{ '--c': courseColor(c.id) }}>
         <div class="grow"><h1>{courseName(c)}</h1>{c.teacher && <p>{c.teacher}</p>}</div>
+        {gb && <a class="btn ghost" href={gb} target="_blank" rel="noopener" title={c.gradebook_title ?? 'The teacher\'s gradebook'}><Icon name="external" />Gradebook</a>}
         <button class="btn ghost" onClick={fixMenu}><Icon name="help" />Something wrong?</button>
       </div>
 
@@ -240,7 +241,8 @@ function Categories({ r, st, color }: { r: Result; st: St | null; color: string 
 }
 
 function StatusBadge({ it, source }: { it: Result['items'][number]; source?: string }) {
-  const own = source === 'student' ? <span class="badge outline" title="Entered or changed by you">yours</span> : null;
+  const own = source === 'student' ? <span class="badge outline" title="Entered or changed by you">yours</span>
+    : source === 'gradebook' ? <span class="badge outline" title="From the teacher's gradebook. A grade from Classroom replaces it.">gradebook</span> : null;
   if (it.status === 'dropped') return <span class="row" style={{ gap: 4 }}><span class="badge" title={it.reason ?? ''}>Dropped</span>{own}</span>;
   if (it.state === 'missing') return <span class="row" style={{ gap: 4 }}><span class={'badge ' + (it.status === 'counted' ? 'bad' : 'warn')} title={it.reason ?? ''}>{it.status === 'counted' ? 'Missing = 0' : 'Missing'}</span>{own}</span>;
   if (it.state === 'exempt') return <span class="badge">Exempt</span>;
@@ -346,8 +348,22 @@ function WhatIf({ courseId }: { courseId: string }) {
 function PasteGrades({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const [text, setText] = useState('');
   const [skip, setSkip] = useState<Set<number>>(new Set());
+  // Inklein's own reader handles tables and "Quiz 3 18/20" lines. Anything else is read by AI, once, after a pause in typing.
+  const [ai, setAi] = useState<{ for: string; rows: Pasted[] | null; busy: boolean; err: string | null }>({ for: '', rows: null, busy: false, err: null });
+  const local = parseGrades(text);
+  const wantsAi = !!text.trim() && !local.length && /\d/.test(text) && text.trim().length > 12;
+  useEffect(() => {
+    if (!wantsAi || ai.for === text) return;
+    const t = setTimeout(async () => {
+      setAi({ for: text, rows: null, busy: true, err: null });
+      try { const r = await backend.fn<{ rows: Pasted[] }>('docs', '/paste', { courseId, text }); setAi({ for: text, rows: r.rows, busy: false, err: null }); }
+      catch (e) { setAi({ for: text, rows: null, busy: false, err: (e as Error).message }); }
+    }, 700);
+    return () => clearTimeout(t);
+  }, [text, wantsAi]);
   const mine = assignments.value.filter(a => a.course_id === courseId);
-  const rows = parseGrades(text).map(p => {
+  const found = local.length ? local : ai.for === text && ai.rows ? ai.rows : [];
+  const rows = found.map(p => {
     const best = mine.map(a => ({ a, s: similarity(a.title, p.title) })).sort((x, y) => y.s - x.s)[0];
     return { p, match: best && best.s >= 0.6 ? best.a : null };
   });
@@ -365,12 +381,13 @@ function PasteGrades({ courseId, onClose }: { courseId: string; onClose: () => v
   const go = rows.length - skip.size;
   return (
     <Modal title="Paste grades" onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={!go} onClick={save}>Save {go || ''}</button></>}>
-      <p class="small muted">Copy rows from your teacher's sheet or site.</p>
+      <p class="small muted">Copy your grades from the teacher's sheet or gradebook site, in any layout, and paste them here.</p>
       <textarea class="input" rows={5} value={text} placeholder={'Quiz 3\t18\t20\nLab report 45/50'} onInput={e => { setText((e.target as HTMLTextAreaElement).value); setSkip(new Set()); }} />
       {rows.length > 0 && <div class="picklist">{rows.map((r, i) => (
         <label key={i} class="pick"><input type="checkbox" checked={!skip.has(i)} onChange={() => { const s = new Set(skip); if (s.has(i)) s.delete(i); else s.add(i); setSkip(s); }} />
           <span class="grow"><b>{r.p.title}</b> <span class="num">{num(r.p.earned)}/{num(r.p.possible)}</span><br /><small class="faint">{r.match ? `Updates “${r.match.title}”` : 'New'}</small></span></label>))}</div>}
-      {text && !rows.length && <p class="small" style={{ color: 'var(--warn)' }}>No scores found. Each line needs a name and a score, like “Quiz 3 18/20”.</p>}
+      {wantsAi && (ai.busy || ai.for !== text) && <p class="small muted row" style={{ gap: 8 }}><i class="imp-spin" />Reading the grades…</p>}
+      {text && !rows.length && !(wantsAi && (ai.busy || ai.for !== text)) && <p class="small" style={{ color: 'var(--warn)' }}>{ai.err ?? 'No scores found. Copy the rows that show each assignment with its score.'}</p>}
     </Modal>
   );
 }

@@ -7,13 +7,23 @@ export interface Pasted { title: string; earned: number; possible: number; line:
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
 const DATE = /\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2}(?:, ?\d{4})?)\b/gi;
 
-/** Pasted lines like "Quiz 3<TAB>18<TAB>20", "Lab report 45/50" or "Unit test 92%". Lines without a score are skipped. */
+/** A row that summarizes rather than grades: totals, averages, the term grade. */
+const SUMMARY = /^(total|totals|average|avg|overall|term( grade)?|semester( grade)?|quarter( grade)?|q[1-4]|s[12]|final grade|current grade|category|weight|grade to date|running total|class average|mean|median)\b/i;
+/** Lines that are only a date, a status word or a label, never an assignment title. */
+const NOT_TITLE = /^(due|assigned|submitted|turned in|graded|late|missing|excused|exempt|incomplete|on time|not submitted|no submission|points?|score|grade|weight|status|comments?|feedback|teacher comment|[A-F][+-]?|\d+(\.\d+)?%?)$/i;
+
+/**
+ * Pasted lines like "Quiz 3<TAB>18<TAB>20", "Lab report 45/50", "Unit test 92%" or "Essay  18 out of 20". Lines without
+ * a score are skipped. Gradebook websites often put the title on one line and the score a line or two below
+ * ("Quiz 3", "Due 11/12", "18 / 20"): a score with no words of its own takes the nearest title line above it.
+ */
 export function parseGrades(text: string): Pasted[] {
   const out: Pasted[] = [];
+  let lastTitle: string | null = null, sinceTitle = 0;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const clean = line.replace(DATE, ' ');
+    const clean = line.replace(DATE, ' ').replace(/\b(\d+(?:\.\d+)?)\s+(?:out of|of)\s+(\d+(?:\.\d+)?)\b/gi, '$1/$2').replace(/\bpts?\.?\b|\bpoints?\b/gi, ' ');
     let m: RegExpMatchArray | null, earned: number, possible: number, at: number;
     if ((m = clean.match(new RegExp(`${NUM}\\s*/\\s*${NUM}`)))) { earned = +m[1]; possible = +m[2]; at = m.index!; }
     else if ((m = clean.match(new RegExp(`${NUM}\\s*%`)))) { earned = +m[1]; possible = 100; at = m.index!; }
@@ -21,18 +31,49 @@ export function parseGrades(text: string): Pasted[] {
       // A copied table row: the last two numbers are score and out-of.
       const cells = clean.split(/\t| {2,}/).map(c => c.trim()).filter(Boolean);
       const nums = cells.map((c, i) => ({ i, n: /^\d+(\.\d+)?$/.test(c) ? +c : null })).filter(x => x.n != null);
-      if (nums.length < 2) continue;
+      if (nums.length < 2) {
+        // No score here: remember it as a possible title for a score on the next lines.
+        const t = clean.replace(/[\t:|,;-]+\s*$/, '').replace(/\s+/g, ' ').trim();
+        if (t && /[a-z]{2}/i.test(t) && !NOT_TITLE.test(t) && !SUMMARY.test(t) && t.length <= 160) { lastTitle = t; sinceTitle = 0; } else sinceTitle++;
+        continue;
+      }
       const [a, b] = nums.slice(-2);
       earned = a.n!; possible = b.n!;
       at = clean.indexOf(cells[a.i]);
       if (earned > possible * 1.5) continue;   // probably not score / out-of
     }
     if (!(possible > 0) || earned < 0) continue;
-    const title = clean.slice(0, at).replace(/[\t:|,;-]+\s*$/, '').replace(/\s+/g, ' ').trim();
-    if (!title) continue;
+    let title = clean.slice(0, at).replace(/[\t:|,;-]+\s*$/, '').replace(/\s+/g, ' ').trim();
+    if (!/[a-z]{2}/i.test(title) || NOT_TITLE.test(title)) title = lastTitle && sinceTitle <= 3 ? lastTitle : '';
+    if (!title || SUMMARY.test(title)) continue;
+    if (title === lastTitle) lastTitle = null;
     out.push({ title, earned, possible, line });
   }
-  return out;
+  // The same assignment listed twice (a summary view and a detail view): keep the first.
+  const seen = new Set<string>();
+  return out.filter(p => { const k = p.title.toLowerCase() + '|' + p.earned + '/' + p.possible; if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** Gradebook websites schools use. A link to one in a class is almost certainly where grades live. */
+const GRADEBOOK_HOSTS = /(^|\.)(veracross\.com|powerschool\.com|jupitered\.com|infinitecampus\.(org|com)|aeries\.(net|com)|skyward(fbs)?\.com|schoology\.com|instructure\.com|myschoolapp\.com|blackbaud\.com|focusschoolsoftware\.com|gradelink\.com|thinkwave\.com|engrade\.com|sapphire-?k12\.com|schooltool\.com|alma\.com|getalma\.com|classlink\.com|rediker\.com|managebac\.com|toddleapp\.com|seesaw\.me)$/i;
+
+/**
+ * How likely a link in a class is the teacher's gradebook (higher is likelier; 6 or more counts). A Google Sheet
+ * titled like grades, or any page on a school gradebook site. Rubrics, policies and templates are not gradebooks.
+ */
+export function gradebookScore(title: string, url: string): number {
+  const t = title.toLowerCase();
+  if (/rubric|grading (policy|scale|criteria|guide)|grade(s)? (policy|scale)|syllab|expectations|template|example|sample|grade level|\bcalculator\b/.test(t)) return -10;
+  let host = '';
+  try { host = new URL(url).hostname; } catch { return -10; }
+  const g = googleFileOf(url);
+  const gradey = /\bgrade ?book\b|\bgrades\b|\bmy grades\b|\bscores?\b|\bmarks\b|\bgrade (sheet|tracker|report)\b|\bpoints? (tracker|sheet)\b|\bprogress report\b/.test(t);
+  let s = 0;
+  if (GRADEBOOK_HOSTS.test(host)) s += gradey ? 9 : 6;
+  else if (g?.kind === 'sheet') s += gradey ? 8 : 0;
+  else if (g) s += gradey ? 4 : 0;
+  else s += gradey && /grade|gradebook|score|portal/.test(url.toLowerCase()) ? 6 : 0;
+  return s;
 }
 
 /** RFC 4180 CSV: quoted fields, doubled quotes, newlines inside quotes. */

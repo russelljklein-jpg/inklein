@@ -20,7 +20,7 @@ describe('parseGrades', () => {
   });
 });
 
-import { parseSheet, parseCsv, googleFileOf, SheetError } from '../../supabase/functions/_shared/core/paste';
+import { parseSheet, parseCsv, googleFileOf, gradebookScore, SheetError } from '../../supabase/functions/_shared/core/paste';
 
 describe('parseSheet', () => {
   it('reads one row per assignment', () => {
@@ -40,5 +40,26 @@ describe('parseSheet', () => {
   it('finds Google file ids in links', () => {
     expect(googleFileOf('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=42')).toEqual({ id: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', gid: '42', kind: 'sheet' });
     expect(googleFileOf('https://school.gradebook.example/student')).toBeNull();
+  });
+});
+
+describe('gradebook website copies', () => {
+  it('takes the title from the line above a bare score, skipping dates and status words', () => {
+    const text = 'Quiz 3\nDue 11/12/2026\nGraded\n18 / 20\nLab report: Osmosis\n45 out of 50 pts\nTerm grade\n92%\nTotal 63/70';
+    const r = parseGrades(text);
+    expect(r.map(x => [x.title, x.earned, x.possible])).toEqual([['Quiz 3', 18, 20], ['Lab report: Osmosis', 45, 50]]);
+  });
+  it('drops a repeated row', () => {
+    expect(parseGrades('Essay 1\t18\t20\nEssay 1\t18\t20')).toHaveLength(1);
+  });
+});
+
+describe('finding the teacher\'s gradebook', () => {
+  it('scores school gradebook sites and grade sheets, not rubrics or policies', () => {
+    expect(gradebookScore('Check your grades', 'https://portals.veracross.com/packer/student')).toBeGreaterThanOrEqual(6);
+    expect(gradebookScore('Period 3 Grades', 'https://docs.google.com/spreadsheets/d/1Kx7SpanishIIGradesExample000000000/edit')).toBeGreaterThanOrEqual(6);
+    expect(gradebookScore('Essay rubric', 'https://docs.google.com/spreadsheets/d/1Kx7SpanishIIGradesExample000000000/edit')).toBeLessThan(0);
+    expect(gradebookScore('Grading policy', 'https://portals.veracross.com/packer')).toBeLessThan(0);
+    expect(gradebookScore('Lab data', 'https://docs.google.com/spreadsheets/d/1Kx7SpanishIIGradesExample000000000/edit')).toBeLessThan(6);
   });
 });
