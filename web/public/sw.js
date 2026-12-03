@@ -1,7 +1,7 @@
 /* Inklein's service worker: keeps the app's own files so it opens with no connection. Pages are network-first (always
    the newest version when online), built files and images are cache-first (their names change when they change).
    Data never goes through here: the last sync is kept separately (src/data/offline.ts). */
-const CACHE = 'inklein-shell-v1';
+const CACHE = 'inklein-shell-v2';
 const SHELL = new URL('./', self.location).href;
 
 self.addEventListener('install', e => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
   if (u.origin !== self.location.origin || !u.href.startsWith(SHELL)) return;
   if (r.mode === 'navigate') {
-    e.respondWith(fetch(r).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(SHELL, copy)); } return res; })
+    // Revalidate with the server every time, so a new version shows up on the next open, not after the HTTP cache expires.
+    e.respondWith(fetch(r.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(SHELL, copy)); } return res; })
       .catch(() => caches.match(SHELL).then(hit => hit || Response.error())));
     return;
   }
