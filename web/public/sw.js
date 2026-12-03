@@ -18,8 +18,11 @@ self.addEventListener('fetch', e => {
   if (u.origin !== self.location.origin || !u.href.startsWith(SHELL)) return;
   if (r.mode === 'navigate') {
     // Revalidate with the server every time, so a new version shows up on the next open, not after the HTTP cache expires.
-    e.respondWith(fetch(r.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(SHELL, copy)); } return res; })
-      .catch(() => caches.match(SHELL).then(hit => hit || Response.error())));
+    e.respondWith(fetch(r.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
+      if (res.redirected) return Response.redirect(res.url, 302);   // e.g. /demo to /demo/: let the browser follow it
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(SHELL, copy)); }
+      return res;
+    }).catch(() => caches.match(SHELL).then(hit => hit || Response.error())));
     return;
   }
   if (!/\/assets\/|\.(woff2?|jpe?g|png|webp|avif|svg|ico|webmanifest)$/.test(u.pathname)) return;
