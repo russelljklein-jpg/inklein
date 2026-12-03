@@ -23,6 +23,7 @@ import { href } from '../ui/router';
 import { addOpen, assignmentMenu, openAssignment } from './assignment';
 import { folderMenu, newFolder, selected, selecting, startSelect, toggleSelect } from './folders';
 import { newNote } from './notes';
+import { viewInApp } from './classroomwin';
 import { Spread } from './planning';
 
 // ---------- small remembered UI state ----------
@@ -326,7 +327,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
       {!done ? <Stats r={r} /> : <span />}
       {!done && <span class="handle" data-handle role="button" aria-label={`Drag ${a.title} to another day`} title="Drag to move"><i /><i /><i /></span>}
       <span class={'t-hover' + (a.link ? ' has-link' : '')}>
-        {a.link && <a class="hbtn" href={a.link} target="_blank" rel="noopener" title="Open in Classroom, beside Inklein" onClick={e => { e.stopPropagation(); openBeside(a.link!, e); }}><Icon name="external" />Classroom</a>}
+        {a.link && <a class="hbtn" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { e.stopPropagation(); if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Classroom</a>}
         <button class="hbtn" aria-label={`More for ${a.title}`} onClick={e => { e.stopPropagation(); openMenu(e, assignmentMenu(a)); }}><Icon name="more" /></button>
       </span>
     </div>

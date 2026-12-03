@@ -19,6 +19,7 @@ import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
+import { viewInApp } from './classroomwin';
 
 export function Grades({ courseId }: { courseId?: string }) {
   const root = useRef<HTMLDivElement>(null);
@@ -156,7 +157,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
                       <td class="hide-sm">{cat?.name ?? <span class="faint">None</span>}{g.engine.method === 'standards' && cat ? <span class="faint"> ({fmt(cat.multiplier ?? 1)}×)</span> : null}</td>
                       <td class="hide-sm faint">{a && (a.due_at || a.due_date) ? dayLabel(a.due_date ?? localDate(a.due_at!, tz.value), today.value) : ''}</td>
                       <td><StatusBadge it={it} source={gr?.source} /></td>
-                      <td class="r">{a?.link && <a class="row-open" href={a.link} target="_blank" rel="noopener" aria-label={`Open ${it.title} in Classroom`} title="Open in Classroom" onClick={e => { e.stopPropagation(); openBeside(a.link!, e); }}><Icon name="external" /></a>}</td>
+                      <td class="r">{a?.link && <a class="row-open" href={a.link} target="_blank" rel="noopener" aria-label={`Open ${it.title} in Classroom`} title="Open in Classroom" onClick={e => { e.stopPropagation(); if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="external" /></a>}</td>
                     </tr>
                   );
                 })}

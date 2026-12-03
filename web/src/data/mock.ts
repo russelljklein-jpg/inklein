@@ -122,7 +122,10 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(bio, 'Lab: enzyme rates', { at: at(-14) }, { kind: 'lab', category_id: labs.id, status: 'done' }, { points_earned: 18, points_possible: 20, graded_at: at(-10, 15) });
     work(bio, 'Unit 3 Test', { at: at(-6, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', status: 'done' }, { points_earned: 78, points_possible: 100, graded_at: at(-3, 15) });
     work(bio, 'Chapter 9 reading notes', { at: at(1, 8, 0) }, { kind: 'reading', est_minutes: 30, category_id: quizzes.id }, { state: 'ungraded', points_possible: 5 });
-    work(bio, 'Lab report: osmosis', { at: at(2) }, { kind: 'lab', category_id: labs.id, est_minutes: 60, planned_on: dateOnly(1) }, { state: 'ungraded', points_possible: 20 });
+    work(bio, 'Lab report: osmosis', { at: at(2) }, { kind: 'lab', category_id: labs.id, est_minutes: 60, planned_on: dateOnly(1),
+      description: 'Write up the potato-core osmosis lab using the template below.\n\nInclude: a hypothesis, your data table (mass change for each sucrose concentration), a graph, and a conclusion that explains the water potential at the point of no change.\n\nRubric: https://example.com/osmosis-rubric',
+      materials: [{ type: 'drive', title: 'Lab report template', url: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit' }, { type: 'video', title: 'Osmosis in potato cells (4 min)', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, { type: 'link', title: 'Water potential practice problems', url: 'https://example.com/practice' }] },
+      { state: 'ungraded', points_possible: 20 });
     work(bio, 'Quiz: cell transport', { at: at(3, 9, 0) }, { kind: 'quiz', category_id: quizzes.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 10 });
     work(bio, 'Unit 4 Test', { at: at(6, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', difficulty: 'challenging', est_minutes: 120 }, { state: 'ungraded', points_possible: 100 });
     const eng = course('English 10', '#2b4f9e', { teacher: 'Mr. Hale' });

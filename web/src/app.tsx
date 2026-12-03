@@ -18,6 +18,7 @@ import { Grades } from './views/grades';
 import { Insights } from './views/insights';
 import { JobsHost } from './views/jobs';
 import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './views/notes';
+import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, SignIn, Terms, needsTerms } from './views/onboarding';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
@@ -155,6 +156,7 @@ function Shell() {
       {bell && <Updates onClose={() => setBell(false)} />}
       <AssignmentPanel />
       <NotesWindow />
+      <ClassroomWindow />
       <JobsHost />
       {addOpen.value && <AddAssignment />}
       <SelectBar /><FolderPicker /><NewFolder />

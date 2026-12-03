@@ -134,8 +134,18 @@ export class GeminiRejected extends Error {}
 // Per function instance: which models exist, and which to leave alone for a while.
 const cooling = new Map<string, number>();
 let modelCache: { at: number; ttl: number; list: string[] } | null = null;
-let stateSince = 0;
-export function resetGeminiForTests() { cooling.clear(); modelCache = null; stateSince = Date.now(); }
+// Tests start from a clean slate: shared model state and cached answers from before the reset are ignored.
+// The cut-off is read from the database's own clock, so a gap between that clock and this one can't hide rows.
+let stateSince = new Date(0);
+let resetPending = false;
+export function resetGeminiForTests() { cooling.clear(); modelCache = null; resetPending = true; }
+async function since(sql: Sql): Promise<Date> {
+  if (resetPending) {
+    resetPending = false;
+    try { const [r] = await sql`select now() as t`; stateSince = new Date(r.t); } catch { stateSince = new Date(); }
+  }
+  return stateSince;
+}
 /** Like a fresh function instance: forgets what this one learned, keeps what's shared in the database. */
 export function newInstanceForTests() { cooling.clear(); modelCache = null; }
 
@@ -155,7 +165,8 @@ async function geminiModels(key: string, d: Pick<Deps, 'fetch'>): Promise<string
 async function modelState(sql?: Sql): Promise<{ model: string; coolUntil: number; lastOk: number }[]> {
   if (!sql) return [];
   try {
-    return (await sql`select model, cool_until, last_ok_at from ai_model_state where updated_at >= ${new Date(stateSince)}`).map(r => ({
+    const from = await since(sql);
+    return (await sql`select model, cool_until, last_ok_at from ai_model_state where updated_at >= ${from}`).map(r => ({
       model: r.model as string, coolUntil: r.cool_until ? new Date(r.cool_until).getTime() : 0, lastOk: r.last_ok_at ? new Date(r.last_ok_at).getTime() : 0 }));
   } catch { return []; }
 }
@@ -259,7 +270,8 @@ export async function askAI(sql: Sql, userId: string | null, task: string, doc: 
   // A classmate's identical copy was already read: reuse that answer (a recheck or the accuracy check always asks again).
   const key = o.exclude?.length || o.fresh ? null : await answerKey(className, doc);
   if (key) {
-    const [hit] = await sql`select raw, model from ai_answer_cache where key = ${key} and created_at >= ${new Date(stateSince)}`.catch(() => []);
+    const from = await since(sql);
+    const [hit] = await sql`select raw, model from ai_answer_cache where key = ${key} and created_at >= ${from}`.catch(() => []);
     if (hit) {
       await logCall(sql, { userId, provider: 'cache', model: hit.model, task, ok: true, ms: 0, inChars: 0, outChars: 0 });
       return { raw: hit.raw, model: hit.model, provider: 'cache' };

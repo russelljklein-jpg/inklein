@@ -12,6 +12,7 @@ import { courseById, courseColor, courseShort, today, visibleCourses } from '../
 import { ago } from '../lib/format';
 import { rows } from '../lib/work';
 import { Hero } from '../ui/bits';
+import { FloatWin } from '../ui/floatwin';
 import { Icon } from '../ui/icons';
 import { askConfirm, openMenu, type MenuItem } from '../ui/kit';
 import { go, href } from '../ui/router';
@@ -188,98 +189,37 @@ function Composer({ folderId = null, courseId = null }: { folderId?: string | nu
 }
 
 // ---------- the window ----------
-type Box = { x: number; y: number; w: number; h: number };
-const BOX_KEY = 'ik.notes.box';
-const phone = () => matchMedia('(max-width: 640px)').matches;
-function fit(b: Box): Box {
-  const W = innerWidth, H = innerHeight;
-  const w = Math.min(Math.max(b.w, 300), W - 16), h = Math.min(Math.max(b.h, 260), H - 16);
-  return { w, h, x: Math.min(Math.max(b.x, 8), W - w - 8), y: Math.min(Math.max(b.y, 8), H - h - 8) };
-}
-function firstBox(): Box {
-  try { const b = JSON.parse(localStorage.getItem(BOX_KEY) || 'null'); if (b && [b.x, b.y, b.w, b.h].every(Number.isFinite)) return fit(b); } catch { /* none saved */ }
-  const w = 400, h = Math.min(620, innerHeight - 110);
-  return fit({ w, h, x: innerWidth - w - 24, y: 78 });
-}
-
 export function NotesWindow() {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
-  const [box, setBox] = useState<Box>(firstBox);
-  const el = useRef<HTMLDivElement>(null);
-  const live = useRef(box); live.current = box;
-  useEffect(() => {
-    const onResize = () => setBox(b => fit(b));
-    addEventListener('resize', onResize);
-    return () => removeEventListener('resize', onResize);
-  }, []);
-  useEffect(() => {
-    if (!notesOpen.value) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement)?.closest?.('.knote')) notesOpen.value = false; };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [notesOpen.value]);
+  const [wide, setWide] = useState(false);
   if (!notesOpen.value) return null;
-
-  // Move and resize by setting the box directly on the element while the pointer is down (no re-render per
-  // frame), then keep it once the pointer lets go.
-  const track = (e: PointerEvent, how: 'move' | 'l' | 'r') => {
-    if (phone() || e.button !== 0) return;
-    if (how === 'move' && (e.target as HTMLElement).closest('button, input, a, label')) return;
-    e.preventDefault();
-    const n = el.current!; const s = { ...live.current }, x0 = e.clientX, y0 = e.clientY;
-    let b = s;
-    n.classList.add('moving');
-    const move = (m: PointerEvent) => {
-      const dx = m.clientX - x0, dy = m.clientY - y0;
-      b = fit(how === 'move' ? { ...s, x: s.x + dx, y: s.y + dy }
-        : how === 'r' ? { ...s, w: s.w + dx, h: s.h + dy }
-        : { ...s, x: s.x + Math.min(dx, s.w - 300), w: s.w - dx, h: s.h + dy });
-      n.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`; n.style.width = b.w + 'px'; n.style.height = b.h + 'px';
-    };
-    const up = () => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-      n.classList.remove('moving');
-      setBox(b); try { localStorage.setItem(BOX_KEY, JSON.stringify(b)); } catch { /* private mode */ }
-    };
-    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-  };
-
   const words = norm(q).split(/\s+/).filter(Boolean);
   const hit = (n: Note) => { const h = norm(`${n.title} ${n.body} ${courseShort(courseById.value.get(n.course_id ?? ''))}`); return words.every(w => h.includes(w)); };
   const list = sorted(notes.value.filter(n => (!folder || n.folder_id === folder) && hit(n)));
   const pinned = list.filter(n => n.pinned), rest = list.filter(n => !n.pinned);
   const usedFolders = folders.value.filter(f => notes.value.some(n => n.folder_id === f.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const wide = box.w >= 560;
   return (
-    <div ref={el} class={'nwin' + (wide ? ' wide' : '')} role="dialog" aria-label="Notes"
-      style={{ transform: `translate3d(${box.x}px, ${box.y}px, 0)`, width: box.w + 'px', height: box.h + 'px' }}>
-      <header class="nw-head" onPointerDown={e => track(e, 'move')} title="Drag to move">
-        <Icon name="note" class="nw-ico" />
-        <b>Notes</b>
-        <span class="grow" />
-        <button class={'iconbtn' + (searching ? ' on' : '')} aria-label="Search notes" aria-pressed={searching} onClick={() => { const s2 = !searching; setSearching(s2); if (!s2) setQ(''); }}><Icon name="search" /></button>
-        <button class="iconbtn" aria-label="Close notes" title="Close (Esc)" onClick={() => (notesOpen.value = false)}><Icon name="close" /></button>
-      </header>
-      {searching && <label class="nw-search"><Icon name="search" /><input autoFocus value={q} placeholder="Search notes" aria-label="Search notes"
-        onInput={e => setQ((e.target as HTMLInputElement).value)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setSearching(false); setQ(''); } }} /></label>}
-      {usedFolders.length > 0 && <div class="nw-chips" role="tablist" aria-label="Folders">
-        <button role="tab" aria-selected={!folder} class="chip" onClick={() => setFolder(null)}>All<span class="chip-n">{notes.value.length}</span></button>
-        {usedFolders.map(f => <button key={f.id} role="tab" aria-selected={folder === f.id} class="chip" style={{ '--c': courseColor(f.course_id) }} onClick={() => setFolder(folder === f.id ? null : f.id)}>
-          <Icon name="folder" />{f.name}<span class="chip-n">{notes.value.filter(n => n.folder_id === f.id).length}</span></button>)}
-      </div>}
-      <div class="nw-body">
-        {!words.length && <Composer key="compose" />}
-        {pinned.length > 0 && <h3 class="nw-h">Pinned</h3>}
-        {pinned.length > 0 && <div class="nw-grid">{pinned.map(n => <InlineNote key={n.id} n={n} />)}</div>}
-        {pinned.length > 0 && rest.length > 0 && <h3 class="nw-h">Others</h3>}
-        {rest.length > 0 && <div class="nw-grid">{rest.map(n => <InlineNote key={n.id} n={n} />)}</div>}
-        {!list.length && (words.length ? <p class="nw-empty">No notes match “{q}”.</p> : <p class="nw-empty">Notes you take show up here, ready to edit. Anything: what to ask a teacher, a reading list, a plan for the weekend.</p>)}
-      </div>
-      <span class="nw-grip l" aria-hidden="true" onPointerDown={e => track(e, 'l')} />
-      <span class="nw-grip r" aria-hidden="true" onPointerDown={e => track(e, 'r')} />
-    </div>
+    <FloatWin name="notes" label="Notes" title="Notes" icon="note" class={wide ? 'wide' : ''} onClose={() => (notesOpen.value = false)} onWidth={w => setWide(w >= 560)}
+      def={() => { const w = 400, h = Math.min(620, innerHeight - 110); return { w, h, x: innerWidth - w - 24, y: 78 }; }}
+      tools={<button class={'iconbtn' + (searching ? ' on' : '')} aria-label="Search notes" aria-pressed={searching} onClick={() => { const s2 = !searching; setSearching(s2); if (!s2) setQ(''); }}><Icon name="search" /></button>}
+      below={<>
+        {searching && <label class="nw-search"><Icon name="search" /><input autoFocus value={q} placeholder="Search notes" aria-label="Search notes"
+          onInput={e => setQ((e.target as HTMLInputElement).value)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setSearching(false); setQ(''); } }} /></label>}
+        {usedFolders.length > 0 && <div class="nw-chips" role="tablist" aria-label="Folders">
+          <button role="tab" aria-selected={!folder} class="chip" onClick={() => setFolder(null)}>All<span class="chip-n">{notes.value.length}</span></button>
+          {usedFolders.map(f => <button key={f.id} role="tab" aria-selected={folder === f.id} class="chip" style={{ '--c': courseColor(f.course_id) }} onClick={() => setFolder(folder === f.id ? null : f.id)}>
+            <Icon name="folder" />{f.name}<span class="chip-n">{notes.value.filter(n => n.folder_id === f.id).length}</span></button>)}
+        </div>}
+      </>}>
+      {!words.length && <Composer key="compose" />}
+      {pinned.length > 0 && <h3 class="nw-h">Pinned</h3>}
+      {pinned.length > 0 && <div class="nw-grid">{pinned.map(n => <InlineNote key={n.id} n={n} />)}</div>}
+      {pinned.length > 0 && rest.length > 0 && <h3 class="nw-h">Others</h3>}
+      {rest.length > 0 && <div class="nw-grid">{rest.map(n => <InlineNote key={n.id} n={n} />)}</div>}
+      {!list.length && (words.length ? <p class="nw-empty">No notes match “{q}”.</p> : <p class="nw-empty">Notes you take show up here, ready to edit. Anything: what to ask a teacher, a reading list, a plan for the weekend.</p>)}
+    </FloatWin>
   );
 }
 

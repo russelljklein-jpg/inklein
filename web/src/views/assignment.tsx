@@ -14,6 +14,7 @@ import { Icon } from '../ui/icons';
 import { Modal, Panel, Seg, type MenuItem } from '../ui/kit';
 import { rows } from '../lib/work';
 import { openBeside } from '../lib/side';
+import { viewInApp } from './classroomwin';
 import { folderPick, moveToFolder, newFolder, startSelect } from './folders';
 import { needLine } from './today';
 import { pctText } from '@core/priority';
@@ -77,7 +78,7 @@ function Detail({ a }: { a: Assignment }) {
         <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
         {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
         {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
-        {a.link && <a class="qa go" href={a.link} target="_blank" rel="noopener" onClick={e => openBeside(a.link!, e)}><Icon name="external" />Open in Classroom</a>}
+        {a.link && <a class="qa go" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Open in Classroom</a>}
       </div>
       {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">Removed from Google Classroom. Kept here so nothing you added is lost.</div></div>}
       <div class="facts3">
