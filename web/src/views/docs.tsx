@@ -97,7 +97,7 @@ export function SyllabusReader({ courseId, onClose }: { courseId: string; onClos
   return (
     <Modal title={`Read the ${c ? courseShort(c) : ''} syllabus`} onClose={onClose}
       foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={busy || (!pick && !link.trim())} onClick={read}>{busy ? 'Reading…' : 'Read it'}</button></>}>
-      <p class="small muted">Inklein sends only this one document to Google's Gemini to find the grading policy. Never your grades or name.</p>
+      <p class="small muted">Only this one document is read, to find the grading policy. Never your grades or name.</p>
       {err ? <DriveNeeded courseId={courseId} msg={err} retry={() => setTries(n => n + 1)} /> : files == null ? <p class="small muted">Looking through the class's files…</p> : <>
         {files.length > 0 ? <div class="picklist">{files.map(f => (
           <label key={f.fileId} class="pick"><input type="radio" name="syl" checked={!link.trim() && pick === f.fileId} onChange={() => { setPick(f.fileId); setLink(''); }} />

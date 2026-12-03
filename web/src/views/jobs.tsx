@@ -26,7 +26,7 @@ export function resultText(r: UploadResult, name: string): string {
   if (r.applied) return `Grading set up from ${name}${work ? `, and ${work}` : ''}.`;
   if (r.review) return `Read ${name}. Its grading is ready for you to look over${work ? `, and Inklein ${work}` : ''}.`;
   if (r.added) return `${work[0].toUpperCase() + work.slice(1)} from ${name}.`;
-  if (r.status === 'waiting') return `${name} is saved. The AI is busy, so Inklein will finish reading it shortly and let you know.`;
+  if (r.status === 'waiting') return `${name} is saved. Reading is busy right now, so Inklein will finish it shortly and let you know.`;
   return r.found ? `Read ${name}. Nothing new: the class is already set up that way.` : `${name} doesn't show a grade breakdown or due dates.`;
 }
 
@@ -38,7 +38,7 @@ export async function uploadSyllabus(courseId: string, f: File, onStart?: (id: n
   try {
     const data = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => bad(new Error('Couldn\'t open that file.')); r.readAsDataURL(f); });
     const st = await backend.fn<Stored>('docs', '/upload', { courseId, name: f.name, mime: f.type, data, stage: 'store' }, 'POST', { onSent: () => set(id, { stage: 'text' }) });
-    set(id, { stage: 'read', textNote: st.scanned ? 'A scan, so the AI reads the pages themselves' : st.chars ? `${Math.max(1, Math.round(st.chars / 1800))} page${st.chars > 2700 ? 's' : ''} of text found` : undefined });
+    set(id, { stage: 'read', textNote: st.scanned ? 'A scan, so Inklein reads the page images' : st.chars ? `${Math.max(1, Math.round(st.chars / 1800))} page${st.chars > 2700 ? 's' : ''} of text found` : undefined });
     const r = await backend.fn<UploadResult>('docs', '/read', { courseId, docId: st.docId });
     await reload();
     set(id, { stage: r.status === 'waiting' ? 'waiting' : 'done', result: r, ended: Date.now() });

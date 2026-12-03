@@ -262,7 +262,7 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
       }
       const msg = j?.error?.message ?? String(r.status);
       if ((r.status === 400 || r.status === 401 || r.status === 403) && /api.?key|API_KEY|has not been used|is disabled|permission/i.test(msg))
-        throw new HttpError(503, 'The Gemini key isn\'t working. Check GEMINI_API_KEY in Supabase.');
+        throw new HttpError(503, 'Document reading isn\'t set up. Check the reading key in Supabase.');
       const cd = cooldownFor(r.status, j?.error);
       if (cd) rest(model, cd);
       else if (r.status === 400) refused.add(model);
@@ -271,7 +271,7 @@ export async function askGemini(doc: { title: string; text?: string; pdf?: Uint8
     }
   }
   if (tried > 0 && refused.size - excluded >= tried) throw new GeminiRejected(last);
-  throw new GeminiBusy(reasons.length ? reasons.join(' | ').slice(0, 480) : 'every Gemini model is resting after recent errors');
+  throw new GeminiBusy(reasons.length ? reasons.join(' | ').slice(0, 480) : 'every reading model is resting after recent errors');
 }
 
 /** SHA-256 of everything that decides the AI's answer: the instructions, the class, the title and the document. */
@@ -376,8 +376,8 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
       if (local && (e instanceof GeminiBusy || e instanceof GeminiRejected || (e instanceof HttpError && e.status === 503))) proposal = local;
       else if (e instanceof GeminiBusy) {
         await queueDoc(sql, userId, courseId, fileId, doc.meta);
-        throw new HttpError(503, 'Gemini is busy right now. Inklein will keep trying this file in the background and set up the class when it gets through.');
-      } else if (e instanceof GeminiRejected) throw new HttpError(422, 'Gemini couldn\'t read this file. Try another one.');
+        throw new HttpError(503, 'Reading is busy right now. Inklein will keep trying this file in the background and set up the class when it gets through.');
+      } else if (e instanceof GeminiRejected) throw new HttpError(422, 'Inklein couldn\'t read this file. Try another one.');
       else throw e;
     }
   }
@@ -698,7 +698,7 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
     // Gemini was busy (or the daily limit was reached): grading may already be set from the text; the rest waits.
     const capped = !budget.geminiDown && await aiCapped(sql, userId);
     if (sig) await sql`update course_docs set policy_sig = ${sig} where id = ${doc.id}`;
-    await later(capped ? minutesToTomorrow() : backoffMinutes(doc.attempts + 1), capped ? 'Daily document limit reached' : `Gemini: ${aiError || 'busy'}`, !capped);
+    await later(capped ? minutesToTomorrow() : backoffMinutes(doc.attempts + 1), capped ? 'Daily document limit reached' : `Reading: ${aiError || 'busy'}`, !capped);
     return { applied, added };
   }
   await done({ status: 'read', modified, useful: !!(sig ?? (ownsPolicy ? doc.policy_sig : null)) || items > 0 || (text != null && schedule), items, sig });
