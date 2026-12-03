@@ -43,7 +43,7 @@ export interface Course {
 export interface Policy {
   course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'standards' | 'skills' | 'manual'; category_average: 'points' | 'mean';
   missing_policy: 'unknown' | 'zero' | 'exclude'; scale: { letter: string; min: number; gpa?: number | null }[]; round_to: number | null;
-  manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted'; confidence: number | null;
+  manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted' | 'classroom'; confidence: number | null; auto_sig?: string | null;
   document_url: string | null; notes: string | null; updated_at: string;
   /** Department standards system, when method is 'skills'. */
   skill_system?: 'bio' | 'language' | null;
@@ -51,7 +51,7 @@ export interface Policy {
 
 export interface Category {
   id: string; user_id: string; course_id: string; name: string; weight: number | null; multiplier: number; drop_lowest: number;
-  is_extra_credit: boolean; match_terms: string[]; sort: number;
+  is_extra_credit: boolean; match_terms: string[]; sort: number; source_id?: string | null;
 }
 
 export interface Period { id: string; user_id: string; name: string; starts_on: string; ends_on: string }
@@ -60,7 +60,7 @@ export interface Assignment {
   id: string; user_id: string; course_id: string | null; source: Source; source_id: string | null; title: string;
   description: string | null; link: string | null; materials: { type: string; title: string; url: string | null }[];
   work_type: string | null; kind: Kind; due_at: string | null; due_date: string | null; max_points: number | null;
-  category_id: string | null; category_source: 'auto' | 'student' | null;
+  category_id: string | null; category_source: 'auto' | 'student' | 'classroom' | null;
   difficulty: Difficulty | null; difficulty_source: 'estimated' | 'student' | null;
   importance: Importance | null; importance_source: 'estimated' | 'student' | null;
   est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;
@@ -97,11 +97,14 @@ export interface SyncRun { id: string; service: string; trigger: string; status:
 export interface Change { id: number; assignment_id: string | null; course_id: string | null; kind: string; old: Record<string, unknown> | null; new: Record<string, unknown> | null; source: string; at: string }
 export interface Notification { id: string; kind: string; title: string; body: string | null; url: string | null; created_at: string; read_at: string | null }
 
+/** A course document Inklein found (syllabus, schedule) and its reading state. Read-only for the student. */
+export interface CourseDoc { id: string; course_id: string; title: string | null; url: string | null; status: 'pending' | 'reading' | 'read' | 'skip'; next_at: string | null; items: number; policy_sig: string | null; read_at: string | null }
+
 export interface Snapshot {
   profile: Profile;
   courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
-  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[]; meetings?: ClassMeeting[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[]; meetings?: ClassMeeting[]; docs?: CourseDoc[];
   settings: Record<string, unknown>;
   /** Mock only: syllabus and sheet reads (the real app gets these from the docs function). */
   docReads?: Record<string, unknown>[];

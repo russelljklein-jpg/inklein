@@ -323,7 +323,7 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
     for (const [cid, list] of byCat) catResults.push(catSummary(cid ? cats.get(cid)! : null, list));
     const avg = averageOf(all.map(x => x.v), p.categoryAverage);
     percent = avg;
-    if (provisional) warnings.push('No grading policy is set for this class, so this is a plain points total. Set the policy to make it exact.');
+    if (provisional) notes.add('No grading breakdown has been found for this class yet, so every point counts the same (a plain points total).');
     if (avg != null) {
       const e = r6(all.reduce((a, x) => a + x.v.earned, 0)), po = r6(all.reduce((a, x) => a + x.v.possible, 0));
       explanation.push(p.categoryAverage === 'points'
@@ -355,7 +355,7 @@ export function calculate(policy: Policy, items: Item[], opts: { period?: { star
   if (missingUnknown.n > 0) {
     const alt = calculate({ ...p, missingPolicy: 'zero' }, items, opts);
     ifZero = { percent: alt.percent, letter: alt.letter, missing: missingUnknown.n };
-    warnings.push(`${missingUnknown.n} missing assignment${missingUnknown.n > 1 ? 's aren\'t' : ' isn\'t'} counted because this class's missing-work policy isn't set. If missing work counts as zero, the grade would be ${fmtPct(alt.percent)}.`);
+    warnings.push(`${missingUnknown.n} missing assignment${missingUnknown.n > 1 ? 's aren\'t' : ' isn\'t'} counted until it's graded, the way Classroom does it. If ${missingUnknown.n > 1 ? 'they count' : 'it counts'} as zero, the grade would be ${fmtPct(alt.percent)}.`);
   }
 
   return {

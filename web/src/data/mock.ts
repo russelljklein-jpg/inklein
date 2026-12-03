@@ -116,7 +116,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     };
     const bio = course('Biology', '#2f7d4f', { term: 'Semester 1', teacher: 'Ms. Okafor' });
     const tests = cat(bio, 'Tests', 50, ['test', 'exam']), quizzes = cat(bio, 'Quizzes', 30, ['quiz', 'check']), labs = cat(bio, 'Labs', 20, ['lab']);
-    policy(bio, { method: 'weighted', missing_policy: 'zero' });
+    policy(bio, { method: 'weighted', missing_policy: 'exclude', source: 'classroom', confidence: 1 });
     work(bio, 'Unit 2 Test', { at: at(-30, 9) }, { kind: 'test', category_id: tests.id, importance: 'high', status: 'done', submission_state: 'RETURNED' }, { points_earned: 88, points_possible: 100, graded_at: at(-27, 15) });
     work(bio, 'Quiz: photosynthesis', { at: at(-21, 9) }, { kind: 'quiz', category_id: quizzes.id, status: 'done' }, { points_earned: 9, points_possible: 10, graded_at: at(-20, 15) });
     work(bio, 'Lab: enzyme rates', { at: at(-14) }, { kind: 'lab', category_id: labs.id, status: 'done' }, { points_earned: 18, points_possible: 20, graded_at: at(-10, 15) });
@@ -134,7 +134,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(eng, 'Journal: Act IV response', { at: at(9) }, { est_minutes: 25, kind: 'essay' });
     const his = course('US History', '#a8780a', { teacher: 'Dr. Reyes' });
     const hm = cat(his, 'Major', 60, ['test', 'essay', 'dbq']), hn = cat(his, 'Minor', 40, ['reading', 'quiz']);
-    policy(his, { method: 'weighted', missing_policy: 'unknown' });
+    policy(his, { method: 'weighted', missing_policy: 'unknown', source: 'extracted', confidence: 0.92, document_url: 'https://docs.google.com/document/d/example' });
+    s.docs = [{ id: id(), course_id: his.id, title: 'US History syllabus 2026-27', url: 'https://docs.google.com/document/d/example', status: 'read', next_at: null, items: 6, policy_sig: 'weighted:40x1,60x1', read_at: iso(now - 3 * D) },
+      { id: id(), course_id: eng.id, title: 'English 10 course expectations', url: 'https://docs.google.com/document/d/eng', status: 'pending', next_at: iso(now), items: 0, policy_sig: null, read_at: null }];
     work(his, 'DBQ: Reconstruction', { at: at(-9) }, { kind: 'essay', category_id: hm.id, status: 'done' }, { points_earned: 45, points_possible: 50 });
     work(his, 'Reading questions ch. 14', { at: at(-4) }, { kind: 'reading', category_id: hn.id, late: true, submission_state: 'CREATED', est_minutes: 30 }, { state: 'missing', points_possible: 10 });
     work(his, 'Reading questions ch. 15', { at: at(1) }, { kind: 'reading', category_id: hn.id, est_minutes: 35 }, { state: 'ungraded', points_possible: 10 });

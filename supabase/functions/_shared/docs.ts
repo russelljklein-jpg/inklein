@@ -738,7 +738,7 @@ async function applyProposal(sql: Sql, userId: string, courseId: string, p: Prop
         returning id, name, match_terms`;
       made.push(row as never);
     }
-    await tx`update grading_policies set method = ${method}, source = 'extracted', confidence = ${p.confidence}, document_url = ${url}, notes = ${notes},
+    await tx`update grading_policies set method = ${method}, source = 'extracted', confidence = ${p.confidence}, document_url = ${url}, notes = ${notes}, auto_sig = ${sigOf(p)},
         ${scale ? tx`scale = ${tx.json(scale as never)},` : tx``}
         ${p.missing !== 'unknown' ? tx`missing_policy = ${p.missing},` : tx``}
         ${method === 'standards' ? tx`category_average = 'mean',` : tx``}

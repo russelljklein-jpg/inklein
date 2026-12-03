@@ -2,10 +2,10 @@
 import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, deleteCategory, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, categories, history, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, missingInfo, today, visibleCourses, gradeByAssignment, gpaYears } from '../lib/derive';
+import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -36,23 +36,31 @@ export function Grades({ courseId }: { courseId?: string }) {
         </div>}
       </Hero>
       <div class="page">
+        {driveMissing() && <div class="drive-ask card">
+          <span class="su-ico"><Icon name="drive" /></span>
+          <span class="grow"><b>Let Inklein read your syllabi</b><span>With Google Drive connected, Inklein finds each class's syllabus, sets up its grading and adds dated work by itself. Read-only, and only files shared with you.</span></span>
+          <button class="btn primary" onClick={() => connectGoogle('drive', '/grades')}><Icon name="drive" />Connect Drive</button>
+        </div>}
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
-          <div class="class-list stagger">
-            {rows.map((c, i) => {
+          <div class="class-list">
+            {rows.map(c => {
               const g = courseGrades.value.get(c.id)!;
-              const miss = missingInfo(c.id);
               const tl = courseTimeline(c.id), recent = tl.filter(p => +new Date(p.at) > now.value - 7 * 864e5);
               const delta = recent.length && tl.length > recent.length && g.result.percent != null ? g.result.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
               const missing = g.result.items.filter(x => x.state === 'missing').length;
-              const note = g.skills ? (g.result.percent == null ? 'No standards scores yet' : 'Standards-based') : g.result.provisional ? 'Grading policy not set, so this is an estimate' : miss.find(m => m.key === 'work') ? 'No work in Classroom' : miss.find(m => m.key === 'grades') ? 'No grades in Classroom yet' : g.policy?.method === 'manual' ? 'Grade entered by you' : null;
+              const su = setupOf(c.id);
+              const work = assignments.value.some(a => a.course_id === c.id);
               return (
-                <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id), '--i': i }}>
+                <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id) }}>
                   <span class="cr-name">{courseName(c)}{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
-                  <span class={'letter' + (g.result.letter ? '' : ' none')}>{g.result.letter ?? 'No grade yet'}</span>
+                  <span class={'letter' + (g.result.letter ? '' : ' none')}>{g.result.letter ?? (g.result.percent != null ? pct(g.result.percent) : '–')}</span>
                   <Icon name="chevron" />
-                  <span class="cr-sub">{g.result.percent != null ? <span data-count>{pct(g.result.percent)}</span> : 'Nothing graded'}
-                    {delta != null && Math.abs(delta) >= 0.1 ? <span class={'trend ' + (delta > 0 ? 'up' : 'down')}> {delta > 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)} this week</span> : g.result.percent != null ? <span class="faint">, no change this week</span> : null}</span>
-                  {(missing > 0 || note) && <span class={'cr-note' + (missing ? ' bad' : '')}>{missing ? `${missing} missing` : note}</span>}
+                  <span class="cr-sub">{g.result.percent != null ? <span data-count>{pct(g.result.percent)}</span> : work ? 'Nothing graded yet' : 'No work yet'}
+                    {delta != null && Math.abs(delta) >= 0.1 ? <span class={'trend ' + (delta > 0 ? 'up' : 'down')}> {delta > 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)} this week</span> : null}</span>
+                  <span class="cr-note">
+                    {missing > 0 && <span class="bad">{missing} missing</span>}
+                    <span class={'cr-src' + (su.kind === 'reading' ? ' busy' : '')}>{su.kind === 'reading' && <Icon name="sync" />}{su.label}</span>
+                  </span>
                 </a>
               );
             })}
@@ -60,6 +68,23 @@ export function Grades({ courseId }: { courseId?: string }) {
         )}
         {rows.length > 0 && <p class="disclaim">Estimates from Classroom and what you've entered. Your teachers' gradebooks are the official grades.</p>}
       </div>
+    </div>
+  );
+}
+
+/** Classroom is connected but Drive isn't, so syllabi can't be read. The one thing worth asking for. */
+const driveMissing = () => syllabusOn() && integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
+
+const SETUP_ICON: Record<Setup['kind'], string> = { classroom: 'check', syllabus: 'doc', yours: 'edit', reading: 'sync', estimate: 'info', standards: 'scale', manual: 'edit' };
+
+/** Where the grading came from, quietly. Only an estimate offers something to do. */
+function SetupLine({ su, onUpload }: { su: Setup; onUpload: () => void }) {
+  return (
+    <div class={'setup-line ' + su.kind}>
+      <span class="su-ico"><Icon name={SETUP_ICON[su.kind]} /></span>
+      <span class="grow"><b>{su.label}</b><span>{su.detail}</span></span>
+      {su.url && <a class="link" href={su.url} target="_blank" rel="noopener">Open it</a>}
+      {su.kind === 'estimate' && syllabusOn() && <button class="link" onClick={onUpload}>Upload the syllabus</button>}
     </div>
   );
 }
@@ -74,45 +99,39 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const [checking, setChecking] = useState(false);
   if (!c || !g) return <Empty title="Class not found" />;
   const r = g.result;
-  const miss = g.skills ? [] : missingInfo(courseId);
   const items = r.items;
   const aById = new Map(assignments.value.map(a => [a.id, a]));
   const st = r.percent != null ? standing(r.percent, g.engine.scale) : null;
   const gb = c.gradebook_url;
-  const moreMenu = (e: MouseEvent) => openMenu(e, [
-    ...(gb ? [{ label: 'Open teacher\'s gradebook', icon: 'external', href: gb, external: true }] : []),
-    { label: gb ? 'Change gradebook link' : 'Link teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null }); } },
-    ...(gb && googleFileOf(gb) ? [{ label: 'Check teacher\'s sheet', icon: 'sync', run: () => setChecking(true) }] : []),
-    { label: 'Paste grades', icon: 'doc', run: () => setPasting(true) },
-    ...(syllabusOn() ? [{ label: 'Read or upload the syllabus', icon: 'scale', run: () => setReading(true) }] : []),
-    ...(c.link ? [{ label: 'Open class in Classroom', icon: 'external', href: c.link, external: true }] : []),
+  const su = setupOf(courseId);
+  const hasWork = assignments.value.some(a => a.course_id === courseId);
+  // Everything a student might need if something looks wrong, in one place. Nothing here is needed otherwise.
+  const fixMenu = (e: MouseEvent) => openMenu(e, [
+    { heading: true, label: 'If something looks wrong' },
+    ...(g.skills ? [] : [{ label: 'Change categories or weights', icon: 'scale', run: () => setPolicyOpen(true) }]),
+    ...(syllabusOn() && !g.skills ? [{ label: su.kind === 'syllabus' ? 'Read the syllabus again' : 'Upload the syllabus', icon: 'doc', run: () => setReading(true) }] : []),
+    { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
+    ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
+    ...(gb && googleFileOf(gb) ? [{ label: 'Check the teacher\'s sheet', icon: 'sync', run: () => setChecking(true) }] : []),
+    { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null }); } },
+    ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
   return (
     <div>
       <a class="back" href={href('/grades')}><Icon name="back" />All grades</a>
       <div class="class-hero" style={{ '--c': courseColor(c.id) }}>
-        <div class="grow"><h1>{courseName(c)}</h1><p>{[c.teacher, g.skills ? `Standards-based, ${g.skills.system.key === 'bio' ? 'Biology' : 'World Language'} department` : METHOD_NAME[g.policy?.method ?? 'unset']].filter(Boolean).join(', ')}</p></div>
-        <button class="btn" onClick={() => setPolicyOpen(true)}><Icon name="scale" />How it's graded</button>
-        <button class="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />{g.skills ? 'Add scores' : 'Add grade'}</button>
-        <button class="iconbtn" aria-label="More for this class" onClick={moreMenu}><Icon name="more" /></button>
+        <div class="grow"><h1>{courseName(c)}</h1>{c.teacher && <p>{c.teacher}</p>}</div>
+        <button class="btn ghost" onClick={fixMenu}><Icon name="help" />Something wrong?</button>
       </div>
-      {g.policy?.source === 'extracted' && !g.skills && <div class="gb-row">
-        {g.policy.document_url ? <a class="gb-link" href={g.policy.document_url} target="_blank" rel="noopener"><Icon name="external" />Set up from the syllabus</a> : <span class="gb-link">Set up from the syllabus</span>}
-        <button class="gb-link" onClick={() => setPolicyOpen(true)}><Icon name="scale" />Change it</button>
-      </div>}
-      <ClassTimesRow courseId={courseId} />
-      {gb && <div class="gb-row"><a class="gb-link" href={gb} target="_blank" rel="noopener"><Icon name="external" />Teacher's gradebook</a>{googleFileOf(gb) && <button class="gb-link" onClick={() => setChecking(true)}><Icon name="sync" />Check it for new grades</button>}</div>}
-
-      {miss.map(m => <div key={m.key} style={{ marginTop: 10 }}><Callout tone="warn">{m.text}{(m.key === 'policy' || m.key === 'categories' || m.key === 'missing') && <> <button class="link" onClick={() => setPolicyOpen(true)}>Set it up</button>{syllabusOn() && m.key !== 'missing' && <> or <button class="link" onClick={() => setReading(true)}>read the syllabus</button></>}</>}{(m.key === 'grades' || m.key === 'work') && <> <button class="link" onClick={() => setAdding(true)}>Add a grade</button> or <button class="link" onClick={() => setPasting(true)}>paste them</button></>}</Callout></div>)}
 
       <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
         <div class={'big-grade' + (r.percent == null ? ' none' : '')}>
           <span class="letter">{r.letter ?? (r.percent == null ? 'No grade yet' : '–')}</span>
           {r.percent != null && <span class="pc num" data-count>{pct(r.percent, 2)}</span>}
-          {r.provisional && <span class="badge warn">estimate</span>}
         </div>
         {g.skills ? <SkillsSummary sk={g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={r.percent!} />}
         {r.warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
+        <SetupLine su={su} onUpload={() => setReading(true)} />
       </div>
 
       {g.skills ? <SkillCards courseId={courseId} onAdd={() => setAdding(true)} />
@@ -121,7 +140,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
 
       {!g.skills && <section class="section">
         <div class="section-head"><h2>Every grade</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
-        {!items.length ? <Empty title="No graded work yet" action={<div class="row" style={{ justifyContent: 'center' }}><button class="btn" onClick={() => setAdding(true)}><Icon name="plus" />Add a grade</button><button class="btn" onClick={() => setPasting(true)}>Paste grades</button></div>}>Grades from Classroom show up here.</Empty> : (
+        {!items.length ? <Empty title={hasWork ? 'Nothing graded yet' : 'No work in Classroom yet'}>{hasWork ? 'Grades show up here as your teacher enters them in Classroom.' : 'Assignments show up here when your teacher posts them, or when Inklein finds them in the syllabus.'}</Empty> : (
           <div class="card" style={{ overflow: 'hidden' }}>
             <table class="tbl">
               <thead><tr><th>Assignment</th><th class="r">Score</th><th class="r">%</th><th class="hide-sm">Category</th><th class="hide-sm">Date</th><th>Status</th><th class="r"><span class="sr">Classroom</span></th></tr></thead>
@@ -147,13 +166,14 @@ function ClassGrade({ courseId }: { courseId: string }) {
         )}
       </section>}
 
-      {!g.skills && <WhatIf courseId={courseId} />}
+      {!g.skills && r.percent != null && <WhatIf courseId={courseId} />}
 
       {!g.skills && <details class="calc">
         <summary><Icon name="chevron" />Show the math</summary>
         <Breakdown r={r} />
       </details>}
       <GradeHistory courseId={courseId} />
+      <ClassTimesRow courseId={courseId} />
       <p class="disclaim">An estimate from Classroom and what you've entered. Your teacher's gradebook is the official grade.</p>
       {policyOpen && <PolicyEditor courseId={courseId} onClose={() => setPolicyOpen(false)} />}
       {adding && (g.skills ? <AddScores courseId={courseId} onClose={() => setAdding(false)} /> : <AddGrade courseId={courseId} onClose={() => setAdding(false)} />)}

@@ -13,15 +13,16 @@ import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
 import { guessCategory } from './core/grades.ts';
 import { sameItem } from './core/syllabus.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
+import { applyClassroomSetup, type GGradebook, type GGradeCategory } from './gradebook.ts';
 
 const API = 'https://classroom.googleapis.com/v1';
 export const COURSE_COLORS = ['#2f7d4f', '#2b4f9e', '#a8780a', '#b3253b', '#c56a1d', '#6b3fa0', '#008f9e', '#7a1a30', '#4d6b2a', '#8a5a3c', '#b0436e', '#2d6a8a'];
 
-export interface GCourse { id: string; name: string; section?: string; alternateLink?: string; courseState?: string }
+export interface GCourse { id: string; name: string; section?: string; alternateLink?: string; courseState?: string; gradebookSettings?: GGradebook }
 export interface GWork {
   id: string; courseId: string; title: string; description?: string; alternateLink?: string; workType?: string; maxPoints?: number;
   dueDate?: { year: number; month: number; day: number }; dueTime?: { hours?: number; minutes?: number };
-  materials?: GMaterial[]; updateTime?: string; creationTime?: string; topicId?: string;
+  materials?: GMaterial[]; updateTime?: string; creationTime?: string; topicId?: string; gradeCategory?: GGradeCategory;
 }
 export interface GMaterial {
   driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } };
@@ -101,7 +102,7 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
 
   const [{ n: existingCount }] = await sql`select count(*)::int as n from courses where user_id = ${userId}`;
   const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
-  const courseRows: { id: string; sourceId: string; isNew: boolean; name: string }[] = [];
+  const courseRows: { id: string; sourceId: string; isNew: boolean; name: string; gradebook?: GGradebook }[] = [];
   let colorIdx = existingCount as number;
   for (const c of gcourses) {
     const [row] = await sql`insert into courses (user_id, source, source_id, name, section, link, color, term, last_seen_at, archived)
@@ -111,7 +112,7 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
       returning id, (xmax = 0) as inserted`;
     if (row.inserted) colorIdx++;
     await sql`insert into grading_policies (course_id, user_id) values (${row.id}, ${userId}) on conflict do nothing`;
-    courseRows.push({ id: row.id, sourceId: c.id, isNew: row.inserted, name: c.name });
+    courseRows.push({ id: row.id, sourceId: c.id, isNew: row.inserted, name: c.name, gradebook: c.gradebookSettings });
   }
   if (gcourses.length) {
     // Classes no longer active in Classroom are archived (kept, with their grades).
@@ -143,13 +144,15 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
 const OPEN_STATES = new Set(['NEW', 'CREATED', 'RECLAIMED_BY_STUDENT']);
 const DONE_STATES = new Set(['TURNED_IN', 'RETURNED']);
 
-async function syncCourse(sql: Sql, userId: string, token: string, course: { id: string; sourceId: string; name: string }, quiet: boolean, stats: SyncStats, d: Deps, tz: string) {
+async function syncCourse(sql: Sql, userId: string, token: string, course: { id: string; sourceId: string; name: string; gradebook?: GGradebook }, quiet: boolean, stats: SyncStats, d: Deps, tz: string) {
   const [works, subs] = await Promise.all([
     allPages<GWork>(`${API}/courses/${course.sourceId}/courseWork?courseWorkStates=PUBLISHED&pageSize=100`, 'courseWork', token, d),
     allPages<GSub>(`${API}/courses/${course.sourceId}/courseWork/-/studentSubmissions?userId=me&pageSize=100`, 'studentSubmissions', token, d),
   ]);
   const subBy = new Map(subs.map(s => [s.courseWorkId, s]));
-  const existing = new Map((await sql`select id, source_id, title, due_at, due_date::text as due_date, status, submission_state, source_removed
+  // The class's grading, straight from its Classroom gradebook when the teacher set one up.
+  const fromClassroom = await applyClassroomSetup(sql, userId, course.id, course.gradebook);
+  const existing = new Map((await sql`select id, source_id, title, due_at, due_date::text as due_date, status, submission_state, source_removed, category_id, category_source
     from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => [r.source_id as string, r]));
   const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
@@ -165,7 +168,8 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
     let assignmentId: string;
     if (!ex) {
       const k = guessKind(w.title, w.workType);
-      const catId = guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+      const given = w.gradeCategory?.id ? fromClassroom.get(w.gradeCategory.id) ?? null : null;
+      const catId = given ?? guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
       const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
       const imp = guessImportance({ title: w.title, kind: k.kind, maxPoints: w.maxPoints, categoryWeight: cw });
       const diff = guessDifficulty({ kind: k.kind, maxPoints: w.maxPoints });
@@ -175,7 +179,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
           due_at, due_date, max_points, category_id, category_source, difficulty, difficulty_source, importance, importance_source,
           est_minutes, est_source, status, completed_at, submission_state, late, last_synced_at, source_updated_at)
         values (${userId}, ${course.id}, 'classroom', ${w.id}, ${w.title.slice(0, 500)}, ${w.description ?? null}, ${w.alternateLink ?? null}, ${sql.json(mats as never)},
-          ${w.workType ?? null}, ${k.kind}, ${due.due_at}, ${due.due_date}, ${w.maxPoints ?? null}, ${catId}, ${catId ? 'auto' : null},
+          ${w.workType ?? null}, ${k.kind}, ${due.due_at}, ${due.due_date}, ${w.maxPoints ?? null}, ${catId}, ${given ? 'classroom' : catId ? 'auto' : null},
           ${diff.value}, 'estimated', ${imp.value}, 'estimated', ${est.minutes}, 'estimated',
           ${turnedIn ? 'done' : 'todo'}, ${turnedIn ? (sub?.updateTime ?? new Date(now).toISOString()) : null}, ${sub?.state ?? null}, ${sub?.late ?? null}, now(), ${w.updateTime ?? null})
         on conflict (user_id, source, source_id) do nothing returning id`;
@@ -199,12 +203,16 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       const wasOpen = !ex.submission_state || OPEN_STATES.has(ex.submission_state);
       const autoDone = turnedIn && wasOpen && ex.status !== 'done';
       const reclaimed = sub?.state === 'RECLAIMED_BY_STUDENT' && ex.submission_state && DONE_STATES.has(ex.submission_state);
+      // The teacher's category for this work, unless the student sorted it themselves.
+      const given = w.gradeCategory?.id ? fromClassroom.get(w.gradeCategory.id) ?? null : null;
+      const recat = given && ex.category_source !== 'student' && (ex.category_id !== given || ex.category_source !== 'classroom');
       await sql`update assignments set title = ${w.title.slice(0, 500)}, description = ${w.description ?? null}, link = ${w.alternateLink ?? null},
           materials = ${sql.json(mats as never)}, work_type = ${w.workType ?? null}, max_points = ${w.maxPoints ?? null},
           due_at = ${due.due_at}, due_date = ${due.due_date}, submission_state = ${sub?.state ?? null}, late = ${sub?.late ?? null},
           source_removed = false, last_synced_at = now(), source_updated_at = ${w.updateTime ?? null}
           ${autoDone ? sql`, status = 'done', completed_at = ${sub?.updateTime ?? new Date(now).toISOString()}` : sql``}
           ${reclaimed ? sql`, status = 'todo', completed_at = null` : sql``}
+          ${recat ? sql`, category_id = ${given}, category_source = 'classroom'` : sql``}
         where id = ${assignmentId}`;
       if (dueChanged || titleChanged || ex.source_removed) stats.updated++;
       if (dueChanged) {

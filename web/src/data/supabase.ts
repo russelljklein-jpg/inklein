@@ -71,7 +71,7 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
     async load(): Promise<Snapshot> {
       if (!uid) await b.currentUser();
       const since = new Date(Date.now() - 60 * 864e5).toISOString();
-      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings] = await Promise.all([
+      const [profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings, docs] = await Promise.all([
         sb.from('profiles').select('*').eq('id', uid!).single().then(r => { if (r.error) throw new BackendError(friendly(r.error)); return r.data; }),
         all('courses'), all('grading_policies'), all('grading_categories'), all('grading_periods'),
         all('assignments'), all('grades'), all('grade_history', q => q.order('at')),
@@ -86,8 +86,9 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
         all('notes'),
         sb.from('user_photos').select('id, user_id, label, thumb, created_at').order('created_at').then(r => r.data ?? []),
         all('class_meetings'),
+        sb.from('course_docs').select('id, course_id, title, url, status, next_at, items, policy_sig, read_at').then(r => r.data ?? []),
       ]);
-      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings } as Snapshot;
+      return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings, docs } as Snapshot;
     },
     async insert(table, row) {
       const { data, error } = await sb.from(table).insert({ ...row, user_id: uid }).select().single();

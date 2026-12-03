@@ -118,13 +118,16 @@ html[data-look="bold"] .loadbar .track, html[data-look="bold"] .loadbar .track i
 @media (min-width: 900px) { .class-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
 .class-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 4px 14px; align-items: center; padding: 16px 12px 16px 20px; border-radius: var(--r-sm);
   background: var(--surface); color: var(--ink); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); text-decoration: none; transition: transform .25s var(--spring), box-shadow .25s; -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur); }
-.class-row:hover { text-decoration: none; transform: translateY(-2px); box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line); }
+.class-row:hover { text-decoration: none; box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line); }
 .class-row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; border-radius: var(--r-sm) 0 0 var(--r-sm); background: var(--c); }
 .class-row .cr-name { font-weight: 700; font-size: var(--t-md); line-height: 1.25; }
 .class-row .cr-name .sem { font-size: 11px; font-weight: 700; color: var(--ink-3); margin-left: 6px; vertical-align: 2px; }
 .class-row .cr-sub { font-size: var(--t-sm); color: var(--ink-2); margin-top: 3px; }
-.class-row .cr-note { font-size: var(--t-xs); margin-top: 4px; font-weight: 650; color: var(--ink-3); }
-.class-row .cr-note.bad { color: var(--bad); }
+.class-row .cr-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--t-xs); margin-top: 4px; font-weight: 600; color: var(--ink-3); }
+.class-row .cr-note .bad { color: var(--bad); font-weight: 700; }
+.cr-src { display: inline-flex; align-items: center; gap: 5px; }
+.cr-src svg { width: 12px; height: 12px; }
+.cr-src.busy svg { animation: js-spin 1.1s linear infinite; }
 .class-row .letter { font: var(--display-weight) 40px/1 var(--font-display); letter-spacing: -.02em; grid-row: 1 / span 3; grid-column: 2; }
 .class-row .letter.none { font: 600 var(--t-sm)/1.2 var(--font); color: var(--ink-3); }
 .class-row > svg { grid-row: 1 / span 3; grid-column: 3; color: var(--ink-3); width: 18px; height: 18px; }
@@ -518,3 +521,20 @@ button.gb-link:hover { color: var(--accent-text); }
   .cal.one .cal-col:first-of-type { border-left-color: var(--line); }
 }
 .cal-dh { z-index: 12; }
+
+/* Where a class's grading came from. Quiet: it reads as a fact, not a task. */
+.setup-line { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--line); font-size: var(--t-sm); color: var(--ink-2); }
+.setup-line .grow { display: grid; gap: 2px; min-width: 0; }
+.setup-line b { color: var(--ink); font-weight: 650; }
+.setup-line .link { white-space: nowrap; align-self: center; }
+.su-ico { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--ink-2); }
+.su-ico svg { width: 13px; height: 13px; }
+.setup-line.classroom .su-ico, .setup-line.syllabus .su-ico { background: var(--good-soft); color: var(--good); }
+.setup-line.reading .su-ico svg { animation: js-spin 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .setup-line.reading .su-ico svg, .cr-src.busy svg { animation: none; } }
+.drive-ask { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin-top: 18px; }
+.drive-ask .grow { display: grid; gap: 3px; min-width: 0; font-size: var(--t-sm); color: var(--ink-2); }
+.drive-ask b { color: var(--ink); font-weight: 650; font-size: var(--t-md); }
+.drive-ask .su-ico { width: 34px; height: 34px; background: var(--accent-soft); color: var(--accent-text); }
+.drive-ask .su-ico svg { width: 17px; height: 17px; }
+@media (max-width: 600px) { .drive-ask { flex-wrap: wrap; } .drive-ask .btn { width: 100%; justify-content: center; } }

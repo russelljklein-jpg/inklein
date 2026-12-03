@@ -3,7 +3,7 @@ import { computed } from '@preact/signals';
 import { calculate, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
 import { SKILL_SYSTEMS, skillGrade, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
-import { assignments, categories, courses, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
+import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
 import type { Assignment, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
 import { dark } from './look';
@@ -106,6 +106,29 @@ export function courseTimeline(courseId: string) {
 export function courseRange(courseId: string) {
   const g = courseGrades.value.get(courseId);
   return g ? range(g.engine, g.items) : null;
+}
+
+/**
+ * Where a class's grading came from, in a few words, and whether Inklein is still setting it up. Shown quietly
+ * beside the grade; the student only acts on it if it looks wrong.
+ */
+export interface Setup { kind: 'classroom' | 'syllabus' | 'yours' | 'reading' | 'estimate' | 'standards' | 'manual'; label: string; detail: string; url?: string | null }
+export function setupOf(courseId: string): Setup {
+  const g = courseGrades.value.get(courseId);
+  const p = g?.policy;
+  if (g?.skills) return { kind: 'standards', label: 'Standards-based', detail: `Scored on the ${g.skills.system.key === 'bio' ? 'Biology' : 'World Language'} department's standards.` };
+  if (p?.method === 'manual') return { kind: 'manual', label: 'Grade you entered', detail: 'You typed in this grade, so Inklein shows it as it is.' };
+  if (p && p.method !== 'unset') {
+    if (p.source === 'classroom') return { kind: 'classroom', label: 'From Google Classroom', detail: "The same categories and weights your teacher's Classroom gradebook uses." };
+    if (p.source === 'extracted') {
+      const d = docs.value.find(x => x.course_id === courseId && x.policy_sig && x.url && x.url === p.document_url) ?? docs.value.find(x => x.course_id === courseId && x.policy_sig);
+      return { kind: 'syllabus', label: 'From the syllabus', detail: d?.title ? `Read from "${d.title}". Inklein checks it for changes.` : 'Read from the class syllabus. Inklein checks it for changes.', url: p.document_url ?? d?.url ?? null };
+    }
+    return { kind: 'yours', label: 'Set up by you', detail: 'You set how this class is graded. Inklein leaves it as you set it.' };
+  }
+  const reading = docs.value.some(x => x.course_id === courseId && (x.status === 'pending' || x.status === 'reading') && (!x.next_at || +new Date(x.next_at) < now.value + 30 * 60_000));
+  if (reading) return { kind: 'reading', label: 'Reading the syllabus', detail: 'Inklein found course documents and is reading them to set up the grading. This usually takes a few minutes.' };
+  return { kind: 'estimate', label: 'Total points', detail: "No grading breakdown turned up in Classroom or the class documents, so this counts every point the same. If your teacher weights categories, upload the syllabus." };
 }
 
 /** What a class is missing, so the student can fill it in where it matters. */

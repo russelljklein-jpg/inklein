@@ -1,7 +1,7 @@
 /** App state. Each collection is a signal; views re-render when the ones they read change. */
 import { batch, computed, signal } from '@preact/signals';
 import type { AuthUser, Backend } from './backend';
-import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting, Course, Folder, Note, UserPhoto, SkillScoreRow, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
+import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting, Course, CourseDoc, Folder, Note, UserPhoto, SkillScoreRow, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
 
 export let backend: Backend;
 export function setBackend(b: Backend) { backend = b; }
@@ -31,6 +31,7 @@ export const skillScores = signal<SkillScoreRow[]>([]);
 export const notes = signal<Note[]>([]);
 export const photos = signal<UserPhoto[]>([]);
 export const meetings = signal<ClassMeeting[]>([]);
+export const docs = signal<CourseDoc[]>([]);
 
 /** The current time. Ticks each minute; tests can pin it with ?now=. */
 export const now = signal(Date.now());
@@ -47,7 +48,7 @@ export function applySnapshot(s: Snapshot) {
     profile.value = s.profile; courses.value = s.courses; policies.value = s.policies; categories.value = s.categories; periods.value = s.periods;
     assignments.value = s.assignments; grades.value = s.grades; history.value = s.history; sessions.value = s.sessions;
     calendars.value = s.calendars; events.value = s.events; integrations.value = s.integrations; runs.value = s.runs;
-    changes.value = s.changes; notifications.value = s.notifications; settings.value = s.settings; folders.value = s.folders ?? []; skillScores.value = s.skillScores ?? []; notes.value = s.notes ?? []; photos.value = s.photos ?? []; meetings.value = s.meetings ?? [];
+    changes.value = s.changes; notifications.value = s.notifications; settings.value = s.settings; folders.value = s.folders ?? []; skillScores.value = s.skillScores ?? []; notes.value = s.notes ?? []; photos.value = s.photos ?? []; meetings.value = s.meetings ?? []; docs.value = s.docs ?? [];
     loaded.value = true; loadError.value = null;
   });
 }
