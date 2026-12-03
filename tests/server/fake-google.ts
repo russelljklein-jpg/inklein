@@ -80,3 +80,40 @@ function json(body: unknown, status = 200) { return new Response(JSON.stringify(
 
 export const work = (courseId: string, id: string, title: string, more: Partial<GWork> = {}): GWork =>
   ({ id, courseId, title, alternateLink: `https://classroom.google.com/c/${courseId}/a/${id}`, workType: 'ASSIGNMENT', updateTime: '2026-11-20T00:00:00Z', ...more });
+
+/** A fake file a teacher shared: a Google Doc, Sheet or Slides file (read by those APIs) or anything else (a PDF). */
+export interface FakeFile { name: string; mimeType: string; text?: string; modifiedTime: string }
+
+/**
+ * Google's Docs, Sheets and Slides APIs over a set of fake files. Returns a Response for their hosts, or null for
+ * any other URL. Asking the wrong API for a file answers 400, the way Google does.
+ */
+export function fakeDocsApis(files: Record<string, FakeFile>, input: RequestInfo | URL): Response | null {
+  const url = new URL(String(input)), p = url.pathname;
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  const wrong = () => json({ error: { code: 400, message: 'This operation is not supported for this document', status: 'FAILED_PRECONDITION' } }, 400);
+  const missing = () => json({ error: { code: 404, message: 'Requested entity was not found.', status: 'NOT_FOUND' } }, 404);
+  let m: RegExpExecArray | null;
+  if (url.host === 'docs.googleapis.com' && (m = /^\/v1\/documents\/([^/]+)$/.exec(p))) {
+    const f = files[decodeURIComponent(m[1])];
+    if (!f) return missing();
+    if (f.mimeType !== 'application/vnd.google-apps.document') return wrong();
+    if (url.searchParams.get('fields') === 'revisionId') return json({ revisionId: f.modifiedTime });
+    return json({ title: f.name, revisionId: f.modifiedTime, body: { content: (f.text ?? '').split('\n').map(l => ({ paragraph: { elements: [{ textRun: { content: l + '\n' } }] } })) } });
+  }
+  if (url.host === 'slides.googleapis.com' && (m = /^\/v1\/presentations\/([^/]+)$/.exec(p))) {
+    const f = files[decodeURIComponent(m[1])];
+    if (!f) return missing();
+    if (f.mimeType !== 'application/vnd.google-apps.presentation') return wrong();
+    if (url.searchParams.get('fields') === 'revisionId') return json({ revisionId: f.modifiedTime });
+    return json({ title: f.name, revisionId: f.modifiedTime, slides: [{ pageElements: [{ shape: { text: { textElements: [{ textRun: { content: f.text ?? '' } }] } } }] }] });
+  }
+  if (url.host === 'sheets.googleapis.com' && (m = /^\/v4\/spreadsheets\/([^/]+)(\/values\/.+)?$/.exec(p))) {
+    const f = files[decodeURIComponent(m[1])];
+    if (!f) return missing();
+    if (f.mimeType !== 'application/vnd.google-apps.spreadsheet') return wrong();
+    if (!m[2]) return json({ properties: { title: f.name }, sheets: [{ properties: { sheetId: 0, title: 'Sheet1' } }] });
+    return json({ values: (f.text ?? '').trim().split('\n').map(r => r.split(',')) });
+  }
+  return null;
+}

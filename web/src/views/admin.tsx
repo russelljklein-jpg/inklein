@@ -53,7 +53,7 @@ export function Admin() {
       <div class="stats">
         <div><b>{c.users}</b><span>accounts</span><small>{c.new7d} new this week</small></div>
         <div><b>{c.active7d}</b><span>active this week</span></div>
-        <div><b>{c.classroom}</b><span>Classroom connected</span><small>{c.calendar} Calendar, {c.drive} Drive</small></div>
+        <div><b>{c.classroom}</b><span>Classroom connected</span><small>{c.calendar} Calendar, {c.drive} Docs</small></div>
         <div class={c.broken ? 'warn' : ''}><b>{c.broken}</b><span>connections need attention</span></div>
         <div class={okRate != null && okRate < 90 ? 'warn' : ''}><b>{okRate == null ? '–' : okRate + '%'}</b><span>syncs OK, last 24 h</span><small>{runs24} runs</small></div>
         <div class={c.errors7d ? 'warn' : ''}><b>{c.errors7d}</b><span>open errors this week</span></div>

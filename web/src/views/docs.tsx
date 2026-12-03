@@ -20,12 +20,15 @@ export const syllabusOn = () => !!(settings.value.features as Record<string, boo
 interface Candidate { fileId: string; title: string; url: string | null; score: number; from: string }
 interface ReadResult { id: string; status: string; proposal: Proposal | null; title: string; url: string | null }
 
+/** A Drive file that isn't a Google Doc, Sheet or Slides (a PDF or Word file): Inklein reads those by upload. */
+const isFile = (url: string | null) => !!url && /drive\.google\.com\/file\/|docs\.google\.com\/file\//.test(url);
+
 function DriveNeeded({ courseId, msg, retry }: { courseId: string; msg: string; retry: () => void }) {
-  const needs = /Connect Google Drive/i.test(msg) || integrationFor('drive')?.status !== 'connected';
+  const needs = /Connect Google/i.test(msg) || integrationFor('drive')?.status !== 'connected';
   return (
     <div class="doc-msg">
       <p>{msg}</p>
-      {needs ? <button class="btn primary" onClick={async () => { await connectGoogle('drive', `/grades/${courseId}`); retry(); }}><Icon name="drive" />Connect Google Drive</button>
+      {needs ? <button class="btn primary" onClick={async () => { await connectGoogle('drive', `/grades/${courseId}`); retry(); }}><Icon name="drive" />Connect Google Docs</button>
         : <button class="btn" onClick={retry}>Try again</button>}
     </div>
   );
@@ -101,10 +104,10 @@ export function SyllabusReader({ courseId, onClose }: { courseId: string; onClos
       {err ? <DriveNeeded courseId={courseId} msg={err} retry={() => setTries(n => n + 1)} /> : files == null ? <p class="small muted">Looking through the class's files…</p> : <>
         {files.length > 0 ? <div class="picklist">{files.map(f => (
           <label key={f.fileId} class="pick"><input type="radio" name="syl" checked={!link.trim() && pick === f.fileId} onChange={() => { setPick(f.fileId); setLink(''); }} />
-            <span class="grow"><b>{f.title}</b>{f.score >= 6 && <span class="badge good" style={{ marginLeft: 6 }}>likely</span>}<br /><small class="faint">{f.from}</small></span></label>
+            <span class="grow"><b>{f.title}</b>{f.score >= 6 && <span class="badge good" style={{ marginLeft: 6 }}>likely</span>}<br /><small class="faint">{isFile(f.url) ? 'PDF or Word file: download it from Classroom and upload it below' : f.from}</small></span></label>
         ))}</div> : <p class="small muted">No files found in this class.</p>}
       </>}
-      <label class="field"><span>Or paste a Google Drive link</span><input class="input" value={link} placeholder="https://docs.google.com/document/d/…" onInput={e => setLink((e.target as HTMLInputElement).value)} /></label>
+      <label class="field"><span>Or paste a link to a Google Doc</span><input class="input" value={link} placeholder="https://docs.google.com/document/d/…" onInput={e => setLink((e.target as HTMLInputElement).value)} /></label>
       {job && busyUpload ? <div class="job-inline"><b>{job.name}</b><JobSteps j={job} /><small class="faint">You can close this. Inklein keeps reading and tells you when it's done.</small></div> :
       <label class="field"><span>Or upload the syllabus</span>
         <input class="input" type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" disabled={busy}

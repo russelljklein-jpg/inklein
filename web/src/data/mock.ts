@@ -269,7 +269,7 @@ function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unkn
     r({ status: 'done', applied: false, added: 2, review: null, found: true });
   }, 1600));
   if (path === '/retime') return { retimed: 0 };
-  if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Drive so Inklein can open course files.');
+  if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Docs and Sheets so Inklein can open course files.');
   if (path === '/candidates') return { files: [
     { fileId: 'f-syllabus-' + c.id, title: `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example', score: 10, from: 'Class materials' },
     { fileId: 'f-expect-' + c.id, title: 'Course Expectations', url: 'https://docs.google.com/document/d/example2', score: 6, from: 'Class materials' },

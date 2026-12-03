@@ -39,8 +39,8 @@ export function Grades({ courseId }: { courseId?: string }) {
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
-          <span class="grow"><b>Let Inklein read your syllabi</b><span>With Google Drive connected, Inklein finds each class's syllabus, sets up its grading and adds dated work by itself. Read-only, and only files shared with you.</span></span>
-          <button class="btn primary" onClick={() => connectGoogle('drive', '/grades')}><Icon name="drive" />Connect Drive</button>
+          <span class="grow"><b>Let Inklein read your syllabi</b><span>With Google Docs connected, Inklein finds each class's syllabus and gradebook, sets up its grading and adds dated work by itself. Read-only, and only files shared with you.</span></span>
+          <button class="btn primary" onClick={() => connectGoogle('drive', '/grades')}><Icon name="drive" />Connect Google Docs</button>
         </div>}
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
           <div class="class-list">
@@ -73,10 +73,10 @@ export function Grades({ courseId }: { courseId?: string }) {
   );
 }
 
-/** Classroom is connected but Drive isn't, so syllabi can't be read. The one thing worth asking for. */
+/** Classroom is connected but Docs isn't, so syllabi can't be read. The one thing worth asking for. */
 const driveMissing = () => syllabusOn() && integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
 
-const SETUP_ICON: Record<Setup['kind'], string> = { classroom: 'check', syllabus: 'doc', yours: 'edit', reading: 'sync', estimate: 'info', standards: 'scale', manual: 'edit' };
+const SETUP_ICON: Record<Setup['kind'], string> = { classroom: 'check', syllabus: 'doc', yours: 'edit', reading: 'sync', estimate: 'info', upload: 'upload', standards: 'scale', manual: 'edit' };
 
 /** Where the grading came from, quietly. Only an estimate offers something to do. */
 function SetupLine({ su, onUpload }: { su: Setup; onUpload: () => void }) {
@@ -85,7 +85,7 @@ function SetupLine({ su, onUpload }: { su: Setup; onUpload: () => void }) {
       <span class="su-ico"><Icon name={SETUP_ICON[su.kind]} /></span>
       <span class="grow"><b>{su.label}</b><span>{su.detail}</span></span>
       {su.url && <a class="link" href={su.url} target="_blank" rel="noopener">Open it</a>}
-      {su.kind === 'estimate' && syllabusOn() && <button class="link" onClick={onUpload}>Upload the syllabus</button>}
+      {(su.kind === 'estimate' || su.kind === 'upload') && syllabusOn() && <button class="link" onClick={onUpload}>Upload the syllabus</button>}
     </div>
   );
 }

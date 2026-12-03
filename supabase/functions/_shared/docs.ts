@@ -7,7 +7,8 @@
  */
 import { unzipSync, strFromU8 } from 'fflate';
 import { logError, type Sql } from './db.ts';
-import { accessToken, allPages, gbytes, gfetch, GoogleError, gtext, type Deps } from './google.ts';
+import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
+import { kindOfUrl, NotGoogleFile, readGoogle, revisionOf } from './gdocs.ts';
 import { optEnv } from './env.ts';
 import { deadlinesFor } from './classtimes.ts';
 import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from './ai.ts';
@@ -19,7 +20,6 @@ import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { googleFileOf, gradebookScore, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind, similarity } from './core/work.ts';
 
-const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const CLASSROOM = 'https://classroom.googleapis.com/v1';
 const MAX_BYTES = 15_000_000;
 const MAX_TEXT = 80_000;
@@ -35,7 +35,7 @@ async function course(sql: Sql, userId: string, courseId: string) {
 
 async function needDrive(sql: Sql, userId: string) {
   const [i] = await sql`select status from integrations where user_id = ${userId} and service = 'drive'`;
-  if (!i || i.status !== 'connected') throw new HttpError(409, 'Connect Google Drive so Inklein can open course files.');
+  if (!i || i.status !== 'connected') throw new HttpError(409, 'Connect Google Docs and Sheets so Inklein can open course files.');
 }
 
 type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } }; link?: { url: string; title?: string } };
@@ -102,7 +102,10 @@ async function adoptGradebook(sql: Sql, userId: string, c: { id: string; gradebo
     sheet ? 'Inklein checks it on every sync and fills in grades Classroom doesn\'t have.' : 'It\'s linked on the class page. Grades from that site can be pasted in.', `/grades/${c.id}`, `gradebook:found:${c.id}:${best.url.slice(0, 200)}`);
 }
 
-interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string }
+interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string; rev?: string }
+
+/** A PDF or Word file in Drive: Inklein can't open it without the read-any-file Drive permission, so it's uploaded instead. */
+export const UPLOAD_IT = 'This is a PDF or Word file, which Inklein can\'t open from Drive. Download it from Classroom and upload it here.';
 
 /** The document's contents in a form Gemini can take: plain text, or the PDF itself. */
 /**
@@ -119,18 +122,9 @@ export async function pdfText(bytes: Uint8Array): Promise<string | null> {
   } catch { return null; }
 }
 
-async function readFile(fileId: string, token: string, d: Deps): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
-  const meta = await gfetch<FileMeta>(`${DRIVE}/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,webViewLink,modifiedTime&supportsAllDrives=true`, token, d);
-  const id = encodeURIComponent(fileId);
-  const m = meta.mimeType;
-  if (m === 'application/vnd.google-apps.document' || m === 'application/vnd.google-apps.presentation')
-    return { meta, text: await gtext(`${DRIVE}/${id}/export?mimeType=text/plain`, token, d) };
-  if (m === 'application/vnd.google-apps.spreadsheet') return { meta, text: await gtext(`${DRIVE}/${id}/export?mimeType=text/csv`, token, d) };
-  if (m === 'application/pdf') { const pdf = await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES); return { meta, pdf, text: await pdfText(pdf) ?? undefined }; }
-  if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-    return { meta, text: docxText(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
-  if (m.startsWith('text/')) return { meta, text: new TextDecoder().decode(await gbytes(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, token, d, MAX_BYTES)) };
-  throw new HttpError(422, 'Inklein can read Google Docs, PDFs, Word files and Slides. This file is a different kind.');
+async function readFile(fileId: string, token: string, d: Deps, url?: string | null): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
+  const g = await readGoogle(fileId, kindOfUrl(url), token, d);
+  return { meta: { id: g.id, name: g.name, mimeType: 'google/' + g.kind, webViewLink: url ?? g.url, rev: g.rev }, text: g.text };
 }
 
 /** The text of a Word (.docx) file. Table rows stay on one line, cells separated by tabs. */
@@ -348,9 +342,11 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
   const c = await course(sql, userId, courseId);
   await needDrive(sql, userId);
   const token = await accessToken(sql, userId, d);
+  const [seen] = await sql`select url from course_docs where course_id = ${courseId} and file_id = ${fileId} and url is not null limit 1`;
   let doc;
-  try { doc = await readFile(fileId, token, d); }
+  try { doc = await readFile(fileId, token, d, seen?.url ?? null); }
   catch (e) {
+    if (e instanceof NotGoogleFile) throw new HttpError(422, UPLOAD_IT);
     if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Inklein can\'t open that file. It may not be shared with you.');
     throw e;
   }
@@ -534,10 +530,10 @@ export async function docStatus(sql: Sql, userId: string): Promise<{ reading: nu
  * and re-reads an edited one immediately; the background check spaces re-reads out.
  */
 export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?: number; until: number; now?: boolean }): Promise<number> {
-  const due = await sql`select cd.id, cd.user_id, cd.file_id, cd.read_modified, cd.read_at, cd.items, cd.policy_sig from course_docs cd
+  const due = await sql`select cd.id, cd.user_id, cd.file_id, cd.url, cd.read_rev, cd.read_at, cd.items, cd.policy_sig from course_docs cd
     join integrations i on i.user_id = cd.user_id and i.service = 'drive' and i.status = 'connected'
     join courses c on c.id = cd.course_id and not c.archived
-    where cd.status in ('read', 'skip') and not starts_with(cd.file_id, 'upload:') and (${!!o.now} or coalesce(cd.check_at, now()) <= now())
+    where cd.status in ('read', 'skip') and not starts_with(cd.file_id, 'upload:') and not cd.needs_upload and (${!!o.now} or coalesce(cd.check_at, now()) <= now())
       ${o.userId ? sql`and cd.user_id = ${o.userId}` : sql``}
     order by cd.check_at nulls first limit ${o.limit ?? 60}`;
   const tokens = new Map<string, string>();
@@ -546,25 +542,26 @@ export async function checkDocs(sql: Sql, d: Deps, o: { userId?: string; limit?:
     if (Date.now() > o.until - 15_000) break;
     try {
       if (!tokens.has(doc.user_id)) tokens.set(doc.user_id, await accessToken(sql, doc.user_id, d));
-      const m = await gfetch<{ modifiedTime?: string }>(`${DRIVE}/${encodeURIComponent(doc.file_id)}?fields=modifiedTime&supportsAllDrives=true`, tokens.get(doc.user_id)!, d);
-      const mod = m.modifiedTime ? new Date(m.modifiedTime) : null;
+      const rev = await revisionOf(doc.file_id, kindOfUrl(doc.url), tokens.get(doc.user_id)!, d);
       const useful = (doc.items ?? 0) > 0 || !!doc.policy_sig;
-      if (mod && (!doc.read_modified || +mod > +new Date(doc.read_modified))) {
+      if (doc.read_rev && rev !== doc.read_rev) {
         const soonest = !o.now && doc.read_at ? +new Date(doc.read_at) + REREAD_GAP_MIN * 60_000 : 0;   // a teacher typing doesn't cost a read per keystroke
-        await sql`update course_docs set status = 'pending', modified_at = ${mod}, next_at = ${new Date(Math.max(Date.now(), soonest))}, updated_at = now() where id = ${doc.id}`;
+        await sql`update course_docs set status = 'pending', seen_rev = ${rev}, modified_at = now(), next_at = ${new Date(Math.max(Date.now(), soonest))}, updated_at = now() where id = ${doc.id}`;
         changed++;
       } else {
-        await sql`update course_docs set modified_at = ${mod}, check_at = now() + make_interval(mins => ${useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), updated_at = now() where id = ${doc.id}`;
+        // First check since revisions were tracked: this is the version that was read.
+        await sql`update course_docs set seen_rev = ${rev}, read_rev = coalesce(read_rev, ${rev}), check_at = now() + make_interval(mins => ${useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), updated_at = now() where id = ${doc.id}`;
       }
     } catch (e) {
       if (e instanceof GoogleError && e.kind === 'auth') { tokens.delete(doc.user_id); continue; }
+      if (e instanceof NotGoogleFile) { await sql`update course_docs set needs_upload = true, check_at = null, updated_at = now() where id = ${doc.id}`; continue; }
       await sql`update course_docs set check_at = now() + interval '1 day', last_error = ${(e as Error).message.slice(0, 500)}, updated_at = now() where id = ${doc.id}`;
     }
   }
   return changed;
 }
 
-type Doc = { id: string; course_id: string; user_id: string; file_id: string; title: string | null; attempts: number; policy_sig: string | null; read_at: string | null; items: number };
+type Doc = { id: string; course_id: string; user_id: string; file_id: string; url: string | null; score: number; title: string | null; attempts: number; policy_sig: string | null; read_at: string | null; items: number };
 type Budget = { docs: number; geminiDown: boolean; why: string };
 
 /**
@@ -586,7 +583,7 @@ export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?:
           and (starts_with(x.file_id, 'upload:') or exists (select 1 from integrations i where i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'))
           ${o.userId ? sql`and x.user_id = ${o.userId}` : sql``} ${o.docId ? sql`and x.id = ${o.docId}` : sql``}
         order by x.score desc, x.next_at limit 1 for update of x skip locked)
-      returning cd.id, cd.course_id, cd.user_id, cd.file_id, cd.title, cd.attempts, cd.policy_sig, cd.read_at, cd.items`;
+      returning cd.id, cd.course_id, cd.user_id, cd.file_id, cd.url, cd.score, cd.title, cd.attempts, cd.policy_sig, cd.read_at, cd.items`;
     if (!doc) break;
     out.ran++;
     try {
@@ -606,8 +603,9 @@ export async function runDocJobs(sql: Sql, d: Deps, o: { until: number; userId?:
 async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budget): Promise<{ applied?: string; added?: number }> {
   const userId = doc.user_id;
   const upload = doc.file_id.startsWith('upload:');
+  let rev: string | null = null;
   const done = (o: { status: 'read' | 'skip'; modified: string | null; useful: boolean; items?: number; sig?: string | null }) =>
-    sql`update course_docs set status = ${o.status}, read_modified = ${o.modified}, modified_at = coalesce(${o.modified}, modified_at), read_at = now(),
+    sql`update course_docs set status = ${o.status}, read_modified = ${o.modified}, modified_at = coalesce(${o.modified}, modified_at), read_rev = ${rev}, seen_rev = coalesce(${rev}, seen_rev), read_at = now(),
       check_at = now() + make_interval(mins => ${upload ? 525600 : o.useful ? WATCH_USEFUL_MIN : WATCH_OTHER_MIN}), attempts = 0, last_error = null, locked_until = null,
       items = ${o.items ?? 0}, policy_sig = coalesce(${o.sig ?? null}, policy_sig), updated_at = now() where id = ${doc.id}`;
   const later = (minutes: number, err: string, busy: boolean) =>
@@ -618,13 +616,21 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
   if (!c || c.archived) { await done({ status: 'skip', modified: null, useful: false }); return {}; }
 
   let file: Awaited<ReturnType<typeof readFile>>;
-  try { file = upload ? await readUpload(sql, userId, doc.file_id.slice(7)) : await readFile(doc.file_id, await accessToken(sql, userId, d), d); }
+  try { file = upload ? await readUpload(sql, userId, doc.file_id.slice(7)) : await readFile(doc.file_id, await accessToken(sql, userId, d), d, doc.url); }
   catch (e) {
     if (e instanceof GoogleError && e.kind === 'auth') throw e;
+    if (e instanceof NotGoogleFile) {
+      // A PDF or Word file. If it looks like the syllabus, ask for it once; Inklein reads uploads the same way.
+      await sql`update course_docs set status = 'skip', needs_upload = true, read_at = now(), check_at = null, locked_until = null, updated_at = now() where id = ${doc.id}`;
+      if (doc.score >= MIN_SCORE) await notify(sql, userId, 'syllabus', `Upload the syllabus for ${c.name}`,
+        `"${doc.title ?? 'A course document'}" is a PDF or Word file. Download it from Classroom and upload it so Inklein can set up grading and dates.`, `/grades/${c.id}`, `syllabus:upload:${doc.id}`);
+      return {};
+    }
     await done({ status: 'skip', modified: null, useful: false });   // not shared with the student, deleted, or a kind Inklein can't read
     return {};
   }
   const meta = file.meta, modified = meta.modifiedTime ?? null;
+  rev = meta.rev ?? null;
   const text = file.text?.trim() ?? null;
   const [{ score }] = await sql`select score from course_docs where id = ${doc.id}`;
   const strong = score >= MIN_SCORE;   // titled like a syllabus or schedule; anything else must show it in its text
@@ -887,12 +893,9 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
   const token = await accessToken(sql, userId, d);
   let text: string, title = 'Teacher\'s gradebook';
   try {
-    const meta = await gfetch<FileMeta>(`${DRIVE}/${f.id}?fields=id,name,mimeType&supportsAllDrives=true`, token, d);
-    title = meta.name;
-    if (meta.mimeType === 'application/vnd.google-apps.spreadsheet')
-      text = await gtext(f.gid ? `https://docs.google.com/spreadsheets/d/${f.id}/export?format=csv&gid=${f.gid}` : `${DRIVE}/${f.id}/export?mimeType=text/csv`, token, d);
-    else if (meta.mimeType === 'application/vnd.google-apps.document') text = await gtext(`${DRIVE}/${f.id}/export?mimeType=text/plain`, token, d);
-    else throw new HttpError(422, 'That link isn\'t a Google Sheet or Doc.');
+    if (f.kind !== 'sheet' && f.kind !== 'doc') throw new HttpError(422, 'That link isn\'t a Google Sheet or Doc.');
+    const g = await readGoogle(f.id, f.kind, token, d, f.gid);
+    title = g.name; text = g.text;
   } catch (e) {
     if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Inklein can\'t open that sheet. Your teacher may not have shared it with your account.');
     throw e;

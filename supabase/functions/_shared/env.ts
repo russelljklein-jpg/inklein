@@ -28,7 +28,13 @@ export const SCOPES = {
     'https://www.googleapis.com/auth/calendar.readonly',
     'https://www.googleapis.com/auth/calendar.app.created',
   ],
-  drive: ['https://www.googleapis.com/auth/drive.readonly'],
+  // Google Docs, Sheets and Slides, read-only (named 'drive' for history). Not Drive's read-any-file scope, which is
+  // "restricted" and needs a paid yearly security audit; a PDF or Word file is uploaded instead.
+  drive: [
+    'https://www.googleapis.com/auth/documents.readonly',
+    'https://www.googleapis.com/auth/spreadsheets.readonly',
+    'https://www.googleapis.com/auth/presentations.readonly',
+  ],
 } as const;
 export type Service = 'classroom' | 'calendar' | 'drive';
 export const SERVICES: Service[] = ['classroom', 'calendar', 'drive'];

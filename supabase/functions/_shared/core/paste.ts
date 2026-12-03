@@ -145,11 +145,12 @@ export function parseSheet(csv: string): Pasted[] {
 }
 
 /** The file id (and tab) in a Google Sheets/Docs/Drive link, or null for any other website. */
-export function googleFileOf(url: string | null | undefined): { id: string; gid: string | null; kind: 'sheet' | 'doc' | 'file' } | null {
+export function googleFileOf(url: string | null | undefined): { id: string; gid: string | null; kind: 'sheet' | 'doc' | 'slides' | 'file' } | null {
   if (!url) return null;
   let m = url.match(/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/);
   if (m) { const g = url.match(/[#&?]gid=(\d+)/); return { id: m[1], gid: g ? g[1] : null, kind: 'sheet' }; }
   if ((m = url.match(/docs\.google\.com\/document\/d\/([\w-]{20,})/))) return { id: m[1], gid: null, kind: 'doc' };
+  if ((m = url.match(/docs\.google\.com\/presentation\/d\/([\w-]{20,})/))) return { id: m[1], gid: null, kind: 'slides' };
   if ((m = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]{20,})/))) return { id: m[1], gid: null, kind: 'file' };
   return null;
 }

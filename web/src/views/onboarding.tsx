@@ -26,7 +26,7 @@ export function SignIn() {
           <Icon name="google" />{busy ? 'Opening Google…' : 'Continue with Google'}
         </button>
         {err && <Callout tone="bad">{err}</Callout>}
-        <p class="xs faint">Signing in shares only your name and email. Next, you connect Classroom, Calendar and Drive so Inklein can set everything up.</p>
+        <p class="xs faint">Signing in shares only your name and email. Next, you connect Classroom, Calendar and Docs so Inklein can set everything up.</p>
         <a class="link small" href={import.meta.env.BASE_URL + 'demo/'}>Try the demo with sample data</a>
         <p class="xs faint"><a href={import.meta.env.BASE_URL + 'privacy.html'}>Privacy Policy</a>, <a href={import.meta.env.BASE_URL + 'terms.html'}>Terms of Service</a></p>
       </div>
@@ -63,7 +63,7 @@ export function Onboarding() {
     </div>
   );
 }
-const NAMES: Record<string, string> = { classroom: 'Classroom', calendar: 'Calendar', drive: 'Drive' };
+const NAMES: Record<string, string> = { classroom: 'Classroom', calendar: 'Calendar', drive: 'Docs and Sheets' };
 const list = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
 function About({ next }: { next: () => void }) {
@@ -93,7 +93,7 @@ function Connect({ err, missed, next, skip }: { err: string | null; missed: stri
       <div class="stack" style={{ gap: 6 }}><h1>Connect Google</h1><p class="muted">Inklein builds everything from your school Google account: classes, assignments, grades, syllabi and your calendar. There's nothing to type in.</p></div>
       <div class="card pad perms">
         <div><Icon name="classroom" /><span><b>Classroom</b><small>Reads your classes, assignments, materials and your own grades. Can't see classmates' work, post, or turn anything in.</small></span></div>
-        <div><Icon name="drive" /><span><b>Drive</b><small>Opens the syllabus and course expectations your teachers share, to set up grading and add due dates. Nothing else is read.</small></span></div>
+        <div><Icon name="drive" /><span><b>Docs and Sheets</b><small>Opens the syllabi, course expectations and gradebooks your teachers post, when they're Google Docs, Sheets or Slides. Read-only, and Inklein opens only what's in your classes.</small></span></div>
         <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
         <p class="xs faint">Course documents are read only to set up grading and due dates. Your grades and name are never sent anywhere. Disconnect any part in Settings.</p>
       </div>
@@ -131,7 +131,7 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
   const work = assignments.value.filter(a => !a.hidden).length;
   const graded = grades.value.filter(g => g.state === 'graded').length;
   const kinds = courses.map(c => setupOf(c.id).kind);
-  const setUp = kinds.filter(k => k !== 'estimate' && k !== 'reading').length;
+  const setUp = kinds.filter(k => k !== 'estimate' && k !== 'reading' && k !== 'upload').length;
   const reading = docs.value.filter(d => d.status === 'pending' || d.status === 'reading').length;
   const docsRead = docs.value.filter(d => d.status === 'read').length;
   const times = new Set(meetings.value.map(m => m.course_id)).size;

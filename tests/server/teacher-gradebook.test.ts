@@ -1,7 +1,7 @@
 // Teachers' gradebooks: found in the class, read on sync, grades filled in (fake Google, real Postgres; `npm run test:db` first).
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FakeGoogle, work } from './fake-google';
+import { FakeGoogle, fakeDocsApis, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
 import { checkGradebooks, discoverDocs } from '../../supabase/functions/_shared/docs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
@@ -23,12 +23,8 @@ g.fetch = async (input, init = {}) => {
   if ((m = /^\/v1\/courses\/([^/]+)\/courseWorkMaterials$/.exec(p))) return reply({ courseWorkMaterial: m[1] === 'bio'
     ? [{ title: 'Class links', materials: [{ link: { url: `https://docs.google.com/spreadsheets/d/${SHEET}/edit#gid=0`, title: 'Period 3 Grades' } }, { link: { url: 'https://docs.google.com/spreadsheets/d/1RubricSheetxxxxxxxxxxxxxxxx/edit', title: 'Lab rubric' } }] }] : [] });
   if ((m = /^\/v1\/courses\/([^/]+)\/announcements$/.exec(p))) return reply({ announcements: m[1] === 'eng' ? [{ text: 'Grades are posted on Veracross: https://portals.veracross.com/school/student' }] : [] });
-  if ((m = /^\/drive\/v3\/files\/([^/]+)(\/export)?$/.exec(p))) {
-    if (decodeURIComponent(m[1]) !== SHEET) return reply({ error: { message: 'File not found' } }, 404);
-    if (m[2]) return new Response(csv, { status: 200 });
-    return reply({ id: SHEET, name: 'Period 3 Grades', mimeType: 'application/vnd.google-apps.spreadsheet' });
-  }
-  if (url.host === 'docs.google.com' && p.includes('/export')) return new Response(csv, { status: 200 });
+  const api = fakeDocsApis({ [SHEET]: { name: 'Period 3 Grades', mimeType: 'application/vnd.google-apps.spreadsheet', text: csv, modifiedTime: '1' } }, input);
+  if (api) return api;
   return base(input, init);
 };
 const cid = async (sid: string) => (await q`select id from courses where user_id = ${U} and source_id = ${sid}`)[0].id as string;

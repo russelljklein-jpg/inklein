@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FakeGoogle, work } from './fake-google';
+import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
 import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs, sortUncategorized, uploadDoc } from '../../supabase/functions/_shared/docs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
@@ -29,7 +29,7 @@ Final Exam – 25%`;
 const AT_NYC = readFileSync(new URL('./fixtures/at-nyc-course-expectations.txt', import.meta.url), 'utf8');
 const HIST = 'f-hist-0000000000000000000';
 
-const files: Record<string, { name: string; mimeType: string; text?: string; modifiedTime: string }> = {
+const files: Record<string, FakeFile> = {
   'f-drv': { name: 'Driver Education Syllabus', mimeType: 'application/vnd.google-apps.document', text: DRIVER_ED, modifiedTime: '2026-09-01T00:00:00Z' },
   'f-notes': { name: 'Unit 1 Notes', mimeType: 'application/vnd.google-apps.document', text: 'Chapter 1 vocabulary.', modifiedTime: '2026-09-01T00:00:00Z' },
   'f-chem': { name: 'Chemistry Course Info', mimeType: 'application/pdf', modifiedTime: '2026-09-01T00:00:00Z' },
@@ -68,13 +68,8 @@ g.fetch = async (input, init = {}) => {
   }
   if ((m = /^\/v1\/courses\/([^/]+)\/courseWorkMaterials$/.exec(p))) return reply({ courseWorkMaterial: mats[m[1]] ?? [] });
   if ((m = /^\/v1\/courses\/([^/]+)\/announcements$/.exec(p))) return reply({ announcements: anns[m[1]] ?? [] });
-  if ((m = /^\/drive\/v3\/files\/([^/]+)(\/export)?$/.exec(p))) {
-    const f = files[decodeURIComponent(m[1])];
-    if (!f) return reply({ error: { message: 'File not found' } }, 404);
-    if (m[2]) return new Response(f.text ?? '', { status: 200 });
-    if (url.searchParams.get('alt') === 'media') return new Response(new Uint8Array([37, 80, 68, 70, 45, 49]), { status: 200 });
-    return reply({ id: m[1], name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, webViewLink: `https://drive.google.com/file/d/${m[1]}/view` });
-  }
+  const api = fakeDocsApis(files, input);
+  if (api) return api;
   return base(input, init);
 };
 const run = () => runDocJobs(sql, g.deps(), { until: Date.now() + 120_000, userId: U });
@@ -141,10 +136,12 @@ describe('course documents', () => {
     expect(await cats('drv')).toEqual([['Attendance', 25], ['Class Participation', 25], ['Midterm Exam', 25], ['Final Exam', 25]]);
     expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
     expect(geminiCalls).not.toContain('gemini-2.5-pro');
-    // Driver Ed has no dates, so it's done. The course expectations have a schedule and the PDF needs Gemini: both wait.
+    // Driver Ed has no dates, so it's done. The course expectations have a schedule and wait for Gemini.
     expect(await doc('f-drv')).toMatchObject({ status: 'read' });
     expect(await doc(HIST)).toMatchObject({ status: 'pending', attempts: 1 });
-    expect(await doc('f-chem')).toMatchObject({ status: 'pending', attempts: 1 });
+    // Chemistry's is a PDF in Drive: without Drive's read-anything permission it can't be opened, so the student is asked to upload it, once.
+    expect(await doc('f-chem')).toMatchObject({ status: 'skip', needs_upload: true });
+    expect(await titles()).toContain('Upload the syllabus for Chemistry');
     expect((await policy('chem')).method).toBe('unset');
   });
 
@@ -153,15 +150,13 @@ describe('course documents', () => {
     geminiCalls.length = 0;
     await q`update course_docs set next_at = now() where user_id = ${U}`;
     byDoc['Course Expectations'] = [answer(histAnswer())];
-    byDoc['Chemistry Course Info'] = [{ status: 503, body: { error: { message: 'overloaded' } } },
-      answer({ isGradingDocument: true, method: 'weighted', missing: 'zero', items: [], categories: [{ name: 'Tests', weight: 60 }, { name: 'Labs', weight: 40 }] })];
     const r = await run();
-    expect(r.applied).toEqual(['Chemistry']);
+    expect(r.applied).toEqual([]);
+    expect(await doc('f-chem')).toMatchObject({ status: 'skip', needs_upload: true });   // never retried: it waits for an upload
     expect(await work_('hist')).toEqual([
       ['Source Paper #3', '2026-12-17', 'shown'], ['Film memo', '2027-01-12', 'shown'], ['Presentations', '2027-01-14', 'shown'], ['Presentations', '2027-01-15', 'shown']]);
     expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
-    expect(await cats('chem')).toEqual([['Tests', 60], ['Labs', 40]]);
-    expect(await titles()).toEqual(expect.arrayContaining(['Added 4 assignments to AT New York City in US History', 'Grading set up: Chemistry']));
+    expect(await titles()).toEqual(expect.arrayContaining(['Added 4 assignments to AT New York City in US History']));
     expect(await doc(HIST)).toMatchObject({ status: 'read', items: 5 });
   });
 

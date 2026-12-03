@@ -104,7 +104,9 @@ export interface Change { id: number; assignment_id: string | null; course_id: s
 export interface Notification { id: string; kind: string; title: string; body: string | null; url: string | null; created_at: string; read_at: string | null }
 
 /** A course document Inklein found (syllabus, schedule) and its reading state. Read-only for the student. */
-export interface CourseDoc { id: string; course_id: string; title: string | null; url: string | null; status: 'pending' | 'reading' | 'read' | 'skip'; next_at: string | null; items: number; policy_sig: string | null; read_at: string | null }
+export interface CourseDoc { id: string; course_id: string; title: string | null; url: string | null; status: 'pending' | 'reading' | 'read' | 'skip'; next_at: string | null; items: number; policy_sig: string | null; read_at: string | null;
+  /** A PDF or Word file in the class that looks like the syllabus: it has to be uploaded to be read. */
+  needs_upload?: boolean; score?: number }
 
 export interface Snapshot {
   profile: Profile;

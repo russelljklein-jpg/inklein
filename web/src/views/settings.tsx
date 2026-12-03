@@ -30,7 +30,7 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
         {onClose && <button class="hero-close" onClick={onClose} aria-label="Close settings"><Icon name="close" /><span>Done</span></button>}
       </Hero>
       <div class="page">
-      {q.get('connected') && <div style={{ marginTop: 16 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'Google Drive.'}</Callout></div>}
+      {q.get('connected') && <div style={{ marginTop: 16 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'Google Docs and Sheets.'}</Callout></div>}
       {q.get('error') && <div style={{ marginTop: 16 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
       <div class="settings">
         <nav aria-label="Settings sections">{SECTIONS.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={section === k ? 'page' : undefined}>{l}</a>)}{profile.value?.role === 'admin' && <a href={href('/admin')}>Admin</a>}</nav>
@@ -88,7 +88,7 @@ function ProfileSec() {
 const SERVICE_INFO: Record<Service, { name: string; icon: string; reads: string }> = {
   classroom: { name: 'Google Classroom', icon: 'classroom', reads: 'Reads your classes, assignments, due dates, attached materials, and your own submissions and grades. It can\'t see classmates or change anything in Classroom.' },
   calendar: { name: 'Google Calendar', icon: 'calendar', reads: 'Reads events from the calendars you choose so plans fit around them. Writes only to a separate “Inklein study plan” calendar it creates.' },
-  drive: { name: 'Google Drive', icon: 'drive', reads: 'Reads course documents like syllabi that are shared with you, to find grading policies and assignment dates. Never edits or deletes files.' },
+  drive: { name: 'Google Docs and Sheets', icon: 'drive', reads: 'Reads the Docs, Sheets and Slides your teachers share, like syllabi and gradebooks, to set up grading, add dates and fill in grades. Never edits anything. A PDF syllabus gets uploaded instead.' },
 };
 const STATUS_TEXT: Record<string, string> = { connected: 'Connected', awaiting: 'Waiting for you to finish', expired: 'Access expired', restricted: 'Blocked by your school', failing: 'Having trouble', disconnected: 'Not connected' };
 

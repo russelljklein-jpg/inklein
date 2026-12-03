@@ -36,6 +36,7 @@ const P: Record<string, string> = {
   scale: 'M12 4v16M5 8h14M5 8l-3 7h6zM19 8l-3 7h6zM8 20h8',
   move: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  upload: 'M12 20V8M7 13l5-5 5 5M5 4h14',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11',
   edit: 'M4 20h4l11-11-4-4L4 16zM14 6l4 4',
   play: 'M8 5v14l11-7z',
