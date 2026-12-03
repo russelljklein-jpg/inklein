@@ -48,7 +48,7 @@ export function Icon({ name, class: cls }: { name: string; class?: string }) {
     <svg viewBox="0 0 24 24" class={cls} aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.4h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.8 3.3-8.1z" /><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.5-2.7c-1 .7-2.3 1.1-3.8 1.1-2.9 0-5.4-2-6.3-4.7H2.1v2.8A11 11 0 0 0 12 23z" /><path fill="#FBBC05" d="M5.7 14a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 9.9z" /><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1A11 11 0 0 0 2.1 7l3.6 2.8C6.6 7.3 9.1 5.4 12 5.4z" /></svg>
   );
   if (name === 'logo') return (
-    <svg viewBox="8 8 48 48" class={cls} aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M46.17 52 L33.41 34.41 L46.17 19.92 L46.17 12 L40.89 12 L25.03 30 L25.03 12 L17.53 12 L17.53 52 L25.03 52 L25.03 43.92 L27.58 41.02 L35.54 52 Z" /></svg>
+    <svg viewBox="8 8 48 48" class={cls} aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M15.55 12.00 L23.77 12.00 L23.77 34.40 L48.45 12.00 L48.45 23.20 L38.58 32.00 L47.13 52.00 L37.92 52.00 L31.90 37.96 L23.77 45.20 L23.77 52.00 L15.55 52.00 Z" /></svg>
   );
   return <svg viewBox="0 0 24 24" class={cls} fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={P[name] ?? P.info} /></svg>;
 }
