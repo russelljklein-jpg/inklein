@@ -19,9 +19,9 @@ export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: nu
 
 export const THEMES: Record<LookName, { name: string; blurb: string; accent: string }> = {
   bold: { name: 'Bold', blurb: 'Big condensed type and solid color blocks.', accent: '#9e1631' },
-  glass: { name: 'Glass', blurb: 'Frosted layers over a color photo.', accent: '#8c1d3a' },
-  classic: { name: 'Classic', blurb: 'A black-and-white photo and serif headings.', accent: '#7a1a30' },
-  data: { name: 'Data', blurb: 'Dense rows, more on screen, quiet color.', accent: '#2252c9' },
+  glass: { name: 'Glass', blurb: 'Frosted layers over a color photo.', accent: '#9e1631' },
+  classic: { name: 'Classic', blurb: 'A black-and-white photo and serif headings.', accent: '#9e1631' },
+  data: { name: 'Data', blurb: 'Dense rows, more on screen, quiet color.', accent: '#9e1631' },
 };
 
 export interface Photo { id: string; label: string; pos: string }
