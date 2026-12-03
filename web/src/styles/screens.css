@@ -577,3 +577,15 @@ button.gb-link:hover { color: var(--accent-text); }
 .signout-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 22px; padding: 16px 2px 4px; border-top: 1px solid var(--line); }
 .maint.offline { background: var(--surface-2); color: var(--ink-2); font-weight: 550; }
 .maint.offline svg { color: var(--ink-3); }
+/* Task panel: the plan up front; grade edits and rarer settings one tap away. */
+.grade-now { font-size: var(--t-sm); font-weight: 650; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.grade-edit > summary, .more-sec > summary { cursor: pointer; list-style: none; display: inline-flex; margin-top: 2px; }
+.grade-edit > summary::-webkit-details-marker, .more-sec > summary::-webkit-details-marker { display: none; }
+.grade-edit[open] > summary, .more-sec[open] > summary { margin-bottom: 6px; }
+.more-sec > summary { font-size: var(--t-sm); }
+/* Settings: the rarer look controls fold away. */
+details.fine > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
+details.fine > summary::-webkit-details-marker { display: none; }
+details.fine > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(45deg); transition: transform .25s var(--ease); }
+details.fine[open] > summary::after { transform: rotate(225deg); }
+details.fine[open] > summary { margin-bottom: 8px; }

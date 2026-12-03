@@ -106,6 +106,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const gb = c.gradebook_url;
   const su = setupOf(courseId);
   const hasWork = assignments.value.some(a => a.course_id === courseId);
+  const hasCats = g.engine.categories.length > 0;
   // Everything a student might need if something looks wrong, in one place. Nothing here is needed otherwise.
   const fixMenu = (e: MouseEvent) => openMenu(e, [
     { heading: true, label: 'If something looks wrong' },
@@ -145,7 +146,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
         {!items.length ? <Empty title={hasWork ? 'Nothing graded yet' : 'No work in Classroom yet'}>{hasWork ? 'Grades show up here as your teacher enters them in Classroom.' : 'Assignments show up here when your teacher posts them, or when Inklein finds them in the syllabus.'}</Empty> : (
           <div class="card" style={{ overflow: 'hidden' }}>
             <table class="tbl">
-              <thead><tr><th>Assignment</th><th class="r">Score</th><th class="r">%</th><th class="hide-sm">Category</th><th class="hide-sm">Date</th><th>Status</th><th class="r"><span class="sr">Classroom</span></th></tr></thead>
+              <thead><tr><th>Assignment</th><th class="r">Score</th><th class="r">%</th>{hasCats && <th class="hide-sm">Category</th>}<th class="hide-sm">Date</th><th><span class="sr">Status</span></th><th class="r"><span class="sr">Classroom</span></th></tr></thead>
               <tbody>
                 {[...items].reverse().map(it => {
                   const a = aById.get(it.id); const gr = gradeByAssignment.value.get(it.id);
@@ -155,7 +156,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
                       <td style={{ fontWeight: 600, color: 'var(--ink)', overflowWrap: 'anywhere' }}>{it.title}</td>
                       <td class="r num">{it.state === 'graded' ? (it.earned != null ? `${num(it.earned)}/${num(it.possible)}` : (aById.get(it.id) && gr?.letter) || '–') : it.possible ? `–/${num(it.possible)}` : '–'}</td>
                       <td class="r num">{it.percent != null ? pct(it.percent) : '–'}</td>
-                      <td class="hide-sm">{cat?.name ?? <span class="faint">None</span>}{g.engine.method === 'standards' && cat ? <span class="faint"> ({fmt(cat.multiplier ?? 1)}×)</span> : null}</td>
+                      {hasCats && <td class="hide-sm">{cat?.name ?? <span class="faint">None</span>}{g.engine.method === 'standards' && cat ? <span class="faint"> ({fmt(cat.multiplier ?? 1)}×)</span> : null}</td>}
                       <td class="hide-sm faint">{a && (a.due_at || a.due_date) ? dayLabel(a.due_date ?? localDate(a.due_at!, tz.value), today.value) : ''}</td>
                       <td><StatusBadge it={it} source={gr?.source} /></td>
                       <td class="r">{a?.link && <a class="row-open" href={a.link} target="_blank" rel="noopener" aria-label={`Open ${it.title} in Classroom`} title="Open in Classroom" onClick={e => { e.stopPropagation(); if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="external" /></a>}</td>
@@ -249,7 +250,7 @@ function StatusBadge({ it, source }: { it: Result['items'][number]; source?: str
   if (it.state === 'ungraded') return <span class="badge outline">Not graded</span>;
   if (it.extraCredit) return <span class="row" style={{ gap: 4 }}><span class="badge good">Extra credit</span>{own}</span>;
   if (it.status === 'excluded') return <span class="badge warn" title={it.reason ?? ''}>Not counted</span>;
-  return own ?? <span class="badge good">Counted</span>;
+  return own;
 }
 
 /** The calculation in a table and in words. */

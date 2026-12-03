@@ -18,6 +18,7 @@ import { viewInApp } from './classroomwin';
 import { folderPick, moveToFolder, newFolder, startSelect } from './folders';
 import { needLine } from './today';
 import { pctText } from '@core/priority';
+import { route } from '../ui/router';
 
 export const openAssignment = signal<string | null>(null);
 export const addOpen = signal<Partial<Assignment> | null>(null);
@@ -89,8 +90,15 @@ function Detail({ a }: { a: Assignment }) {
       {a.source === 'syllabus' && a.status !== 'done' && <DueNote a={a} />}
       {need && <p class="small" style={{ marginTop: 10 }}>{need}</p>}
 
+      {(a.description || a.materials.length > 0) && (
+        <div class="detail-sec" style={{ marginTop: 14 }}>
+          {a.description && <details><summary class="link">Instructions</summary><p class="small" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>{a.description}</p></details>}
+          {a.materials.map((m, i) => m.url && <a key={i} class="row small" href={m.url} target="_blank" rel="noopener"><Icon name={m.type === 'drive' ? 'doc' : 'link'} class="faint" />{m.title}</a>)}
+        </div>
+      )}
+
       <div class="detail-sec" style={{ marginTop: 14 }}>
-        <h3>Edit</h3>
+        <h3>Plan</h3>
         {!imported && <div class="kv"><span>Due</span><DueEditor a={a} /></div>}
         <div class="kv"><span>Work on it</span>
           <span class="row">
@@ -103,6 +111,10 @@ function Detail({ a }: { a: Assignment }) {
           <span class="row"><MinutesInput value={a.est_minutes} label="Estimated minutes" onSave={v => updateAssignment(a.id, { est_minutes: v, est_source: 'student' })} />
             {a.est_source !== 'student' && <span class="xs faint" title={est.reason}>estimate</span>}</span>
         </div>
+      </div>
+
+      <details class="detail-sec more-sec">
+        <summary class="link">More: how hard, importance, folder</summary>
         <div class="kv"><span>How hard</span>
           <Seg label="Difficulty" value={a.difficulty ?? diff.value} onChange={v => updateAssignment(a.id, { difficulty: v as Difficulty, difficulty_source: 'student' })} options={[['easy', 'Easy'], ['moderate', 'Medium'], ['challenging', 'Hard']]} />
         </div>
@@ -115,12 +127,15 @@ function Detail({ a }: { a: Assignment }) {
           </select>
         </div>
         {a.status === 'done' && <div class="kv"><span>It took</span><MinutesInput value={a.actual_minutes} label="Minutes it took" onSave={v => updateAssignment(a.id, { actual_minutes: v })} /></div>}
-      </div>
+      </details>
 
       {a.course_id && (
         <div class="detail-sec">
-          <div class="row"><h3 class="grow">Grade</h3>
-            <label class="row small muted"><input type="checkbox" checked={a.counts_for_grade} onChange={e => updateAssignment(a.id, { counts_for_grade: (e.target as HTMLInputElement).checked })} /> Counts toward grade</label></div>
+          <div class="row"><h3 class="grow">Grade</h3><span class="grade-now">{gradeLine(g, a.counts_for_grade)}</span></div>
+          {/* Opened from Grades, changing the grade is why you're here; from the list it's one tap away. */}
+          <details class="grade-edit" open={route.value.parts[0] === 'grades'}>
+          <summary class="link small">{g?.state === 'graded' ? 'Change the grade' : 'Enter a grade'}</summary>
+          <label class="row small muted" style={{ marginTop: 8 }}><input type="checkbox" checked={a.counts_for_grade} onChange={e => updateAssignment(a.id, { counts_for_grade: (e.target as HTMLInputElement).checked })} /> Counts toward the grade</label>
           {a.counts_for_grade && <GradeEditor a={a} />}
           {a.counts_for_grade && cats.length > 0 && (
             <div class="kv"><span>Category</span>
@@ -129,14 +144,8 @@ function Detail({ a }: { a: Assignment }) {
               </select>
             </div>
           )}
+          </details>
           {g?.source === 'student' && g.classroom_earned != null && <p class="why">You changed this grade. Classroom says {num(g.classroom_earned)}/{num(g.classroom_possible)}.</p>}
-        </div>
-      )}
-
-      {(a.description || a.materials.length > 0) && (
-        <div class="detail-sec">
-          {a.description && <details><summary class="link">Instructions</summary><p class="small" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>{a.description}</p></details>}
-          {a.materials.map((m, i) => m.url && <a key={i} class="row small" href={m.url} target="_blank" rel="noopener"><Icon name={m.type === 'drive' ? 'doc' : 'link'} class="faint" />{m.title}</a>)}
         </div>
       )}
 
@@ -151,6 +160,17 @@ function Detail({ a }: { a: Assignment }) {
       </div>
     </Panel>
   );
+}
+
+/** The grade in one line: "18/20, 90%", "Missing", "Not graded yet", with where it came from. */
+function gradeLine(g: { state: string; points_earned: number | null; points_possible: number | null; source: string } | null | undefined, counts: boolean): string {
+  if (!counts) return 'Doesn\'t count';
+  if (!g || g.state === 'ungraded') return 'Not graded yet';
+  if (g.state === 'missing') return 'Missing';
+  if (g.state === 'exempt') return 'Exempt';
+  const from = g.source === 'classroom' ? ' · Classroom' : g.source === 'gradebook' ? ' · gradebook' : ' · yours';
+  if (g.points_earned != null && g.points_possible) return `${num(g.points_earned)}/${num(g.points_possible)}, ${Math.round(g.points_earned / g.points_possible * 1000) / 10}%${from}`;
+  return 'Graded' + from;
 }
 
 function changeText(h: { kind: string; old: Record<string, unknown> | null; new: Record<string, unknown> | null }): string {

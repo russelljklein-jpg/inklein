@@ -20,7 +20,7 @@ import { TermsText } from './onboarding';
 import { replayAll } from './tour';
 import { ClassTimes, meetingText } from './classtimes';
 
-const SECTIONS: [string, string][] = [['look', 'Look'], ['profile', 'Profile'], ['connections', 'Connections'], ['classes', 'Classes'], ['planning', 'Planning'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms']];
+const SECTIONS: [string, string][] = [['look', 'Look'], ['general', 'General'], ['profile', 'Profile'], ['connections', 'Google'], ['classes', 'Classes'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms']];
 
 export function Settings({ section = 'look', onClose }: { section?: string; onClose?: () => void }) {
   const q = route.value.query;
@@ -41,6 +41,7 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
           {section === 'planning' && <Planning />}
           {section === 'notifications' && <Notifs />}
           {(section === 'look' || section === 'display') && <Look />}
+          {section === 'general' && <General />}
           {section === 'privacy' && <Privacy />}
           <SignOutRow />
         </div>
@@ -283,7 +284,6 @@ function Look() {
   const save = (patch: Partial<LookPrefs>) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), ...patch } });
   return (
     <div class="stack" style={{ gap: 26 }}>
-      <SavedLooks />
       <div>
         <h3 class="set-h">Look</h3>
         <p class="small muted" style={{ marginBottom: 12 }}>Each look changes layout, type and color.</p>
@@ -308,6 +308,9 @@ function Look() {
               <Icon name="plus" />
             </label>
           </div></div>
+      </div>
+      <details class="card pad fine">
+        <summary><b>Fine-tune</b><span class="small muted">Headings, text size, spacing, corners</span></summary>
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Headings</b></div>
           <div class="seg">{FONTS.map(([v, l]) => <button key={v} aria-pressed={p.font === v} onClick={() => save({ font: v })}>{l}</button>)}</div></div>
         {p.theme !== 'data' && <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Text size</b><p class="small muted">Small uses the Data look's sizes and spacing, with this look's colors and fonts.</p></div>
@@ -318,7 +321,8 @@ function Look() {
           <input class="range" type="range" min={0} max={26} step={1} value={p.radius ?? (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--radius')) || 0)}
             onInput={e => document.documentElement.style.setProperty('--radius', (e.target as HTMLInputElement).value + 'px')} onChange={e => save({ radius: +(e.target as HTMLInputElement).value })} /></label>
           {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
-      </div>
+        <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look' })}>Reset</button></div>
+      </details>
       <Photos />
       <div class="card pad">
         <h3 class="set-h" style={{ fontSize: 18 }}>Class colors</h3>
@@ -330,14 +334,23 @@ function Look() {
           </div>
         ))}
       </div>
+      <SavedLooks />
+    </div>
+  );
+}
+
+/** How Inklein behaves, as opposed to how it looks. */
+function General() {
+  const pr = profile.value?.prefs;
+  return (
+    <div class="stack" style={{ gap: 26 }}>
       <div class="card pad">
-        <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={profile.value?.prefs?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
-        <div class="set-row"><div class="grow"><b>Vibration</b><p class="small muted">A light tap on phones when you finish a task, drag or flip a switch.</p></div><Switch label="Vibration" on={profile.value?.prefs?.haptics !== false} onChange={v => updatePrefs({ haptics: v })} /></div>
-        <div class="set-row"><div class="grow"><b>Ask how long work took</b><p class="small muted">One tap in the Done message, while Inklein is still learning your pace. It makes time estimates fit you.</p></div><Switch label="Ask how long work took" on={profile.value?.prefs?.askTime !== false} onChange={v => updatePrefs({ askTime: v })} /></div>
+        <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={pr?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
+        <div class="set-row"><div class="grow"><b>Vibration</b><p class="small muted">A light tap on phones when you finish a task, drag or flip a switch.</p></div><Switch label="Vibration" on={pr?.haptics !== false} onChange={v => updatePrefs({ haptics: v })} /></div>
+        <div class="set-row"><div class="grow"><b>Ask how long work took</b><p class="small muted">One tap in the Done message, while Inklein is still learning your pace. It makes time estimates fit you.</p></div><Switch label="Ask how long work took" on={pr?.askTime !== false} onChange={v => updatePrefs({ askTime: v })} /></div>
         <div class="set-row"><div class="grow"><b>Tips</b><p class="small muted">The short pop-ups that point things out.</p></div><button class="btn small" onClick={() => { replayAll(); toast('Tips will show again on each page'); }}>Show them again</button></div>
       </div>
       <DashboardPrefs />
-      <div class="card pad"><div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look' })}>Reset</button></div></div>
     </div>
   );
 }

@@ -178,7 +178,7 @@ function Filters() {
       <button class="chip" aria-pressed={!f.length} onClick={() => setFilters([])}>All</button>
       <button class="chip" aria-pressed={on('tests')} onClick={() => flip('tests')}>Tests</button>
       <button class="chip" aria-pressed={on('missing')} onClick={() => flip('missing')}>Missing</button>
-      <button class="chip" aria-pressed={on('mine')} onClick={() => flip('mine')}>Mine</button>
+      <button class="chip" aria-pressed={on('mine')} onClick={() => flip('mine')}>Added by me</button>
       <button class="chip" aria-pressed={cls.length > 0} onClick={classMenu} style={one ? { '--c': courseColor(one.id) } : undefined}>{one ? <><i />{courseShort(one)}</> : cls.length ? `${cls.length} classes` : 'Class'}<Icon name="down" /></button>
       <button class="chip quiet" aria-pressed={selecting.value} onClick={() => (selecting.value ? (selecting.value = false, selected.value = new Set()) : startSelect())}>Select</button>
     </div>
@@ -279,14 +279,14 @@ function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[
 }
 
 // ---------- one task ----------
-/** How long and how hard; how much of the grade. Two small numbers, nothing else. */
+/** How long (and "hard" only when it is); how much of the grade. Two small numbers, nothing else. */
 function Stats({ r }: { r: Row }) {
   const a = r.a, hard = a.difficulty === 'challenging';
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   return (
     <span class="t-stats">
-      <span class="stat" title={`About ${mins(r.minutes)}, ${DIFF[a.difficulty ?? 'moderate']}`}><b>{mins(r.minutes).replace(' min', 'm')}</b><small class={hard ? 'hard' : ''}>{DIFF[a.difficulty ?? 'moderate']}</small></span>
-      <span class="stat" title={r.worth != null ? `${pctText(r.worth)} of your ${courseShort(c)} grade` : 'Not graded, or its share is unknown'}>{r.worth != null ? <><b>{pctText(r.worth)}</b><small>grade</small></> : <><b class="faint">–</b><small>grade</small></>}</span>
+      <span class="stat" title={`About ${mins(r.minutes)}, ${DIFF[a.difficulty ?? 'moderate']}`}><b>{mins(r.minutes).replace(' min', 'm')}</b>{hard && <small class="hard">hard</small>}</span>
+      <span class="stat" title={r.worth != null ? `${pctText(r.worth)} of your ${courseShort(c)} grade` : 'Not graded, or its share is unknown'}>{r.worth != null ? <><b>{pctText(r.worth)}</b><small>of grade</small></> : <b class="faint">–</b>}</span>
     </span>
   );
 }
@@ -363,7 +363,7 @@ function FolderRow({ f, parts, t, i }: { f: Folder; parts: Row[]; t: string; i: 
       </button>
       <span class="t-stats">
         <span class="stat"><b>{mins(minutes).replace(' min', 'm')}</b><small>total</small></span>
-        <span class="stat">{worth > 0 ? <><b>{pctText(worth)}</b><small>grade</small></> : <><b class="faint">–</b><small>grade</small></>}</span>
+        <span class="stat">{worth > 0 ? <><b>{pctText(worth)}</b><small>of grade</small></> : <b class="faint">–</b>}</span>
       </span>
       <Icon name="down" class="chev f-chev" />
       <div class="f-parts"><div>{open && parts.map((r, k) => <TaskRow key={r.a.id} r={r} t={t} i={k} />)}</div></div>

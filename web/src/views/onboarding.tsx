@@ -97,7 +97,7 @@ function Connect({ err, missed, next, skip }: { err: string | null; missed: stri
         <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
         <p class="xs faint">Only a course document itself is sent to Google's Gemini to read it, never your grades or name. Disconnect any part in Settings.</p>
       </div>
-      {blocked && <Callout tone="bad">Your school's Google admin hasn't approved Inklein yet. Settings, Connections explains what to send IT. Until then you can add classes and work yourself.</Callout>}
+      {blocked && <Callout tone="bad">Your school's Google admin hasn't approved Inklein yet. You, Google explains what to send IT. Until then you can add classes and work yourself.</Callout>}
       {err && !blocked && err !== 'partial' && <Callout tone="bad">Google didn't finish connecting. Try again.</Callout>}
       {err === 'partial' && <Callout tone="warn">{list(missed.map(m => NAMES[m] ?? m)) || 'Part of it'} wasn't allowed. Inklein needs every box checked to set up your classes.</Callout>}
       <div class="row">{blocked && <button class="btn ghost" onClick={skip}>Continue without Google</button>}<span class="grow" />
