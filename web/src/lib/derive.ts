@@ -125,7 +125,8 @@ export function setupOf(courseId: string): Setup {
     if (p.source === 'classroom') return { kind: 'classroom', label: 'From Google Classroom', detail: "The same categories and weights your teacher's Classroom gradebook uses." };
     if (p.source === 'extracted') {
       const d = docs.value.find(x => x.course_id === courseId && x.policy_sig && x.url && x.url === p.document_url) ?? docs.value.find(x => x.course_id === courseId && x.policy_sig);
-      return { kind: 'syllabus', label: 'From the syllabus', detail: d?.title ? `Read from "${d.title}". Inklein checks it for changes.` : 'Read from the class syllabus. Inklein checks it for changes.', url: p.document_url ?? d?.url ?? null };
+      const watched = !!(p.document_url ?? d?.url);   // an upload has no link and isn't checked again
+      return { kind: 'syllabus', label: 'From the syllabus', detail: d?.title ? `Read from "${d.title}"${watched ? '. Inklein checks it for changes.' : ', which you uploaded. Upload it again if it changes.'}` : 'Read from the class syllabus. Inklein checks it for changes.', url: p.document_url ?? d?.url ?? null };
     }
     return { kind: 'yours', label: 'Set up by you', detail: 'You set how this class is graded. Inklein leaves it as you set it.' };
   }

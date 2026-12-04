@@ -203,7 +203,8 @@ function Count({ n }: { n: number }) {
   const cur = useRef(n);
   useEffect(() => {
     if (n === cur.current) return;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { cur.current = n; setV(n); return; }
+    // No animation frames run in a hidden tab, so a count started there would sit on its old number.
+    if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { cur.current = n; setV(n); return; }
     const a = cur.current, start = performance.now();
     let raf = 0;
     const step = (t: number) => {
