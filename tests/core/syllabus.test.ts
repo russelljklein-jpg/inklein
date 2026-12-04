@@ -83,7 +83,7 @@ describe('localGrading', () => {
 
 describe('syllabusScore with the class name', () => {
   it('lifts a class overview named after the class', () => {
-    expect(syllabusScore('Dalton Driver Education, Spring 2026.docx', 'Driver Education')).toBeGreaterThanOrEqual(2);
+    expect(syllabusScore('Dalton Driver Education, Spring 2026.docx', 'Driver Education')).toBeGreaterThanOrEqual(5);   // high enough to ask for the upload (ASK_UPLOAD_AT)
     expect(syllabusScore('Driver Education Worksheet 3', 'Driver Education')).toBeLessThan(2);
   });
 });

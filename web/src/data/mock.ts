@@ -188,7 +188,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'Unit quiz', { at: at(-1, 13) }, { kind: 'quiz', category_id: hn.id, status: 'done', completed_at: iso(now - D) }, { points_earned: 17, points_possible: 20 });
     work(his, 'Unit 6 quiz', { at: at(8, 10, 0) }, { kind: 'quiz', category_id: hn.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 20 });
     const alg = course('Algebra II', '#6b3fa0', { teacher: 'Ms. Brandt' });
-    policy(alg, { method: 'points' });
+    policy(alg, { method: 'unset' });
+    // A Word file in Classroom: Docs can't open it, so the student is asked to upload it.
+    s.docs!.push({ id: id(), course_id: alg.id, title: 'Algebra II, Spring 2026.docx', url: 'https://drive.google.com/file/d/example-docx/view', status: 'skip', next_at: null, items: 0, policy_sig: null, read_at: iso(now - D), needs_upload: true, score: 5 });
     work(alg, 'Problem set 7', { at: at(-8) }, { status: 'done' }, { points_earned: 23, points_possible: 25 });
     work(alg, 'Problem set 8', { at: at(-1) }, { status: 'done', completed_at: iso(now - D) }, { points_earned: 21, points_possible: 25 });
     work(alg, 'Problem set 9', { at: at(3) }, { est_minutes: 45, planned_on: dateOnly(0) }, { state: 'ungraded', points_possible: 25 });

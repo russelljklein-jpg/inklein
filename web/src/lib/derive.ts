@@ -112,6 +112,9 @@ export function courseRange(courseId: string) {
  * Where a class's grading came from, in a few words, and whether Inklein is still setting it up. Shown quietly
  * beside the grade; the student only acts on it if it looks wrong.
  */
+/** How syllabus-like a PDF or Word file must look before Inklein asks for it. The server notifies at the same score. */
+export const ASK_UPLOAD_AT = 5;
+
 export interface Setup { kind: 'classroom' | 'syllabus' | 'yours' | 'reading' | 'upload' | 'estimate' | 'standards' | 'manual'; label: string; detail: string; url?: string | null }
 export function setupOf(courseId: string): Setup {
   const g = courseGrades.value.get(courseId);
@@ -128,8 +131,11 @@ export function setupOf(courseId: string): Setup {
   }
   const reading = docs.value.some(x => x.course_id === courseId && (x.status === 'pending' || x.status === 'reading') && (!x.next_at || +new Date(x.next_at) < now.value + 30 * 60_000));
   if (reading) return { kind: 'reading', label: 'Reading the syllabus', detail: 'Inklein found course documents and is reading them to set up the grading. This usually takes a few minutes.' };
-  const pdf = docs.value.find(x => x.course_id === courseId && x.needs_upload && (x.score ?? 0) >= 6);
-  if (pdf) return { kind: 'upload', label: 'Syllabus needs uploading', detail: `"${pdf.title ?? 'The syllabus'}" is a PDF or Word file, which Inklein can't open from Drive. Download it from Classroom and upload it (Something wrong?, then Read the syllabus) to set up grading and dates.`, url: pdf.url };
+  const pdf = docs.value.filter(x => x.course_id === courseId && x.needs_upload && (x.score ?? 0) >= ASK_UPLOAD_AT).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+  if (pdf) {
+    const t = pdf.title ?? 'The syllabus', what = /\.pdf$/i.test(t) ? 'a PDF' : /\.docx?$/i.test(t) ? 'a Word file' : 'a PDF or Word file';
+    return { kind: 'upload', label: 'Syllabus needs uploading', detail: `"${t}" is ${what}, which Inklein can't open straight from Drive. Open it, download it, then upload it here to set up grading and dates.`, url: pdf.url };
+  }
   return { kind: 'estimate', label: 'Total points', detail: "No grading breakdown turned up in Classroom or the class documents, so this counts every point the same. If your teacher weights categories, upload the syllabus." };
 }
 

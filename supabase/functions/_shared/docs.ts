@@ -395,6 +395,8 @@ export async function readSyllabus(sql: Sql, userId: string, courseId: string, f
 // ---------------------------------------------------------------------------
 
 const MIN_SCORE = 2;
+/** A PDF or Word file this syllabus-like is worth asking the student to upload (the app shows the same ask). */
+const ASK_UPLOAD_AT = 5;
 const WATCH_USEFUL_MIN = 15;
 const WATCH_OTHER_MIN = 360;
 const REREAD_GAP_MIN = 20;
@@ -622,8 +624,8 @@ async function readDoc(sql: Sql, doc: Doc, d: Deps, until: number, budget: Budge
     if (e instanceof NotGoogleFile) {
       // A PDF or Word file. If it looks like the syllabus, ask for it once; Inklein reads uploads the same way.
       await sql`update course_docs set status = 'skip', needs_upload = true, read_at = now(), check_at = null, locked_until = null, updated_at = now() where id = ${doc.id}`;
-      if (doc.score >= MIN_SCORE) await notify(sql, userId, 'syllabus', `Upload the syllabus for ${c.name}`,
-        `"${doc.title ?? 'A course document'}" is a PDF or Word file. Download it from Classroom and upload it so Inklein can set up grading and dates.`, `/grades/${c.id}`, `syllabus:upload:${doc.id}`);
+      if (doc.score >= ASK_UPLOAD_AT) await notify(sql, userId, 'syllabus', `Upload the syllabus for ${c.name}`,
+        `"${doc.title ?? 'A course document'}" is ${/\.pdf$/i.test(doc.title ?? '') ? 'a PDF' : /\.docx?$/i.test(doc.title ?? '') ? 'a Word file' : 'a PDF or Word file'}, which Inklein can't open straight from Drive. Download it and upload it in Grades so Inklein can set up grading and dates.`, `/grades/${c.id}`, `syllabus:upload:${doc.id}`);
       return {};
     }
     await done({ status: 'skip', modified: null, useful: false });   // not shared with the student, deleted, or a kind Inklein can't read
