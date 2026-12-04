@@ -71,17 +71,21 @@ function Steps() {
   }
 }
 
-/** Mac and Windows can also download the desktop app. It isn't signed yet, so the system asks once. */
+/**
+ * Mac and Windows can also download the desktop app. Until it's signed, a Mac asks for an administrator's
+ * password the first time it opens, so on a Mac the browser install (no password, no download) comes first.
+ */
 function Download() {
   const c = computer();
   if (!c) return null;
   return (
-    <div class="install-dl">
-      <a class="btn primary big" href={RELEASES + (c === 'mac' ? 'Inklein-mac.dmg' : 'Inklein-windows.exe')} download><Icon name="download" />Download for {c === 'mac' ? 'Mac' : 'Windows'}</a>
+    <div class={'install-dl ' + c}>
+      {c === 'mac' && <p class="small"><b>Or download the Mac app.</b> It needs an administrator's password the first time it opens.</p>}
+      <a class={'btn big ' + (c === 'mac' ? '' : 'primary')} href={RELEASES + (c === 'mac' ? 'Inklein-mac.dmg' : 'Inklein-windows.exe')} download><Icon name="download" />Download for {c === 'mac' ? 'Mac' : 'Windows'}</a>
       <p class="small muted">{c === 'mac'
-        ? 'Open the file and drag Inklein to Applications. The first time, macOS says it can\'t check the app: open System Settings, Privacy & Security, and click Open Anyway.'
-        : 'Run the file to install. If Windows says it protected your PC, click More info, then Run anyway.'}</p>
-      <p class="small"><b>Or install from this browser:</b></p>
+        ? 'Open the file and drag Inklein to your Desktop or Applications. The first time, open System Settings, Privacy & Security, and click Open Anyway.'
+        : 'Run the file to install. It installs just for you, no administrator needed. If Windows says it protected your PC, click More info, then Run anyway.'}</p>
+      {c === 'windows' && <p class="small"><b>Or install from this browser:</b></p>}
     </div>
   );
 }
@@ -92,8 +96,7 @@ export function InstallSheet() {
   return (
     <Modal title="Get the app" onClose={() => (installOpen.value = false)}>
       <div class="install-head"><AppTile size={56} /><div><b>Inklein</b><p class="small muted">The icon uses your accent color. Pick a different one in You &gt; Look first if you want.</p></div></div>
-      <Download />
-      <Steps />
+      {computer() === 'mac' ? <><Steps /><Download /></> : <><Download /><Steps /></>}
     </Modal>
   );
 }
