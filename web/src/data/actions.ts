@@ -1,3 +1,4 @@
+import { isDesktop, onAppLink, openExternal, rememberReturn, takeReturn } from '../lib/desktop';
 import { signal } from '@preact/signals';
 /**
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
@@ -372,11 +373,22 @@ export async function removeSession(id: string) {
 
 export async function connectGoogle(service: 'classroom' | 'calendar' | 'drive' | 'all', returnTo = '/settings/connections') {
   try {
-    const { url } = await backend.fn<{ url: string }>('google', '/connect', { service, returnTo });
+    // The desktop app connects in the browser, which comes back through /desktop and an inklein:// link.
+    const { url } = await backend.fn<{ url: string }>('google', '/connect', { service, returnTo: isDesktop && backend.kind !== 'mock' ? '/desktop' : returnTo });
     backend.track('integration.connect_started', { service });
-    if (url.startsWith('#')) { location.hash = url.slice(1); await reload(); } else location.href = url;
+    if (url.startsWith('#')) { location.hash = url.slice(1); await reload(); }
+    else if (isDesktop) { rememberReturn(returnTo); await openExternal(url); toast('Finish in your browser. Inklein picks up when you come back.', { ms: 8000 }); }
+    else location.href = url;
   } catch (e) { fail(e); }
 }
+
+// Back from connecting Google in the browser (desktop app): go where the student was, with Google's answer.
+if (isDesktop) onAppLink(async u => {
+  if (u.host !== 'connected') return;
+  const to = takeReturn() ?? '/settings/connections';
+  location.hash = to + (to.includes('?') ? '&' : '?') + u.searchParams.toString();
+  await reload();
+});
 
 export async function disconnectGoogle(service: 'classroom' | 'calendar' | 'drive') {
   try { await backend.fn('google', '/disconnect', { service }); await reload(); toast('Disconnected'); } catch (e) { fail(e); }

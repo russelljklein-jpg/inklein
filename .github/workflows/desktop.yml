@@ -1,0 +1,73 @@
+# Inklein for Mac and Windows (desktop/). Builds when a desktop-v* tag is pushed, or by hand from the Actions tab,
+# and publishes a GitHub release with files under fixed names, which the app's "Get the app" window links to:
+#   https://github.com/russelljklein-jpg/inklein/releases/latest/download/Inklein-mac.dmg
+#   https://github.com/russelljklein-jpg/inklein/releases/latest/download/Inklein-windows.exe
+# The app shows the live site, so it only needs rebuilding when the shell itself changes.
+# Unsigned until there's an Apple Developer membership and a Windows signing certificate: Mac asks once in
+# System Settings > Privacy & Security, Windows shows a SmartScreen "More info > Run anyway".
+name: Desktop app
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - os: windows-latest
+            args: ''
+            targets: ''
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+      - run: npm install
+        working-directory: desktop
+      - id: tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          tauriScript: npm run tauri
+          args: ${{ matrix.args }}
+          tagName: desktop-v__VERSION__
+          releaseName: Inklein __VERSION__ for Mac and Windows
+          releaseBody: Inklein as a desktop app. It shows the live Inklein site, so it's always the current version.
+          releaseDraft: false
+          prerelease: false
+      - name: Upload under the names the app links to
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="desktop-v$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            f=$(ls desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1); cp "$f" Inklein-mac.dmg; gh release upload "$tag" Inklein-mac.dmg --clobber
+          else
+            f=$(ls desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | head -1); cp "$f" Inklein-windows.exe; gh release upload "$tag" Inklein-windows.exe --clobber
+          fi

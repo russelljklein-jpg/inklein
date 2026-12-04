@@ -1,3 +1,6 @@
+import { DesktopHandoff } from './views/desktop';
+import { isDesktop } from './lib/desktop';
+import { InstallSheet, IosInstallBanner } from './ui/install';
 import { offlineSince } from './data/offline';
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -30,7 +33,9 @@ import { TourHost, hasTour, setTipsOff, startTour, tipsOff, useAutoTour } from '
 const maint = () => { const m = settings.value.maintenance as { on?: boolean; message?: string } | undefined; return m?.on ? (m.message || 'Inklein is being updated. Syncing may pause for a bit.') : ''; };
 
 export function App() {
-  useEffect(() => { if (loaded.value || user.value === null || loadError.value) hideSplash(); }, [loaded.value, user.value, loadError.value]);
+  const handoff = route.value.parts[0] === 'desktop' && !isDesktop;
+  useEffect(() => { if (handoff || loaded.value || user.value === null || loadError.value) hideSplash(); }, [handoff, loaded.value, user.value, loadError.value]);
+  if (handoff) return <DesktopHandoff />;   // a browser tab finishing for the desktop app
   if (user.value === undefined) return null;
   if (user.value === null) return <><SignIn /><Toasts /></>;
   if (!loaded.value) return loadError.value ? <div class="center"><div class="stack" style={{ maxWidth: 420, textAlign: 'center' }}><h2>Couldn't load your work</h2><p class="muted">{loadError.value}</p><button class="btn primary" onClick={reload}>Try again</button></div></div> : null;
@@ -173,7 +178,7 @@ function Shell() {
       </nav>
       {bell && <Updates onClose={() => setBell(false)} />}
       <AssignmentPanel />
-      <NotesWindow />
+      <NotesWindow /><InstallSheet /><IosInstallBanner />
       <ClassroomWindow />
       <JobsHost />
       {addOpen.value && <AddAssignment />}

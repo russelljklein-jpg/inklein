@@ -1,3 +1,4 @@
+import { canInstall, installOpen } from '../ui/install';
 import { forget } from '../data/offline';
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
@@ -348,6 +349,7 @@ function General() {
         <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={pr?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
         <div class="set-row"><div class="grow"><b>Vibration</b><p class="small muted">A light tap on phones when you finish a task, drag or flip a switch.</p></div><Switch label="Vibration" on={pr?.haptics !== false} onChange={v => updatePrefs({ haptics: v })} /></div>
         <div class="set-row"><div class="grow"><b>Ask how long work took</b><p class="small muted">One tap in the Done message, while Inklein is still learning your pace. It makes time estimates fit you.</p></div><Switch label="Ask how long work took" on={pr?.askTime !== false} onChange={v => updatePrefs({ askTime: v })} /></div>
+        {canInstall() && <div class="set-row"><div class="grow"><b>Get the app</b><p class="small muted">Inklein on your home screen or Dock, in its own window, opening offline.</p></div><button class="btn small" onClick={() => (installOpen.value = true)}><Icon name="download" />Install</button></div>}
         <div class="set-row"><div class="grow"><b>Tips</b><p class="small muted">The short pop-ups that point things out.</p></div><button class="btn small" onClick={() => { replayAll(); toast('Tips will show again on each page'); }}>Show them again</button></div>
       </div>
       <DashboardPrefs />

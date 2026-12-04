@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isDesktop, newBinding, onAppLink, openExternal, takeVerifier } from '../lib/desktop';
 import { BackendError, friendly, type AuthUser, type Backend } from './backend';
 import type { Snapshot, Table } from './types';
 
@@ -32,6 +33,21 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       try { sessionStorage.setItem('inklein.signinError', (e as Error).message); } catch { /* fine */ }
     }
   })();
+  // The desktop app: the browser finished signing in and handed back inklein://signin?handoff=…
+  if (isDesktop) onAppLink(async u => {
+    if (u.host !== 'signin') return;
+    try {
+      if (u.searchParams.get('error')) throw new Error(u.searchParams.get('error') === 'denied' ? 'You chose not to sign in with Google.' : 'Signing in with Google didn\'t finish. Try again.');
+      const r = await fetch(`${url}/functions/v1/google/signin/token`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: JSON.stringify({ handoff: u.searchParams.get('handoff'), verifier: takeVerifier() }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id_token) throw new Error(j.error ?? 'That sign-in expired. Try again.');
+      const { error } = await sb.auth.signInWithIdToken({ provider: 'google', token: j.id_token });
+      if (error) throw new Error(friendly(error));
+    } catch (e) {
+      try { sessionStorage.setItem('inklein.signinError', (e as Error).message); } catch { /* fine */ }
+    }
+    location.replace(location.pathname + location.search + '#/'); location.reload();
+  });
   const toUser = (u: { id: string; email?: string | null; user_metadata?: Record<string, string> } | null | undefined): AuthUser | null =>
     u ? { id: u.id, email: u.email ?? null, name: u.user_metadata?.full_name ?? u.user_metadata?.name ?? null } : null;
 
@@ -66,12 +82,14 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       });
     },
     async signInWithGoogle() {
-      // Through Inklein's own address (not Supabase's), so Google's screen can say Inklein.
-      const r = await fetch(`${url}/functions/v1/google/signin`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: '{}' })
+      // Through Inklein's own address (not Supabase's), so Google's screen can say Inklein. In the desktop app
+      // it happens in the browser, bound to a secret only this app holds (lib/desktop).
+      const desk = isDesktop ? { desktop: true, bind: await newBinding() } : {};
+      const r = await fetch(`${url}/functions/v1/google/signin`, { method: 'POST', headers: { apikey: anonKey, 'content-type': 'application/json' }, body: JSON.stringify(desk) })
         .catch(() => { throw new BackendError('Couldn\'t reach the server. Check your connection.'); });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.url) throw new BackendError(j.error ?? 'Couldn\'t start signing in. Try again.');
-      location.assign(j.url);
+      if (isDesktop) await openExternal(j.url); else location.assign(j.url);
     },
     async signOut() { await sb.auth.signOut(); uid = null; },
 

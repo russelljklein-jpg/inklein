@@ -103,4 +103,23 @@ describe('signing in with Google through Inklein\'s own address', () => {
     expect(await finishSignin(sql, new URLSearchParams({ code: 'x', state: 'unknown' }), deps, cfgS)).toBeNull();   // a connection, not a sign-in
     expect((await q`select count(*)::int as n from google_signins`)[0].n).toBe(0);
   });
+
+  it('a desktop sign-in ends on the page that opens the app, and only the app holding the secret gets the token', async () => {
+    const { startSignin, finishSignin, takeSignin } = await import('../../supabase/functions/_shared/oauth');
+    const { createHash } = await import('node:crypto');
+    const cfgS = { redirectUri: 'https://example.github.io/inklein/oauth.html', appUrl: 'https://example.github.io/inklein/' };
+    const verifier = 'a-long-random-secret-only-the-desktop-app-knows-123456';
+    const bind = createHash('sha256').update(verifier).digest('hex');
+    await expect(startSignin(sql, cfgS, 'cid', null, { desktop: true, bind: 'nope' })).rejects.toThrow();
+    const deps = { ...g.deps(), fetch: async () => new Response(JSON.stringify({ access_token: 'at', id_token: 'desk.payload.sig', expires_in: 3600 }), { status: 200 }) };
+    const go = async () => {
+      const state = new URL(await startSignin(sql, cfgS, 'cid', null, { desktop: true, bind })).searchParams.get('state')!;
+      const back = new URL((await finishSignin(sql, new URLSearchParams({ code: 'c1', state }), deps, cfgS))!.redirect);
+      expect(back.hash).toMatch(/^#\/desktop\?signin=1&handoff=/);
+      return new URLSearchParams(back.hash.replace(/^#\/desktop\?/, '')).get('handoff')!;
+    };
+    expect(await takeSignin(sql, await go(), deps)).toBeNull();                          // another app that read the link
+    expect(await takeSignin(sql, await go(), deps, 'wrong-secret')).toBeNull();
+    expect(await takeSignin(sql, await go(), deps, verifier)).toBe('desk.payload.sig');
+  });
 });

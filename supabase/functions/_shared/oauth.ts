@@ -35,10 +35,12 @@ export async function startConnect(sql: Sql, user: { id: string; email: string |
  * Signing in with Google, through Inklein's own address (see web/public/oauth.html) rather than Supabase's,
  * so Google's screen names Inklein. Only openid, email and profile are asked for here.
  */
-export async function startSignin(sql: Sql, cfg: OAuthConfig, clientId: string, returnTo: string | null): Promise<string> {
+export async function startSignin(sql: Sql, cfg: OAuthConfig, clientId: string, returnTo: string | null, desk: { desktop?: boolean; bind?: string } = {}): Promise<string> {
   const state = randomToken(24);
+  const bind = desk.desktop && /^[0-9a-f]{64}$/.test(desk.bind ?? '') ? desk.bind! : null;
+  if (desk.desktop && !bind) throw new Error('A desktop sign-in needs its binding.');
   await sql`delete from google_signins where expires_at < now()`;
-  await sql`insert into google_signins (state, return_to) values (${state}, ${safeReturn(returnTo)})`;
+  await sql`insert into google_signins (state, return_to, bind, desktop) values (${state}, ${safeReturn(returnTo)}, ${bind}, ${!!bind})`;
   const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   u.searchParams.set('client_id', clientId);
   u.searchParams.set('redirect_uri', cfg.redirectUri);
@@ -52,9 +54,10 @@ export async function startSignin(sql: Sql, cfg: OAuthConfig, clientId: string, 
 /** Google came back from a sign-in (not a connection): swap the code for an ID token and send the app a one-time handoff key. */
 export async function finishSignin(sql: Sql, params: URLSearchParams, d: Deps, cfg: OAuthConfig): Promise<{ redirect: string } | null> {
   const state = params.get('state') ?? '';
-  const [st] = state ? await sql`select return_to, expires_at from google_signins where state = ${state} and handoff is null` : [];
+  const [st] = state ? await sql`select return_to, expires_at, desktop from google_signins where state = ${state} and handoff is null` : [];
   if (!st) return null;
-  const back = (q: Record<string, string>) => { const u = new URL(cfg.appUrl); u.hash = '/signin?' + new URLSearchParams(q).toString(); return u.toString(); };
+  // A desktop sign-in ends on a browser page that opens the app (views/desktop.tsx); a web one goes straight in.
+  const back = (q: Record<string, string>) => { const u = new URL(cfg.appUrl); u.hash = (st.desktop ? '/desktop?signin=1&' : '/signin?') + new URLSearchParams(q).toString(); return u.toString(); };
   const drop = () => sql`delete from google_signins where state = ${state}`;
   if (+new Date(st.expires_at) < d.now()) { await drop(); return { redirect: back({ error: 'expired' }) }; }
   if (params.get('error')) { await drop(); return { redirect: back({ error: params.get('error') === 'access_denied' ? 'denied' : 'failed' }) }; }
@@ -67,11 +70,18 @@ export async function finishSignin(sql: Sql, params: URLSearchParams, d: Deps, c
 }
 
 /** The app trades its handoff key (once) for the Google ID token, which it gives to Supabase to sign in. */
-export async function takeSignin(sql: Sql, handoff: string, d: Pick<Deps, 'now'>): Promise<string | null> {
+export async function takeSignin(sql: Sql, handoff: string, d: Pick<Deps, 'now'>, verifier?: string): Promise<string | null> {
   if (!/^[\w-]{20,64}$/.test(handoff)) return null;
-  const [row] = await sql`delete from google_signins where handoff = ${handoff} returning id_token_enc, expires_at`;
+  const [row] = await sql`delete from google_signins where handoff = ${handoff} returning id_token_enc, expires_at, bind`;
   if (!row || +new Date(row.expires_at) < d.now()) return null;
+  // A desktop sign-in is only for the app that started it: it must show the secret behind the binding.
+  if (row.bind && (!verifier || await sha256hex(verifier) !== row.bind)) return null;
   return await open(row.id_token_enc);
+}
+
+async function sha256hex(s: string): Promise<string> {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
 /** Only paths inside the app; never an outside URL. */

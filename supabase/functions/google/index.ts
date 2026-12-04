@@ -1,4 +1,5 @@
-// POST /google/signin  {returnTo}           → { url }: sign in with Google, through Inklein's own address
+// POST /google/signin  {returnTo, desktop?, bind?} → { url }: sign in with Google, through Inklein's own address
+//                      (desktop: the result is bound to sha256(verifier), which only the desktop app holds)
 // POST /google/signin/token {handoff}       → { id_token }, once, for the app to sign in to Supabase with
 // POST /google/connect {service, returnTo}  → { url } to send the browser to Google
 // GET  /google/callback?code&state          → back to the app (Google redirects to Inklein's oauth.html, which forwards here)
@@ -18,12 +19,13 @@ const cfg = () => ({ redirectUri: new URL('oauth.html', env('APP_URL')).toString
 
 serve('google', async (req, sql, path) => {
   if (path === '/signin' && req.method === 'POST') {
-    const b = await body<{ returnTo?: string }>(req);
-    return json({ url: await startSignin(sql, cfg(), env('GOOGLE_CLIENT_ID'), b.returnTo ?? null) });
+    const b = await body<{ returnTo?: string; desktop?: boolean; bind?: string }>(req);
+    if (b.desktop && !/^[0-9a-f]{64}$/.test(String(b.bind ?? ''))) throw new HttpError(400, 'Sign-in from the app needs its key.');
+    return json({ url: await startSignin(sql, cfg(), env('GOOGLE_CLIENT_ID'), b.returnTo ?? null, { desktop: !!b.desktop, bind: b.bind }) });
   }
   if (path === '/signin/token' && req.method === 'POST') {
-    const b = await body<{ handoff?: string }>(req);
-    const token = await takeSignin(sql, String(b.handoff ?? ''), defaultDeps());
+    const b = await body<{ handoff?: string; verifier?: string }>(req);
+    const token = await takeSignin(sql, String(b.handoff ?? ''), defaultDeps(), typeof b.verifier === 'string' ? b.verifier : undefined);
     if (!token) throw new HttpError(410, 'That sign-in expired. Try again.');
     return json({ id_token: token });
   }

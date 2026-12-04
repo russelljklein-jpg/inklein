@@ -3,6 +3,8 @@
  * tweaks. Saved to the account so every device matches, and mirrored on this device so the right look
  * paints before anything loads.
  */
+import { ACCENTS } from '../views/colors';
+import { tileSvg } from '../ui/brand';
 import { computed, effect, signal } from '@preact/signals';
 import { backend, photos, profile } from '../data/store';
 import { route } from '../ui/router';
@@ -119,6 +121,28 @@ export function photoFor(pg: Page): { src: string; small: string; pos: string } 
 
 const FONTS: Record<LookPrefs['font'], string | null> = { theme: null, sans: '"Inter", system-ui, sans-serif', serif: '"Source Serif", Georgia, serif', condensed: '"Barlow Condensed", sans-serif' };
 const DENSITY: Record<LookPrefs['density'], number | null> = { compact: 0.8, regular: null, roomy: 1.18 };
+
+/** The accent the app icon is drawn in: the student's accent, or the nearest of the ones icons are made for. */
+export function iconAccent(p: LookPrefs): string {
+  const want = (p.accent ?? THEMES[p.theme].accent).toLowerCase();
+  if (ACCENTS.includes(want)) return want;
+  const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const [r, g, b] = rgb(/^#[0-9a-f]{6}$/.test(want) ? want : '#9e1631');
+  return ACCENTS.map(a => { const [x, y, z] = rgb(a); return { a, d: (x - r) ** 2 + (y - g) ** 2 + (z - b) ** 2 }; }).sort((m, n) => m.d - n.d)[0].a;
+}
+
+/**
+ * Tab icon, home-screen icon and installed-app icon follow the accent. The tab icon is drawn in the exact color;
+ * home-screen and dock icons come from icons/<hex>/ (scripts/accent-icons.py) in the nearest made color. An app
+ * already on a home screen keeps the color it was added with.
+ */
+effect(() => {
+  const p = look.value, exact = p.accent ?? THEMES[p.theme].accent, near = iconAccent(p).slice(1), base = import.meta.env.BASE_URL;
+  const link = (sel: string, make: () => HTMLLinkElement) => (document.querySelector(sel) as HTMLLinkElement | null) ?? (() => { const l = make(); document.head.append(l); return l; })();
+  link('link[rel="icon"][type="image/svg+xml"]', () => Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/svg+xml' })).href = 'data:image/svg+xml,' + encodeURIComponent(tileSvg(exact));
+  link('link[rel="apple-touch-icon"]', () => Object.assign(document.createElement('link'), { rel: 'apple-touch-icon' })).href = `${base}icons/${near}/apple-touch-icon.png`;
+  link('link[rel="manifest"]', () => Object.assign(document.createElement('link'), { rel: 'manifest' })).href = `${base}icons/${near}/manifest.webmanifest`;
+});
 
 /** Put the look on the page. Runs whenever the look, the mode or the page changes. */
 effect(() => {

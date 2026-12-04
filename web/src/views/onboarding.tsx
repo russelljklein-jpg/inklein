@@ -1,4 +1,5 @@
 /** First run: about you, connect Google (required: Inklein sets itself up from it), watch the import land, then a short tour. */
+import { isDesktop } from '../lib/desktop';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateProfile } from '../data/actions';
@@ -23,8 +24,9 @@ export function SignIn() {
           <p class="muted">Inklein brings your Google Classroom work, grades and calendar together, works out each class's grade the way your teacher grades, and plans your week.</p>
         </div>
         <button class="gbtn" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { await backend.signInWithGoogle(); } catch (e) { setErr((e as Error).message); setBusy(false); } }}>
-          <Icon name="google" />{busy ? 'Opening Google…' : 'Continue with Google'}
+          <Icon name="google" />{busy ? (isDesktop ? 'Finish in your browser…' : 'Opening Google…') : 'Continue with Google'}
         </button>
+        {busy && isDesktop && <p class="small muted">Google opened in your browser. Sign in there and Inklein opens again by itself. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
         {err && <Callout tone="bad">{err}</Callout>}
         <p class="xs faint">Signing in shares only your name and email. Next, you connect Classroom, Calendar and Docs so Inklein can set everything up.</p>
         <a class="link small" href={import.meta.env.BASE_URL + 'demo/'}>Try the demo with sample data</a>

@@ -16,7 +16,7 @@ function csp(): Plugin {
       const policy = [
         "default-src 'self'", `script-src 'self' ${inline.join(' ')}`, "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob: https://*.googleusercontent.com", "font-src 'self'",
-        "connect-src 'self' https://*.supabase.co wss://*.supabase.co", "manifest-src 'self'", "worker-src 'self'",
+        "connect-src 'self' https://*.supabase.co wss://*.supabase.co ipc: http://ipc.localhost", "manifest-src 'self'", "worker-src 'self'",
         "frame-src https://drive.google.com https://docs.google.com https://www.youtube-nocookie.com",
         "object-src 'none'", "base-uri 'self'", "form-action 'self'",
       ].join('; ');

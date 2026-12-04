@@ -19,3 +19,6 @@ export function Wordmark({ class: cls }: { class?: string }) {
 
 /** The same mark as an SVG string, for places outside Preact (the boot screen). */
 export const markSvg = (small = false) => { const g = small ? SMALL : MARK; return `<svg viewBox="${g.vb}" class="ik-mark" aria-hidden="true"><path class="ik-body" d="${g.body}"/><path class="ik-cap" d="${g.cap}"/></svg>`; };
+
+/** The app icon (white mark on a color tile) as an SVG string: the browser tab icon, in the student's accent. */
+export const tileSvg = (tile: string) => { const g = SMALL; return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${tile}"/><g transform="translate(32 32) scale(0.9092) translate(-32 -32)" fill="#fff"><path d="${g.body}"/><path d="${g.cap}"/></g></svg>`; };
