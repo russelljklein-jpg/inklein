@@ -485,6 +485,9 @@ export async function uploadDoc(sql: Sql, userId: string, courseId: string, f: {
     returning id`;
   const fileId = 'upload:' + u.id;
   const [doc] = await sql`insert into course_docs (user_id, course_id, file_id, title, score) values (${userId}, ${courseId}, ${fileId}, ${name}, 99) returning id`;
+  // The "upload the syllabus" ask for this class is answered.
+  await sql`update notifications set read_at = now() where user_id = ${userId} and read_at is null and dedupe_key in
+    (select 'syllabus:upload:' || id from course_docs where user_id = ${userId} and course_id = ${courseId} and needs_upload)`;
   if (o.readNow === false) return { status: 'stored', docId: doc.id, chars: text?.length ?? 0, scanned: pdf && !text };
   return readUploaded(sql, userId, doc.id, d);
 }

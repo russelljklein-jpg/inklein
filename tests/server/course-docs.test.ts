@@ -283,6 +283,7 @@ describe('course documents', () => {
     const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 10, 37, 37, 69, 79, 70]);
     const r = await uploadDoc(sql, U, await cid('chem'), { name: 'Chem syllabus.pdf', mime: 'application/pdf', bytes: pdf }, g.deps());
     expect(r.status).toBe('waiting');
+    expect((await q`select read_at from notifications where user_id = ${U} and title = 'Upload the syllabus for Chemistry'`)[0].read_at).not.toBeNull();   // the ask is answered
     const row = (await q`select cd.status, cd.attempts, u.size from course_docs cd join course_uploads u on 'upload:' || u.id = cd.file_id where u.name = 'Chem syllabus.pdf'`)[0];
     expect(row).toMatchObject({ status: 'pending', attempts: 1, size: pdf.length });
     await expect(uploadDoc(sql, U, await cid('chem'), { name: 'notes.exe', mime: 'application/octet-stream', bytes: new Uint8Array([1, 2, 3]) }, g.deps())).rejects.toThrow(/PDF, a Word file/);
