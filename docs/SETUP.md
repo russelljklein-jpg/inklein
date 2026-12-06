@@ -2,22 +2,22 @@
 
 Everything here is free and needs no credit card.
 
-**Already done:** GitHub repo `russelljklein-jpg/inklein`, GitHub Pages (currently showing the sample-data demo at https://russelljklein-jpg.github.io/inklein/), Supabase account, organization `Russell` and project `inklein` (ref `ngntzhggijbnypraskis`).
+**Already done:** GitHub repo `russelljklein-jpg/inklein`, GitHub Pages (currently showing the sample-data demo at https://inklein.app/), Supabase account, organization `Russell` and project `inklein` (ref `ngntzhggijbnypraskis`).
 
 **Left to do (about 15 minutes, the parts only the account owner can do):**
 
 1. **Supabase → Project Settings → Integrations → GitHub → Connect GitHub.** Pick `russelljklein-jpg/inklein`, working directory `.`, branch `main`, turn on **Deploy to production**. From then on every push to `main` applies the database migrations and deploys the server functions. No tokens or database password needed.
 2. **Google Cloud** with your personal Google account: step 2 below.
-3. **Supabase → Authentication → Sign In / Providers → Google:** enable, paste the Client ID and Client secret. **Authentication → URL Configuration:** Site URL `https://russelljklein-jpg.github.io/inklein/`, add the same as a redirect URL.
-4. **Supabase → Edge Functions → Secrets:** add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` = `https://russelljklein-jpg.github.io/inklein/` (and later `GEMINI_API_KEY`, step 8).
-5. The site's public settings (Supabase address, publishable key, Google client ID) are in `web/src/config.ts`. If you ever make a new Supabase project, change them there and push. No GitHub variables needed. The sample-data demo is always at https://russelljklein-jpg.github.io/inklein/demo/.
+3. **Supabase → Authentication → Sign In / Providers → Google:** enable, paste the Client ID and Client secret. **Authentication → URL Configuration:** Site URL `https://inklein.app/`, add the same as a redirect URL.
+4. **Supabase → Edge Functions → Secrets:** add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` = `https://inklein.app/` (and later `GEMINI_API_KEY`, step 8).
+5. The site's public settings (Supabase address, publishable key, Google client ID) are in `web/src/config.ts`. If you ever make a new Supabase project, change them there and push. No GitHub variables needed. The sample-data demo is always at https://inklein.app/demo/.
 6. Sign in at the site, then make yourself admin (step 7).
 
 The sections below are the full reference (they also cover the older GitHub Actions deploy, which needs `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`; skip those if you used the Supabase GitHub integration).
 
 Throughout, replace:
 - `REF` with `ngntzhggijbnypraskis`
-- `APP_URL` with `https://russelljklein-jpg.github.io/inklein/`
+- `APP_URL` with `https://inklein.app/`
 
 ## 1. Supabase project
 
@@ -38,7 +38,7 @@ Use your personal Google account at https://console.cloud.google.com (school acc
    - `.../auth/calendar.readonly`, `.../auth/calendar.app.created`
    - `.../auth/drive.readonly`
 6. **Clients → Create client → Web application** named `Inklein web`.
-   - Authorized JavaScript origins: `https://russelljklein-jpg.github.io`
+   - Authorized JavaScript origins: `https://inklein.app`
    - Authorized redirect URIs:
      - `https://REF.supabase.co/auth/v1/callback` (sign-in)
      - `https://REF.supabase.co/functions/v1/google/callback` (connecting Classroom, Calendar, Drive)

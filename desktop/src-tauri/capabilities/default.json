@@ -3,6 +3,6 @@
   "identifier": "default",
   "description": "The live Inklein site may open links in the browser and hear inklein:// links. Nothing else.",
   "windows": ["main"],
-  "remote": { "urls": ["https://russelljklein-jpg.github.io/inklein/*"] },
+  "remote": { "urls": ["https://inklein.app/*"] },
   "permissions": ["core:event:default", "deep-link:default", "opener:default"]
 }

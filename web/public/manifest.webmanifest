@@ -1,8 +1,8 @@
 {
  "name": "Inklein",
  "short_name": "Inklein",
- "start_url": "/inklein/",
- "scope": "/inklein/",
+ "start_url": "/",
+ "scope": "/",
  "display": "standalone",
  "background_color": "#f6f6f4",
  "theme_color": "#9e1631",

@@ -27,7 +27,7 @@ function csp(): Plugin {
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  base: '/inklein/',
+  base: '/',   // inklein.app serves the site from its root
   plugins: [preact(), csp()],
   resolve: { alias: { '@core': fileURLToPath(new URL('../supabase/functions/_shared/core', import.meta.url)) } },
   server: { fs: { allow: ['..'] } },

@@ -7,7 +7,7 @@
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
-const APP: &str = "https://russelljklein-jpg.github.io/inklein/";
+const APP: &str = "https://inklein.app/";
 
 pub fn run() {
     let mut builder = tauri::Builder::default();
