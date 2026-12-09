@@ -87,11 +87,11 @@ export async function applyClassroomSetup(sql: Sql, userId: string, courseId: st
       where course_id = ${courseId}`;
     // Work that lost its category, or was only guessed into one, is guessed again against the new categories.
     // Work in Classroom gets its real category in the sync right after this.
-    const cats = await tx`select id, name, match_terms from grading_categories where course_id = ${courseId}`;
-    const work = await tx`select id, title from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
+    const cats = await tx`select id, name, match_terms, is_extra_credit from grading_categories where course_id = ${courseId}`;
+    const work = await tx`select id, title, max_points, work_type from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
       and source <> 'classroom' and (category_id is null or category_source = 'auto')`;
     for (const a of work) {
-      const cid = guessCategory(a.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+      const cid = guessCategory(a.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type });
       if (cid) await tx`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id}`;
     }
   });

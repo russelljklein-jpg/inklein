@@ -127,7 +127,7 @@ export async function planFor(a: Assignment, day: string | null) {
 export async function addAssignment(row: Partial<Assignment> & { title: string }, points?: number | null) {
   const k = row.kind ?? guessKind(row.title).kind;
   const cats = categories.value.filter(c => c.course_id === row.course_id);
-  const catId = row.category_id ?? (row.course_id ? guessCategory(row.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms }))) : null);
+  const catId = row.category_id ?? (row.course_id ? guessCategory(row.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: points }) : null);
   const imp = guessImportance({ title: row.title, kind: k, maxPoints: points });
   const diff = guessDifficulty({ kind: k });
   const est = estimateMinutes({ title: row.title, courseId: row.course_id ?? null, kind: k, difficulty: row.difficulty ?? diff.value },
@@ -236,7 +236,7 @@ export async function applyTemplate(courseId: string, templateId: string) {
   await savePolicy(courseId, { method: t.method, source: 'template', ...(t.method === 'standards' ? { category_average: 'mean' as const } : {}) });
   if (made.length) {
     for (const a of assignments.value.filter(x => x.course_id === courseId && x.counts_for_grade)) {
-      const cid = guessCategory(a.title, made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms })));
+      const cid = guessCategory(a.title, made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms, extraCredit: m.is_extra_credit })), { maxPoints: a.max_points, workType: a.work_type });
       if (cid && a.category_id !== cid) await updateAssignment(a.id, { category_id: cid, category_source: 'auto' });
     }
   }

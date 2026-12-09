@@ -17,6 +17,11 @@ let csv = 'Assignment,Score,Out of\nLab 1: Enzymes,18,20\nQuiz 2,9,10\nField tri
 // The whole class's chemistry grades in one sheet, posted with no title: found by what's in it, and only this student's row is read.
 const CLASS_SHEET = '1ChemClassSheetxxxxxxxxxxxxxxxx';
 const CLASS_CSV = 'Student,Email,Stoichiometry quiz,Titration lab,Unit 2 test\nOut of,,10,20,100\nJo Adams,jadams@school.edu,6,14,71\nSam Student,student4@school.edu,9,19,94\nMia Zhou,mzhou@school.edu,10,20,99\n';
+// Posted as an assignment, not a material: one sheet for the class in Physics, and in Latin a copy made for each student.
+const ASSIGNED_SHEET = '1PhysicsGradesAssignedxxxxxxxxx';
+const ASSIGNED_CSV = 'Name,Email,Kinematics quiz,Forces lab,Energy test\nOut of,,10,20,100\nSam Student,student4@school.edu,8,17,88\nJo Adams,jadams@school.edu,10,20,95\n';
+const MY_COPY = '1LatinMyCopyOfGradeTrackerxxxx';
+const MY_COPY_CSV = 'Assignment,Score,Out of\nDeclension quiz,9,10\nTranslation 4,18,20\n';
 const PUBLISHED = 'Name,Essay 1,Essay 2,Reading quiz\nOut of,100,100,10\nSam Student,88,91,9\nJo Adams,70,75,6\n';
 
 const g = new FakeGoogle();
@@ -31,7 +36,9 @@ g.fetch = async (input, init = {}) => {
   if (url.host === 'docs.google.com' && p.startsWith('/spreadsheets/d/e/')) return new Response(PUBLISHED, { status: 200, headers: { 'content-type': 'text/csv' } });
   if ((m = /^\/v1\/courses\/([^/]+)\/announcements$/.exec(p))) return reply({ announcements: m[1] === 'eng' ? [{ text: 'Grades are posted on Veracross: https://portals.veracross.com/school/student' }] : [] });
   const api = fakeDocsApis({ [SHEET]: { name: 'Period 3 Grades', mimeType: 'application/vnd.google-apps.spreadsheet', text: csv, modifiedTime: '1' },
-    [CLASS_SHEET]: { name: 'Untitled spreadsheet', mimeType: 'application/vnd.google-apps.spreadsheet', text: CLASS_CSV, modifiedTime: '1' } }, input);
+    [CLASS_SHEET]: { name: 'Untitled spreadsheet', mimeType: 'application/vnd.google-apps.spreadsheet', text: CLASS_CSV, modifiedTime: '1' },
+    [ASSIGNED_SHEET]: { name: 'Physics P2', mimeType: 'application/vnd.google-apps.spreadsheet', text: ASSIGNED_CSV, modifiedTime: '1' },
+    [MY_COPY]: { name: 'Sam Student - Grade tracker', mimeType: 'application/vnd.google-apps.spreadsheet', text: MY_COPY_CSV, modifiedTime: '1' } }, input);
   if (api) return api;
   return base(input, init);
 };
@@ -102,5 +109,25 @@ describe('teacher gradebooks', () => {
       where id = ${await cid('eng')}`;
     await checkGradebooks(sql, U, g.deps());
     expect(await grade('Essay 1')).toEqual({ e: 88, p: 100, source: 'gradebook' });
+  });
+
+  it('finds a gradebook posted as an assignment, whether one sheet for the class or the student\'s own copy', async () => {
+    g.courses.push({ id: 'phys', name: 'Physics' }, { id: 'latin', name: 'Latin II' });
+    g.works.set('phys', [work('phys', 'p0', 'Check your grades here', { materials: [{ driveFile: { driveFile: { id: ASSIGNED_SHEET, title: 'Physics P2', alternateLink: `https://docs.google.com/spreadsheets/d/${ASSIGNED_SHEET}/edit` } } }] }),
+      work('phys', 'p1', 'Kinematics quiz', { maxPoints: 10 }), work('phys', 'p2', 'Forces lab', { maxPoints: 20 }), work('phys', 'p3', 'Energy test', { maxPoints: 100 })]);
+    g.works.set('latin', [work('latin', 'l0', 'Your grade tracker'), work('latin', 'l1', 'Declension quiz', { maxPoints: 10 }), work('latin', 'l2', 'Translation 4', { maxPoints: 20 })]);
+    g.subs.set('latin', [{ courseWorkId: 'l0', state: 'CREATED', assignmentSubmission: { attachments: [{ driveFile: { driveFile: { id: MY_COPY, title: 'Sam Student - Grade tracker', alternateLink: `https://docs.google.com/spreadsheets/d/${MY_COPY}/edit` } } }] } }] as never);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    await discoverDocs(sql, U, g.deps());
+    await readClassDocs(sql, g.deps(), { until: Date.now() + 60_000, userId: U });
+    for (const [sid, file] of [['phys', ASSIGNED_SHEET], ['latin', MY_COPY]]) {
+      const [c] = await q`select gradebook_url from courses where id = ${await cid(sid)}`;
+      expect(c.gradebook_url).toContain(file);
+    }
+    await q`update courses set gradebook_checked_at = null where user_id = ${U}`;
+    await checkGradebooks(sql, U, g.deps());
+    expect(await grade('Kinematics quiz')).toEqual({ e: 8, p: 10, source: 'gradebook' });
+    expect(await grade('Energy test')).toEqual({ e: 88, p: 100, source: 'gradebook' });
+    expect(await grade('Translation 4')).toEqual({ e: 18, p: 20, source: 'gradebook' });
   });
 });

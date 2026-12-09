@@ -114,15 +114,22 @@ async function findInClass(sql: Sql, userId: string, c: { id: string; name: stri
   ]);
   for (const m of mats) { fromMats(m.materials, m.title ?? 'Class materials', 'material', m.updateTime ?? m.creationTime ?? null); fromText(m.description, m.title ?? 'Class materials', 'material', m.updateTime ?? null); }
   for (const a of anns) { const head = (a.text ?? 'Announcement').split('\n')[0].slice(0, 80); fromMats(a.materials, head, 'announcement', a.updateTime ?? a.creationTime ?? null); fromText(a.text, head, 'announcement', a.updateTime ?? null); }
-  // Files attached to ordinary assignments: only ones whose title says they're a syllabus, schedule or calendar.
-  const work = await sql`select title, description, materials, updated_at from assignments where course_id = ${c.id} and user_id = ${userId} and source = 'classroom'`;
+  // Files on assignments, the teacher's and the student's own copies: every Google Sheet (a gradebook is often
+  // posted as an assignment, and it's recognised by what's in it), and other files whose title or assignment
+  // says they're a syllabus, schedule or calendar.
+  const work = await sql`select title, description, materials, my_files from assignments where course_id = ${c.id} and user_id = ${userId} and source = 'classroom'`;
   for (const w of work) {
-    for (const m of (w.materials ?? []) as { type: string; title: string; url: string | null; driveId?: string }[]) {
-      if (m.url) links.push({ title: m.title || w.title, url: m.url });
+    const files = [...(w.materials ?? []), ...(w.my_files ?? [])] as { type: string; title: string; url: string | null; driveId?: string }[];
+    const alone = files.length === 1;
+    for (const m of files) {
+      if (m.url) { links.push({ title: m.title || w.title, url: m.url }); if (w.title && w.title !== m.title) links.push({ title: w.title, url: m.url }); }
+      const g = m.type === 'link' ? googleFileOf(m.url) : null;
+      const id = m.type === 'drive' ? m.driveId : g?.id;
+      if (!id) continue;
+      const sheet = (g?.kind ?? kindOf(m.url, m.title)) === 'sheet';
       const r = rankTitle(m.title ?? '', c.name), rp = rankTitle(w.title ?? '', c.name);
-      if (Math.max(r.grading, r.work, rp.grading, rp.work) < 50) continue;
-      if (m.type === 'drive' && m.driveId) add({ fileId: m.driveId, title: m.title, url: m.url, foundIn: 'assignment', postTitle: w.title, postedAt: null });
-      else if (m.type === 'link') { const g = googleFileOf(m.url); if (g) add({ fileId: g.id, title: m.title, url: m.url, foundIn: 'assignment', postTitle: w.title, postedAt: null }); }
+      if (!sheet && Math.max(r.grading, r.work, rp.grading, rp.work) < 50) continue;
+      add({ fileId: id, title: m.title || w.title, url: m.url, foundIn: 'assignment', postTitle: w.title, postedAt: null, alone });
     }
   }
   await adoptGradebook(sql, userId, { id: c.id, gradebook_url: c.gradebookUrl }, links).catch(() => {});
@@ -343,7 +350,7 @@ async function applyWork(sql: Sql, userId: string, course: { id: string; name: s
     where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => ({ title: r.title as string, due: r.due as string | null }));
   const plan = planWork(doc.file_id, found, existing, classroom, day, doc.work_count);
   const from = `From "${doc.title ?? 'a course document'}".`;
-  const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
+  const cats = await sql`select id, name, weight, match_terms, is_extra_credit from grading_categories where course_id = ${course.id}`;
 
   // New work, timed by the document or by class times.
   const times = await deadlinesFor(sql, userId, course.id, plan.create.map(x => ({ due: x.due, time: x.time })));
@@ -352,7 +359,7 @@ async function applyWork(sql: Sql, userId: string, course: { id: string; name: s
     const dl = times[i];
     const k = guessKind(x.title).kind;
     const kind = k === 'assignment' && x.kind === 'assessment' ? 'test' : k;
-    const catId = guessCategory(x.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+    const catId = guessCategory(x.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })));
     const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
     const diff = guessDifficulty({ kind });
     const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, doc_id, title, description, unit, link, kind, due_date, due_at, due_time_source,
@@ -460,7 +467,7 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
 
     // Categories: keep rows that match by name (so Classroom's category ids and sorted work stay put), add the rest, drop the others.
     const keep = new Set<string>();
-    const made: { id: string; name: string; match_terms: string[] }[] = [];
+    const made: { id: string; name: string; match_terms: string[]; is_extra_credit: boolean }[] = [];
     for (const [i, cat] of g.categories.entries()) {
       const ex = cur.find(x => !keep.has(x.id) && x.name.toLowerCase() === cat.name.toLowerCase())
         ?? cur.find(x => !keep.has(x.id) && (x.name.toLowerCase().replace(/s$/, '') === cat.name.toLowerCase().replace(/s$/, '')));
@@ -468,13 +475,13 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
       if (ex) {
         keep.add(ex.id);
         const [r] = await tx`update grading_categories set name = ${cat.name}, weight = ${method === 'weighted' ? cat.weight : null}, multiplier = ${cat.multiplier ?? 1},
-            drop_lowest = ${cat.dropLowest}, is_extra_credit = ${cat.extraCredit}, match_terms = ${terms}, sort = ${i} where id = ${ex.id} returning id, name, match_terms`;
+            drop_lowest = ${cat.dropLowest}, is_extra_credit = ${cat.extraCredit}, match_terms = ${terms}, sort = ${i} where id = ${ex.id} returning id, name, match_terms, is_extra_credit`;
         made.push(r as never);
       } else {
         const [r] = await tx`insert into grading_categories (user_id, course_id, name, weight, multiplier, drop_lowest, is_extra_credit, match_terms, sort)
           values (${userId}, ${courseId}, ${cat.name}, ${method === 'weighted' ? cat.weight : null}, ${cat.multiplier ?? 1}, ${cat.dropLowest}, ${cat.extraCredit}, ${terms}, ${i})
           on conflict (course_id, name) do update set weight = excluded.weight, multiplier = excluded.multiplier, match_terms = excluded.match_terms, sort = excluded.sort
-          returning id, name, match_terms`;
+          returning id, name, match_terms, is_extra_credit`;
         keep.add(r.id);
         made.push(r as never);
       }
@@ -491,10 +498,10 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
         auto_sig = ${want}, updated_at = now()
       where course_id = ${courseId}`;
     // Work whose category was only guessed (or lost) is sorted into the new categories by its title.
-    const work = await tx`select id, title from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
+    const work = await tx`select id, title, max_points, work_type from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
       and (category_id is null or category_source = 'auto' or category_id = any(${gone}))`;
-    const cats = made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms }));
-    for (const a of work) await tx`update assignments set category_id = ${guessCategory(a.title, cats)}, category_source = 'auto' where id = ${a.id}`;
+    const cats = made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms, extraCredit: m.is_extra_credit }));
+    for (const a of work) await tx`update assignments set category_id = ${guessCategory(a.title, cats, { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type })}, category_source = 'auto' where id = ${a.id}`;
     return 'changed';
   }) as 'changed' | 'same' | 'blocked';
   // The student's own setup (or a template they picked) stands: no document is marked as setting the grading.
@@ -607,15 +614,20 @@ export async function docsBusy(sql: Sql, userId: string): Promise<{ reading: num
 }
 
 /** Put work with no category (including work the student added) into the class's categories, by its title. */
+/**
+ * Work with no category, and work Inklein only guessed into one (never the student's choice or Classroom's), sorted
+ * again by its title, kind and points. A better guess replaces an older one; the student's own sorting is never touched.
+ */
 export async function sortUncategorized(sql: Sql, userId: string): Promise<number> {
-  const cats = await sql`select id, course_id, name, match_terms from grading_categories where user_id = ${userId}`;
+  const cats = await sql`select id, course_id, name, match_terms, is_extra_credit from grading_categories where user_id = ${userId}`;
   if (!cats.length) return 0;
-  const work = await sql`select id, course_id, title from assignments where user_id = ${userId} and category_id is null and category_source is null
-    and not hidden and course_id = any(${[...new Set(cats.map(c => c.course_id as string))]})`;
+  const work = await sql`select id, course_id, title, category_id, max_points, work_type from assignments where user_id = ${userId} and not hidden
+    and (category_source = 'auto' or (category_id is null and category_source is null)) and course_id = any(${[...new Set(cats.map(c => c.course_id as string))]})`;
   let n = 0;
   for (const a of work) {
-    const cid = guessCategory(a.title, cats.filter(c => c.course_id === a.course_id).map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
-    if (cid) { await sql`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id} and category_id is null`; n++; }
+    const cid = guessCategory(a.title, cats.filter(c => c.course_id === a.course_id).map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })),
+      { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type });
+    if (cid && cid !== a.category_id) { await sql`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id} and category_source is distinct from 'student'`; n++; }
   }
   return n;
 }

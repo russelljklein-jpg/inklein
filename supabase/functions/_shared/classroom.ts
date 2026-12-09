@@ -28,7 +28,7 @@ export interface GMaterial {
   driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } };
   link?: { url: string; title?: string }; youtubeVideo?: { title?: string; alternateLink?: string }; form?: { title?: string; formUrl?: string };
 }
-export interface GSub { courseWorkId: string; state?: string; assignedGrade?: number; late?: boolean; updateTime?: string }
+export interface GSub { courseWorkId: string; state?: string; assignedGrade?: number; late?: boolean; updateTime?: string; assignmentSubmission?: { attachments?: GMaterial[] } }
 
 /** Classroom deadlines are in UTC. No dueTime means a date-only deadline. An empty dueTime is midnight UTC. */
 export function dueOf(w: GWork): { due_at: string | null; due_date: string | null } {
@@ -154,7 +154,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
   const fromClassroom = await applyClassroomSetup(sql, userId, course.id, course.gradebook);
   const existing = new Map((await sql`select id, source_id, title, due_at, due_date::text as due_date, status, submission_state, source_removed, category_id, category_source
     from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => [r.source_id as string, r]));
-  const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
+  const cats = await sql`select id, name, weight, match_terms, is_extra_credit from grading_categories where course_id = ${course.id}`;
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
   // Work Inklein added from the syllabus: when the teacher posts the same thing in Classroom, Classroom's copy wins.
   const fromSyllabus = await sql`select id, title, status, completed_at, planned_on, coalesce(due_date, due_at::date)::text as due from assignments
@@ -163,22 +163,23 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
 
   for (const w of works) {
     const due = dueOf(w), sub = subBy.get(w.id), mats = materialsOf(w);
+    const mine = materialsOf({ materials: sub?.assignmentSubmission?.attachments });   // the student's own copies
     const ex = existing.get(w.id);
     const turnedIn = sub?.state ? DONE_STATES.has(sub.state) : false;
     let assignmentId: string;
     if (!ex) {
       const k = guessKind(w.title, w.workType);
       const given = w.gradeCategory?.id ? fromClassroom.get(w.gradeCategory.id) ?? null : null;
-      const catId = given ?? guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+      const catId = given ?? guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: w.maxPoints, workType: w.workType });
       const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
       const imp = guessImportance({ title: w.title, kind: k.kind, maxPoints: w.maxPoints, categoryWeight: cw });
       const diff = guessDifficulty({ kind: k.kind, maxPoints: w.maxPoints });
       const est = estimateMinutes({ title: w.title, courseId: course.id, kind: k.kind, difficulty: diff.value },
         past.map(p => ({ title: p.title, courseId: p.course_id, kind: p.kind, estMinutes: p.est_minutes, actualMinutes: p.actual_minutes })));
-      const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, link, materials, work_type, kind,
+      const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, link, materials, my_files, work_type, kind,
           due_at, due_date, max_points, category_id, category_source, difficulty, difficulty_source, importance, importance_source,
           est_minutes, est_source, status, completed_at, submission_state, late, last_synced_at, source_updated_at)
-        values (${userId}, ${course.id}, 'classroom', ${w.id}, ${w.title.slice(0, 500)}, ${w.description ?? null}, ${w.alternateLink ?? null}, ${sql.json(mats as never)},
+        values (${userId}, ${course.id}, 'classroom', ${w.id}, ${w.title.slice(0, 500)}, ${w.description ?? null}, ${w.alternateLink ?? null}, ${sql.json(mats as never)}, ${sql.json(mine as never)},
           ${w.workType ?? null}, ${k.kind}, ${due.due_at}, ${due.due_date}, ${w.maxPoints ?? null}, ${catId}, ${given ? 'classroom' : catId ? 'auto' : null},
           ${diff.value}, 'estimated', ${imp.value}, 'estimated', ${est.minutes}, 'estimated',
           ${turnedIn ? 'done' : 'todo'}, ${turnedIn ? (sub?.updateTime ?? new Date(now).toISOString()) : null}, ${sub?.state ?? null}, ${sub?.late ?? null}, now(), ${w.updateTime ?? null})
@@ -210,7 +211,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       const given = w.gradeCategory?.id ? fromClassroom.get(w.gradeCategory.id) ?? null : null;
       const recat = given && ex.category_source !== 'student' && (ex.category_id !== given || ex.category_source !== 'classroom');
       await sql`update assignments set title = ${w.title.slice(0, 500)}, description = ${w.description ?? null}, link = ${w.alternateLink ?? null},
-          materials = ${sql.json(mats as never)}, work_type = ${w.workType ?? null}, max_points = ${w.maxPoints ?? null},
+          materials = ${sql.json(mats as never)}, my_files = ${sql.json(mine as never)}, work_type = ${w.workType ?? null}, max_points = ${w.maxPoints ?? null},
           due_at = ${due.due_at}, due_date = ${due.due_date}, submission_state = ${sub?.state ?? null}, late = ${sub?.late ?? null},
           source_removed = false, last_synced_at = now(), source_updated_at = ${w.updateTime ?? null}
           ${autoDone ? sql`, status = 'done', completed_at = ${sub?.updateTime ?? new Date(now).toISOString()}` : sql``}
