@@ -85,8 +85,8 @@ const cid = async (sid: string) => (await q`select id from courses where user_id
 const doc = async (file: string) => (await q`select * from class_docs where user_id = ${U} and file_id = ${file}`)[0];
 const policy = async (sid: string) => (await q`select * from grading_policies where course_id = ${await cid(sid)}`)[0];
 const cats = async (sid: string) => (await q`select name, weight::float as weight from grading_categories where course_id = ${await cid(sid)} order by sort`).map(r => [r.name, r.weight]);
-const docWork = async (sid: string, file?: string) => (await q`select a.title, coalesce(a.due_date, a.due_at::date)::text as due, a.unit, a.hidden, a.source_removed
-  from assignments a left join class_docs cd on cd.id = a.doc_id
+const docWork = async (sid: string, file?: string) => (await q`select a.title, coalesce(a.due_date, (a.due_at at time zone p.timezone)::date)::text as due, a.unit, a.hidden, a.source_removed
+  from assignments a join profiles p on p.id = a.user_id left join class_docs cd on cd.id = a.doc_id
   where a.course_id = ${await cid(sid)} and a.source = 'syllabus' ${file ? q`and cd.file_id = ${file}` : q``} order by 2, 1`).map(r => [r.title, r.due, r.hidden ? 'hidden' : r.source_removed ? 'removed' : 'shown']);
 const notes = async () => (await q`select title from notifications where user_id = ${U} order by created_at, title`).map(n => n.title as string);
 
