@@ -13,6 +13,7 @@ import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect } from '../_shared/db.ts';
 import { refreshClassTimes } from '../_shared/classtimes.ts';
 import { findClassDocs, readClassDocs } from '../_shared/coursedocs.ts';
+import { checkGradebooks } from '../_shared/sheets.ts';
 
 // Google sends people back to Inklein's own address (so its screens can name Inklein), which forwards here.
 const cfg = () => ({ redirectUri: new URL('oauth.html', env('APP_URL')).toString(), appUrl: env('APP_URL') });
@@ -48,6 +49,7 @@ serve('google', async (req, sql, path) => {
           if (svcs.includes('classroom') || svcs.includes('drive')) {
             await findClassDocs(s, uid, d);
             await readClassDocs(s, d, { until, userId: uid, maxAi: 20 }).catch(() => {});
+            await checkGradebooks(s, uid, d).catch(() => 0);   // teacher gradebooks found among them: grades and work in right away
           }
         } finally { await s.end({ timeout: 5 }); }
       })());

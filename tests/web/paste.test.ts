@@ -93,3 +93,13 @@ describe('teacher gradebooks with the whole class', () => {
     expect(publishedCsvOf('https://docs.google.com/spreadsheets/d/1abc/edit')).toBeNull();
   });
 });
+
+import { dayOfCell } from '../../supabase/functions/_shared/core/paste';
+describe('days in a teacher\'s sheet', () => {
+  it('reads the usual ways a day is written, and puts a bare month/day in the right school year', () => {
+    expect(['2026-10-02', '10/2/2026', '10/2/26', 'Oct 2, 2026', 'Fri Oct 2', '10/2'].map(d => dayOfCell(d, '2026-12-09'))).toEqual(Array(6).fill('2026-10-02'));
+    expect(dayOfCell('2/3', '2026-12-09')).toBe('2027-02-03');
+    expect(dayOfCell('2/3', '2027-03-01')).toBe('2027-02-03');
+    expect(dayOfCell('soon', '2026-12-09')).toBeNull();
+  });
+});

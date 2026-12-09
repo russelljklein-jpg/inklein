@@ -2,7 +2,30 @@
  * Reading grades from a teacher's gradebook: text pasted from a Google Sheet or gradebook website,
  * or a Google Sheet itself (as CSV). Shared by the web app (paste) and the server (sheet sync).
  */
-export interface Pasted { title: string; earned: number; possible: number; line: string }
+export interface Pasted {
+  title: string; earned: number; possible: number; line: string;
+  /** From a teacher's sheet, when it says: the category ("Tests", "Formative") and the day (YYYY-MM-DD). */
+  category?: string | null; date?: string | null;
+}
+
+/** A day in a sheet cell: "2026-10-01", "10/1/2026", "10/1/26", "Oct 1, 2026", or "10/1" in the school year around `today`. */
+export function dayOfCell(cell: string | undefined, today: string): string | null {
+  const t = (cell ?? '').trim();
+  if (!t) return null;
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const ty = Number(today.slice(0, 4)), tm = Number(today.slice(5, 7));
+  const start = tm >= 7 ? ty : ty - 1;   // the school year began in this year's or last year's fall
+  const ymd = (y: number | null, mo: number, d: number) => {
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const yr = y == null ? (mo >= 7 ? start : start + 1) : y < 100 ? 2000 + y : y;
+    return `${yr}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  };
+  if ((m = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/.exec(t))) return ymd(m[3] ? Number(m[3]) : null, Number(m[1]), Number(m[2]));
+  const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  if ((m = /^(?:[a-z]+,?\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/i.exec(t))) { const mo = MON.indexOf(m[1].toLowerCase()) + 1; return mo ? ymd(m[3] ? Number(m[3]) : null, mo, Number(m[2])) : null; }
+  return null;
+}
 
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
 const DATE = /\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2}(?:, ?\d{4})?)\b/gi;
@@ -100,6 +123,8 @@ export function parseCsv(text: string): string[][] {
 export class SheetError extends Error { constructor(message: string, public kind: 'multiple_students' | 'empty') { super(message); } }
 
 const GENERIC = /^(scores?|points?|pts|earned|out of|possible|max(imum)?|total|percent(age)?|%|grades?|marks?|assignments?|names?|students?|dates?|due|category|comments?|notes?)$/i;
+const CATEGORY_HEAD = /^(categor(y|ies)|type|kind|assignment type|grading category)$/i;
+const DATE_HEAD = /^(dates?|due|due date|assigned|date assigned|date due|day)$/i;
 /** Columns that say who a row is, never an assignment. */
 const NAME_COL = /^(first|last|full|student|preferred)?\s*(names?|students?)$|^(e-?mail|email address|student id|id|id #|section|period|class|grade level|advisor)$/i;
 
@@ -182,7 +207,7 @@ function rowIsMine(row: string[], forms: Set<string>): boolean {
  *  - one row per assignment, a column per student: the student's own column.
  * Only the student's own scores ever leave this function. A class sheet where their row can't be found is refused.
  */
-export function parseSheet(csv: string, who?: Who | null): Pasted[] {
+export function parseSheet(csv: string, who?: Who | null, today = new Date().toISOString().slice(0, 10)): Pasted[] {
   const rows = parseCsv(csv);
   if (!rows.length) return [];
   const forms = who ? whoForms(who) : new Set<string>();
@@ -190,6 +215,24 @@ export function parseSheet(csv: string, who?: Who | null): Pasted[] {
   if (hi >= 0) {
     const header = rows[hi];
     const below = rows.slice(hi + 1);
+    const col = (re: RegExp) => header.findIndex(h => re.test((h ?? '').trim()));
+    const catCol = col(CATEGORY_HEAD), dateCol = col(DATE_HEAD);
+    // One row per assignment, with headers: the title, score and out-of columns, and the category and date if given.
+    const titleCol = col(/^(assignments?|assessments?|tasks?|items?|titles?|work|name of assignment|assignment name)$/i);
+    const scoreCol = col(/^(scores?|points?( earned)?|earned|grades?|marks?|%|percent(age)?|your score)$/i);
+    if (titleCol >= 0 && scoreCol >= 0 && scoreCol !== titleCol) {
+      const possCol = col(/^(out of|possible|points possible|max( points)?|total( points)?|worth)$/i);
+      const out: Pasted[] = [];
+      for (const r of below) {
+        const title = (r[titleCol] ?? '').trim(), s = scoreCell((r[scoreCol] ?? '').trim());
+        if (!title || !s || GENERIC.test(title) || OUT_OF_ROW.test(title) || SUMMARY.test(title)) continue;
+        const poss = s.possible ?? (possCol >= 0 ? scoreCell(r[possCol] ?? '')?.earned : undefined) ?? 100;
+        if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
+        out.push({ title: title.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${title}: ${r[scoreCol]}`,
+          category: catCol >= 0 ? (r[catCol] ?? '').trim() || null : null, date: dateCol >= 0 ? dayOfCell(r[dateCol], today) : null });
+      }
+      if (out.length) return out;
+    }
     // A column per student: the header names them, the first column names the work.
     const mineCol = forms.size ? header.findIndex(h => h && forms.has(plain(h))) : -1;
     if (mineCol > 0) {
@@ -200,7 +243,8 @@ export function parseSheet(csv: string, who?: Who | null): Pasted[] {
         if (!title || !s || GENERIC.test(title) || OUT_OF_ROW.test(title) || SUMMARY.test(title)) continue;
         const poss = s.possible ?? (outCol >= 0 ? scoreCell(r[outCol] ?? '')?.earned : undefined) ?? 100;
         if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
-        out.push({ title: title.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${title}: ${r[mineCol]}` });
+        out.push({ title: title.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${title}: ${r[mineCol]}`,
+          category: catCol >= 0 && catCol !== mineCol ? (r[catCol] ?? '').trim() || null : null, date: dateCol >= 0 && dateCol !== mineCol ? dayOfCell(r[dateCol], today) : null });
       }
       return out;
     }
@@ -214,13 +258,17 @@ export function parseSheet(csv: string, who?: Who | null): Pasted[] {
         data = mine;
       }
       if (!data.length) return [];
+      // Rows that describe each assignment column: its category ("Category", "Type") and its date ("Date", "Due").
+      const catRow = rows.find(r => CATEGORY_HEAD.test((r[0] ?? '').trim()) || CATEGORY_HEAD.test((r[1] ?? '').trim()));
+      const dateRow = rows.find(r => DATE_HEAD.test((r[0] ?? '').trim()) || DATE_HEAD.test((r[1] ?? '').trim()));
       const out: Pasted[] = [];
       for (const c of cols) {
         const s = scoreCell(data[0][c.i] ?? '');
         if (!s) continue;
         const poss = s.possible ?? (outOf ? scoreCell(outOf[c.i] ?? '')?.earned : undefined) ?? 100;
         if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
-        out.push({ title: c.h.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${c.h}: ${data[0][c.i]}` });
+        out.push({ title: c.h.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${c.h}: ${data[0][c.i]}`,
+          category: catRow ? (catRow[c.i] ?? '').trim() || null : null, date: dateRow ? dayOfCell(dateRow[c.i], today) : null });
       }
       return out;
     }

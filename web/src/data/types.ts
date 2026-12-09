@@ -1,6 +1,6 @@
 /** Rows as they come from the database (see supabase/migrations). */
 
-export type Source = 'classroom' | 'syllabus' | 'manual';
+export type Source = 'classroom' | 'syllabus' | 'manual' | 'gradebook';
 export type Kind = 'assignment' | 'test' | 'quiz' | 'project' | 'essay' | 'reading' | 'lab' | 'other';
 export type Difficulty = 'easy' | 'moderate' | 'challenging';
 export type Importance = 'normal' | 'high' | 'critical';

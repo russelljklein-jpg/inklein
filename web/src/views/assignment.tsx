@@ -152,7 +152,8 @@ function Detail({ a }: { a: Assignment }) {
       )}
 
       <div class="detail-sec">
-        <p class="xs faint">{a.source === 'classroom' ? `From Google Classroom. Last synced ${ago(a.last_synced_at, now.value)}.` : a.source === 'syllabus' ? <DocSource a={a} /> : 'Added by you.'}</p>
+        <p class="xs faint">{a.source === 'classroom' ? `From Google Classroom. Last synced ${ago(a.last_synced_at, now.value)}.` : a.source === 'syllabus' ? <DocSource a={a} />
+          : a.source === 'gradebook' ? 'From your teacher\'s gradebook. Inklein keeps its grade in step; if Classroom posts it too, Classroom\'s copy takes over.' : 'Added by you.'}</p>
         {hist.map(h => <p key={h.id} class="xs faint">{changeText(h)} · {ago(h.at, now.value)}</p>)}
         <div class="row" style={{ marginTop: 6 }}>
           {a.source === 'classroom'

@@ -91,6 +91,9 @@ serve('sync', async (req, sql, path) => {
       const s = connect();
       try { await readClassDocs(s, d, { until, userId: uid }); }
       catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
+      // A gradebook found just now (or due a check) is read straight away, so its grades and work show up on this sync.
+      try { await checkGradebooks(s, uid, d); }
+      catch (e) { await logError(s, { category: 'job', service: 'drive', userId: uid, message: `Gradebooks: ${(e as Error).message}` }); }
       finally { await s.end({ timeout: 5 }); }
     })());
   }

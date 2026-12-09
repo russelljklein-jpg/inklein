@@ -10,7 +10,8 @@ import { aiCapped } from './reader.ts';
 import { redact } from './core/coursedocs.ts';
 import { HttpError } from './http.ts';
 import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, publishedCsvOf, SheetError, whoForms, type Pasted, type Who } from './core/paste.ts';
-import { similarity } from './core/work.ts';
+import { guessKind, similarity } from './core/work.ts';
+import { guessCategory } from './core/grades.ts';
 import { notify } from './classroom.ts';
 
 async function course(sql: Sql, userId: string, courseId: string) {
@@ -41,7 +42,11 @@ export async function adoptGradebook(sql: Sql, userId: string, c: { id: string; 
     sheet ? 'Inklein checks it on every sync and fills in grades Classroom doesn\'t have.' : 'It\'s linked on the class page. Grades from that site can be pasted in.', `/grades/${c.id}`, `gradebook:found:${c.id}:${best.url.slice(0, 200)}`);
 }
 
-export interface GradebookRow extends Pasted { match: { id: string; title: string } | null; current: { earned: number | null; possible: number | null } | null; change: 'new' | 'changed' | 'same' }
+export interface GradebookRow extends Pasted {
+  match: { id: string; title: string; categoryId?: string | null; categorySource?: string | null } | null;
+  current: { earned: number | null; possible: number | null } | null;
+  change: 'new' | 'changed' | 'same';
+}
 
 /** "Unit 2 test" and "Unit 2 Test (ch. 4-5)" agree; "Essay 1" and "Essay 2" don't. */
 function numbersAgree(a: string, b: string): boolean {
@@ -105,15 +110,18 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
   catch (e) { if (e instanceof SheetError) throw new HttpError(422, e.message); throw e; }
   // A Doc in a layout the reader can't follow goes to the reading service (never a Sheet: it may hold other students' grades).
   if (!parsed.length && kind === 'doc' && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
-  const work = await sql`select a.id, a.title, g.points_earned, g.points_possible from assignments a
+  const work = await sql`select a.id, a.title, a.category_id, a.category_source, g.points_earned, g.points_possible from assignments a
     left join grades g on g.assignment_id = a.id where a.course_id = ${courseId} and a.user_id = ${userId} and not a.hidden`;
-  const rows: GradebookRow[] = parsed.map(p => {
-    // Numbers must agree ("Essay 2" is never "Essay 1"); then the closest title.
-    const best = work.map(w => ({ w, s: numbersAgree(w.title, p.title) ? similarity(w.title, p.title) : 0 })).sort((a, b) => b.s - a.s)[0];
-    const m = best && best.s >= 0.6 ? best.w : null;
+  // Each gradebook row goes with at most one assignment and each assignment with at most one row, best pairs first.
+  // Numbers must agree ("Essay 2" is never "Essay 1"); then the closest title.
+  const pairs = parsed.flatMap((p, i) => work.map(w => ({ i, w, s: numbersAgree(w.title, p.title) ? similarity(w.title, p.title) : 0 }))).filter(x => x.s >= 0.6).sort((a, b) => b.s - a.s);
+  const pick = new Map<number, typeof work[number]>(), taken = new Set<string>();
+  for (const x of pairs) if (!pick.has(x.i) && !taken.has(x.w.id)) { pick.set(x.i, x.w); taken.add(x.w.id); }
+  const rows: GradebookRow[] = parsed.map((p, i) => {
+    const m = pick.get(i) ?? null;
     const cur = m ? { earned: m.points_earned == null ? null : Number(m.points_earned), possible: m.points_possible == null ? null : Number(m.points_possible) } : null;
     const change = !m || cur!.earned == null ? 'new' : cur!.earned === p.earned && (cur!.possible == null || cur!.possible === p.possible) ? 'same' : 'changed';
-    return { ...p, match: m ? { id: m.id, title: m.title } : null, current: cur, change };
+    return { ...p, match: m ? { id: m.id, title: m.title, categoryId: m.category_id, categorySource: m.category_source } : null, current: cur, change };
   });
   await sql`update courses set gradebook_checked_at = now() where id = ${courseId}`;
   return { rows, title };
@@ -121,8 +129,9 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
 
 /**
  * On sync: read each class's teacher sheet and fill in grades Classroom doesn't have. Classroom's own grade always
- * wins, and a grade the student typed is never touched. Rows that don't match an assignment are left for the
- * student to look at (one notice). Checked at most every 30 minutes per class.
+ * wins, and a grade the student typed is never touched. Work that's only in the gradebook (not in Classroom or
+ * Inklein yet) is added to the class, graded, with the sheet's category and date when it gives them; when
+ * Classroom later posts the same work, Classroom's copy takes over. Checked at most every 30 minutes per class.
  */
 export async function checkGradebooks(sql: Sql, userId: string, d: Deps): Promise<number> {
   const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
@@ -147,16 +156,52 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps): Promis
         await notify(sql, userId, 'graded', `${applied.length === 1 ? 'New grade' : `${applied.length} new grades`} from the gradebook: ${c.name}`,
           applied.slice(0, 4).join(', ') + (applied.length > 4 ? ', and more' : ''), '/grades/' + c.id, `gradebook:applied:${c.id}:${applied.join('|').slice(0, 300)}`);
       }
-      const loose = rows.filter(r => !r.match && r.change === 'new');
-      if (loose.length) await notify(sql, userId, 'gradebook', `${loose.length} grade${loose.length === 1 ? '' : 's'} in the gradebook didn't match: ${c.name}`,
-        `${loose.slice(0, 3).map(r => r.title).join(', ')}. Open the class and choose Check the teacher's gradebook to add them.`, '/grades/' + c.id,
-        `gradebook:loose:${c.id}:${loose.map(r => r.title).sort().join('|').slice(0, 300)}`);
+      const added = await importLoose(sql, userId, c.id, rows, title);
+      if (added.length) {
+        n++;
+        await notify(sql, userId, 'gradebook', `Added ${added.length} assignment${added.length === 1 ? '' : 's'} from the gradebook: ${c.name}`,
+          `${added.slice(0, 3).join(', ')}${added.length > 3 ? ', and more' : ''}. They're in the class with their grades.`, '/grades/' + c.id,
+          `gradebook:added:${c.id}:${added.join('|').slice(0, 300)}`);
+      }
     } catch (e) {
       await sql`update courses set gradebook_checked_at = now() where id = ${c.id}`;
       await sql`insert into error_logs (severity, category, service, user_id, message) values ('warning', 'import', 'drive', ${userId}, ${('Gradebook sheet: ' + (e as Error).message).slice(0, 2000)})`;
     }
   }
   return n;
+}
+
+const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'item';
+
+/**
+ * Gradebook rows with no assignment in the class become assignments, graded and done (they're past work), sorted
+ * by the sheet's category (or the title) and dated by the sheet when it has dates. Rows that match get the
+ * sheet's category when Inklein had only guessed one. Returns the titles added.
+ */
+async function importLoose(sql: Sql, userId: string, courseId: string, rows: GradebookRow[], from: string): Promise<string[]> {
+  const cats = await sql`select id, name, match_terms, is_extra_credit from grading_categories where course_id = ${courseId}`;
+  const catList = cats.map(x => ({ id: x.id as string, name: x.name as string, matchTerms: x.match_terms as string[], extraCredit: x.is_extra_credit as boolean }));
+  const catFor = (r: GradebookRow) => catList.length ? guessCategory(r.category ? `${r.category}: ${r.title}` : r.title, catList, { maxPoints: r.possible }) : null;
+  for (const r of rows) {
+    if (!r.match || !r.category || r.match.categorySource === 'student' || r.match.categorySource === 'classroom') continue;
+    const cid = catFor(r);
+    if (cid && cid !== r.match.categoryId) await sql`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${r.match.id} and category_source is distinct from 'student'`;
+  }
+  const added: string[] = [];
+  for (const r of rows.filter(x => !x.match && x.possible > 0).slice(0, 150)) {
+    const cid = catFor(r);
+    const [a] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, status, completed_at, counts_for_grade, max_points, due_date, kind,
+        category_id, category_source)
+      values (${userId}, ${courseId}, 'gradebook', ${'gb:' + slugOf(r.title)}, ${r.title.slice(0, 500)}, ${`From the teacher's gradebook "${from}".`}, 'done', now(), true, ${r.possible},
+        ${r.date ?? null}, ${guessKind(r.title).kind}, ${cid}, ${cid ? 'auto' : null})
+      on conflict (user_id, source, source_id) do nothing returning id`;
+    if (!a) continue;   // added before (and since hidden or removed by the student): left alone
+    await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, graded_at)
+      values (${userId}, ${courseId}, ${a.id}, 'graded', ${r.earned}, ${r.possible}, 'gradebook', now()) on conflict (assignment_id) do nothing`;
+    await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${a.id}, ${courseId}, 'created', ${sql.json({ title: r.title, from } as never)}, 'gradebook')`;
+    added.push(`${r.title} ${r.earned}/${r.possible}`);
+  }
+  return added;
 }
 
 const GRADES_SCHEMA = { type: 'OBJECT', properties: { grades: { type: 'ARRAY', items: { type: 'OBJECT', properties: {

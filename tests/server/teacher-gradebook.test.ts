@@ -69,13 +69,19 @@ describe('teacher gradebooks', () => {
     expect(eng.gradebook_url).toBe('https://portals.veracross.com/school/student');
   });
 
-  it('fills in grades from the sheet on sync, and leaves rows that match nothing for the student', async () => {
-    expect(await checkGradebooks(sql, U, g.deps())).toBe(1);
+  it('fills in grades from the sheet on sync, and adds work that is only in the gradebook, graded', async () => {
+    expect(await checkGradebooks(sql, U, g.deps())).toBeGreaterThanOrEqual(1);
     expect(await grade('Lab 1: Enzymes')).toEqual({ e: 18, p: 20, source: 'gradebook' });
     expect(await grade('Quiz 2')).toEqual({ e: 9, p: 10, source: 'gradebook' });
+    expect(await grade('Field trip form')).toEqual({ e: 1, p: 1, source: 'gradebook' });   // not in Classroom: added to the class
+    expect((await q`select source, status, counts_for_grade from assignments where user_id = ${U} and title = 'Field trip form'`)[0]).toEqual({ source: 'gradebook', status: 'done', counts_for_grade: true });
     const notes = (await q`select title from notifications where user_id = ${U} order by title`).map(n => n.title);
     expect(notes).toContain('2 new grades from the gradebook: Biology');
-    expect(notes).toContain('1 grade in the gradebook didn\'t match: Biology');
+    expect(notes).toContain('Added 1 assignment from the gradebook: Biology');
+    // Checked again: nothing added twice.
+    await q`update courses set gradebook_checked_at = null where user_id = ${U}`;
+    await checkGradebooks(sql, U, g.deps());
+    expect((await q`select count(*)::int as n from assignments where user_id = ${U} and title = 'Field trip form'`)[0].n).toBe(1);
   });
 
   it("never overwrites the student's own grade, and Classroom's grade replaces the sheet's", async () => {
@@ -129,5 +135,37 @@ describe('teacher gradebooks', () => {
     expect(await grade('Kinematics quiz')).toEqual({ e: 8, p: 10, source: 'gradebook' });
     expect(await grade('Energy test')).toEqual({ e: 88, p: 100, source: 'gradebook' });
     expect(await grade('Translation 4')).toEqual({ e: 18, p: 20, source: 'gradebook' });
+  });
+
+  it('imports everything in a gradebook with categories and dates, and Classroom\'s copy takes over when it posts the same work', async () => {
+    const HIST_SHEET = '1HistoryGradebookxxxxxxxxxxxxxxx';
+    g.courses.push({ id: 'hist', name: 'US History' });
+    g.works.set('hist', [work('hist', 'h1', 'Unit 1 Test', { maxPoints: 100 })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    const hist = await cid('hist');
+    await q`insert into grading_categories (user_id, course_id, name, weight, sort) values (${U}, ${hist}, 'Major', 60, 0), (${U}, ${hist}, 'Minor', 40, 1)`;
+    const sheet = 'Assignment,Category,Date,Score,Out of\nUnit 1 Test,Major,10/2/2026,88,100\nReading check 3,Minor,10/9/2026,9,10\nSource analysis,Major,10/20/2026,45,50\nClass average,,,85,100\n';
+    const base2 = g.fetch;
+    g.fetch = async (input, init = {}) => {
+      const api = fakeDocsApis({ [HIST_SHEET]: { name: 'P4 Grades', mimeType: 'application/vnd.google-apps.spreadsheet', text: sheet, modifiedTime: '1' } }, input);
+      return api ?? base2(input, init);
+    };
+    await q`update courses set gradebook_url = ${`https://docs.google.com/spreadsheets/d/${HIST_SHEET}/edit`}, gradebook_source = 'found', gradebook_checked_at = null where id = ${hist}`;
+    await checkGradebooks(sql, U, g.deps());
+    const rows = await q`select a.title, a.source, a.due_date::text as due, c.name as cat, gr.points_earned::float as e from assignments a left join grading_categories c on c.id = a.category_id
+      left join grades gr on gr.assignment_id = a.id where a.course_id = ${hist} and not a.hidden order by a.title`;
+    expect(rows.map(r => [r.title, r.source, r.due, r.cat, r.e])).toEqual([
+      ['Reading check 3', 'gradebook', '2026-10-09', 'Minor', 9],
+      ['Source analysis', 'gradebook', '2026-10-20', 'Major', 45],
+      ['Unit 1 Test', 'classroom', null, 'Major', 88],
+    ]);
+    // The teacher posts "Source analysis" in Classroom: its copy takes over, and the grade follows on the next check.
+    g.works.set('hist', [...g.works.get('hist')!, work('hist', 'h2', 'Source analysis', { maxPoints: 50 })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    await q`update courses set gradebook_checked_at = null where id = ${hist}`;
+    await checkGradebooks(sql, U, g.deps());
+    const sa = await q`select a.source, gr.points_earned::float as e from assignments a left join grades gr on gr.assignment_id = a.id where a.course_id = ${hist} and a.title = 'Source analysis' and not a.hidden`;
+    expect(sa.map(r => [r.source, r.e])).toEqual([['classroom', 45]]);
+    g.fetch = base2;
   });
 });
