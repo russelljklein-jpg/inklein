@@ -25,6 +25,7 @@ import { deadlinesFor } from './classtimes.ts';
 import { adoptGradebook, gradesInSheet, whoIs } from './sheets.ts';
 import { aiCapped, aiCount, askAI, docxText, GeminiBusy, GeminiRejected, pdfText, readFile } from './reader.ts';
 import { googleFileOf, looksLikeGradebook, publishedCsvOf } from './core/paste.ts';
+import { suggestSystem } from './core/skills.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
 import { cleanTree, leaves, spanOf, type PeriodNode, type PeriodTree } from './core/periods.ts';
@@ -439,8 +440,11 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     if (!pol) [pol] = await tx`insert into grading_policies (course_id, user_id) values (${courseId}, ${userId}) on conflict (course_id) do update set user_id = excluded.user_id returning method, source, auto_sig, doc_id, periods, skill_system`;
     const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
     const now = pol.method === 'skills' ? `skills:${pol.skill_system}` : policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
-    const inkleins = pol.auto_sig ? pol.auto_sig === now : false;
-    const free = o.prefer != null || (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'document' || pol.source === 'extracted') && inkleins);
+    // Inklein's own setup: its fingerprint still matches (nobody changed it), or it's from before setups were fingerprinted.
+    const inkleins = pol.auto_sig ? pol.auto_sig === now : true;
+    // A department class (Bio, World Language) set to plain summative/formative is the wrong setup its system replaces.
+    const sfTemplate = !!g.system && pol.source === 'template' && pol.method === 'standards';
+    const free = o.prefer != null || (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'document' || pol.source === 'extracted') && inkleins) || sfTemplate;
     if (!free) return 'blocked';
     // Grading periods, when the document describes them, the class's periods aren't the student's own, and every
     // part has dates (the school's grading periods, matched by name, or the document's).
@@ -614,6 +618,36 @@ export async function docsBusy(sql: Sql, userId: string): Promise<{ reading: num
 }
 
 /** Put work with no category (including work the student added) into the class's categories, by its title. */
+/**
+ * A Biology class whose work is graded out of 4 is on the Bio department's standards, whether or not a course
+ * document says so: set up that way when the class's setup is still Inklein's to change (nothing yet, one Inklein
+ * made and nobody changed, or plain summative/formative). Returns how many classes changed.
+ */
+export async function settleDepartments(sql: Sql, userId: string): Promise<number> {
+  const rows = await sql`select c.id, c.name, p.method, p.source, p.auto_sig, p.skill_system,
+      count(a.id) filter (where a.max_points > 0)::int as pointed, count(a.id) filter (where a.max_points = 4)::int as fours
+    from courses c left join grading_policies p on p.course_id = c.id
+      left join assignments a on a.course_id = c.id and not a.hidden and a.counts_for_grade
+    where c.user_id = ${userId} and not c.archived group by c.id, c.name, p.method, p.source, p.auto_sig, p.skill_system`;
+  let n = 0;
+  for (const r of rows) {
+    if (r.method === 'skills' || suggestSystem(r.name) !== 'bio' || !/\bbio|\banatomy/i.test(r.name)) continue;
+    if (r.pointed < 3 || r.fours / r.pointed < 0.6) continue;
+    const cur = await sql`select weight, multiplier, is_extra_credit from grading_categories where course_id = ${r.id}`;
+    const now = policySig(r.method ?? 'unset', cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
+    const free = !r.method || (r.method === 'unset' && !cur.length) || (['classroom', 'document', 'extracted'].includes(r.source) && (!r.auto_sig || r.auto_sig === now))
+      || (r.source === 'template' && r.method === 'standards');
+    if (!free) continue;
+    await sql`insert into grading_policies (course_id, user_id, method, skill_system, source, confidence, notes, auto_sig)
+      values (${r.id}, ${userId}, 'skills', 'bio', 'classroom', 0.9, ${'Classroom grades this class out of 4: the Biology department\'s standards.'}, 'skills:bio')
+      on conflict (course_id) do update set method = 'skills', skill_system = 'bio', source = 'classroom', confidence = 0.9, notes = excluded.notes, auto_sig = 'skills:bio', updated_at = now()`;
+    await notify(sql, userId, 'syllabus', `${r.name} is set up`, 'Graded on the Biology department\'s standards: Classroom scores the work out of 4, and each score counts under its standard.',
+      `/grades/${r.id}`, `dept:bio:${r.id}`);
+    n++;
+  }
+  return n;
+}
+
 /**
  * Work with no category, and work Inklein only guessed into one (never the student's choice or Classroom's), sorted
  * again by its title, kind and points. A better guess replaces an older one; the student's own sorting is never touched.

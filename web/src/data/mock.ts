@@ -229,6 +229,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     scored('Lab: reaction rates', -12, { Collaboration: '4', Investigation: '4', 'Data Analysis': '2' });
     scored('Quiz: stoichiometry', -5, { 'Problem Solving': '4', 'Data Analysis': '3' }, { kind: 'quiz' });
     work(chem, 'Lab: titration', { at: at(4) }, { kind: 'lab', est_minutes: 50, counts_for_grade: false });
+    // Scored out of 4 in Classroom: read as standards levels (the graph is Data Analysis; nothing says which standard the other is).
+    work(chem, 'Graphing gas laws', { at: at(-8) }, { kind: 'assignment', status: 'done', max_points: 4 }, { state: 'graded', points_earned: 3, points_possible: 4, source: 'classroom' });
+    work(chem, 'Ionic bonding', { at: at(-3) }, { kind: 'assignment', status: 'done', max_points: 4 }, { state: 'graded', points_earned: 4, points_possible: 4, source: 'classroom' });
     s.skillScores = sc;
     s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
     s.integrations = [

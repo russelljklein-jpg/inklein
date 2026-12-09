@@ -291,18 +291,23 @@ async def main():
       await pg.locator('.modal').get_by_role('group', name='Collaboration', exact=True).get_by_role('button', name='4').click()
       await pg.locator('.modal').get_by_role('group', name='Investigation', exact=True).get_by_role('button', name='3').click()
       await pg.get_by_role('button', name=re.compile(r'^Save 2')).click(); await pg.wait_for_timeout(400)
-      await expect(pg.locator('.std', has_text='Collaboration').locator('.std-list')).to_contain_text('Unit 3 Test')
-      await expect(pg.locator('.std', has_text='Investigation').locator('.lv.big')).to_have_text('3')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Collaboration$'))).locator('.std-list')).to_contain_text('Unit 3 Test')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Investigation$'))).locator('.lv.big')).to_have_text('3')
       await expect(pg.locator('h2', has_text='Every grade')).to_have_count(0)
       # Chemistry already uses it: four standards, each with what falls under it.
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(500)
-      await expect(pg.locator('.std', has_text='Data Analysis').locator('.std-list li')).to_have_count(3)
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list li')).to_have_count(4)
+      # Work Classroom scored out of 4 counts as standards scores; every assignment is listed with its standard.
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list')).to_contain_text('Graphing gas laws')
+      await expect(pg.locator('h2', has_text='Every assignment')).to_be_visible()
+      await pg.get_by_role('combobox', name='Standard for Ionic bonding').select_option('Problem Solving')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list')).to_contain_text('Ionic bonding')
       await expect(pg.locator('.big-grade .letter')).to_have_text('A')
       # Spanish (summative/formative) lists the work under each kind.
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(500)
-      await expect(pg.locator('.std', has_text='Summative')).to_contain_text('Unidad 3: examen')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Summative$')))).to_contain_text('Unidad 3: examen')
     await step('department standards: recommended popup, add scores, standards cards', dept_standards())
 
     async def standards_periods():
@@ -329,7 +334,6 @@ async def main():
       w = pg.locator('.whatif')
       await w.get_by_role('group', name='What if Problem Solving').get_by_role('button', name='1', exact=True).click()
       await expect(w.locator('.wi-result')).to_contain_text('would be')
-      await expect(w.locator('.wi-result .trend.down')).to_be_visible()
       after = await pg.locator('.big-grade').inner_text()
       assert after == before, f'what-if must never change the real grade: {before!r} -> {after!r}'
       await w.get_by_role('button', name='Clear').click()

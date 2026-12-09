@@ -2,7 +2,7 @@
 import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
 import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
-import { SKILL_SYSTEMS, skillGrade, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
+import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
 import { policySig } from '@core/coursedocs';
 import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
@@ -81,7 +81,7 @@ export interface CourseGrade {
   flat: Result;
   hasGrades: boolean;
   /** A department's standards: the result over every score, and per grading period (leaf key) when the class has periods. */
-  skills?: { system: SkillSystem; result: SkillResult; byLeaf?: Map<string, SkillResult> };
+  skills?: { system: SkillSystem; result: SkillResult; byLeaf?: Map<string, SkillResult>; unsorted: { a: Assignment; level: string }[] };
   /** The class's own grading periods (quarters in semesters…), when it has them. focus: the leaf `result` covers. */
   tree?: { def: PeriodTree; res: TreeResult; focus: string | null };
   /** The grade to show for the class: the tree's primary level when there is one, else `result`. label names it ("Semester 1"). */
@@ -118,6 +118,30 @@ export function skillScoresFor(courseId: string): SkillScore[] {
     .map(x => ({ id: x.id, standard: x.standard, level: x.level, title: x.title, date: x.scored_on ?? x.created_at.slice(0, 10), assignmentId: x.assignment_id }));
 }
 
+/**
+ * A standards class's scores: the student's own, plus every grade scored on the department's scale (Bio work
+ * graded out of 4 in Classroom or the teacher's gradebook), counted under the standard its category or title points
+ * to. A score the student entered for that assignment wins. Grades whose standard nothing points to are returned
+ * as `unsorted`, for the student to place once.
+ */
+export function skillsOf(courseId: string, system: SkillSystem): { scores: SkillScore[]; unsorted: { a: Assignment; level: string }[] } {
+  const own = skillScoresFor(courseId).map(x => ({ ...x, from: 'student' as const }));
+  const entered = new Set(own.map(x => x.assignmentId).filter(Boolean));
+  const gm = gradeByAssignment.value, cats = new Map(categories.value.filter(c => c.course_id === courseId).map(c => [c.id, c.name]));
+  const scores: SkillScore[] = [...own], unsorted: { a: Assignment; level: string }[] = [];
+  for (const a of assignments.value) {
+    if (a.course_id !== courseId || a.hidden || !a.counts_for_grade || entered.has(a.id)) continue;
+    const g = gm.get(a.id);
+    if (!g || g.state !== 'graded') continue;
+    const level = levelFromPoints(system, g.points_earned == null ? null : Number(g.points_earned), g.points_possible == null ? (a.max_points == null ? null : Number(a.max_points)) : Number(g.points_possible));
+    if (!level) continue;
+    const standard = standardFor(system, { title: a.title, category: a.category_id ? cats.get(a.category_id) ?? null : null });
+    if (!standard) { unsorted.push({ a, level }); continue; }
+    scores.push({ id: 'g-' + a.id, standard, level, title: a.title, date: dueDayOf(a) ?? g.graded_at?.slice(0, 10) ?? null, assignmentId: a.id, from: 'grade' });
+  }
+  return { scores, unsorted };
+}
+
 /** A standards class with grading periods: each period graded on the standards scored in it, then weighted. */
 function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePolicy, tree: PeriodTree, school: SchoolPeriod[], day: string, chosen: Map<string, string | null>) {
   const entries = scores.map(x => ({ ...x, title: x.title ?? '' }));
@@ -139,7 +163,7 @@ function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePol
 export function simulateSkills(courseId: string, extra: SkillScore[]): { percent: number | null; letter: string | null; standards: SkillResult } | null {
   const g = courseGrades.value.get(courseId);
   if (!g?.skills) return null;
-  const all = [...skillScoresFor(courseId), ...extra];
+  const all = [...skillsOf(courseId, g.skills.system).scores, ...extra];
   const sk = skillGrade(g.skills.system, all, g.engine.scale);
   if (!g.tree) return { percent: sk.percent, letter: sk.letter, standards: sk };
   const t = skillsTree(g.skills.system, all, g.engine, g.tree.def, schoolPeriods.value, today.value, chosenPeriods.value);
@@ -158,7 +182,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
     const plain = (r: Result) => ({ percent: r.percent, letter: r.letter, gpa: r.gpa, label: null });
     if (p?.method === 'skills' && p.skill_system && SKILL_SYSTEMS[p.skill_system]) {
       const system = SKILL_SYSTEMS[p.skill_system];
-      const scores = skillScoresFor(c.id);
+      const { scores, unsorted } = skillsOf(c.id, system);
       const sk = skillGrade(system, scores, engine.scale);
       const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
       const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
@@ -167,13 +191,13 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
       if (tree) {
         const t = skillsTree(system, scores, engine, tree, school, day, chosen);
         const pr = t.res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
-        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf: t.byLeaf },
+        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf: t.byLeaf, unsorted },
           tree: { def: tree, res: t.res, focus: t.focus },
           shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
           simulate: () => ({ percent: pr.percent, letter: pr.letter }) });
         continue;
       }
-      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk },
+      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, unsorted },
         shown: plain(result), simulate: () => ({ percent: result.percent, letter: result.letter }) });
       continue;
     }

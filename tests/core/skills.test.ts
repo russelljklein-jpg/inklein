@@ -53,3 +53,25 @@ describe('suggestSystem', () => {
     expect(suggestSystem('US History')).toBeNull();
   });
 });
+
+import { levelFromPoints, standardFor } from '../../supabase/functions/_shared/core/skills';
+
+describe('Bio work graded out of 4 in Classroom', () => {
+  const bio = SKILL_SYSTEMS.bio, lang = SKILL_SYSTEMS.language;
+  it('reads a score out of 4 as a level, and nothing else', () => {
+    expect([[4, 4], [3, 4], [3.5, 4], [2.4, 4], [0, 4]].map(([e, p]) => levelFromPoints(bio, e, p))).toEqual(['4', '3', '4', '2', '1']);
+    expect(levelFromPoints(bio, 88, 100)).toBeNull();
+    expect(levelFromPoints(bio, null, 4)).toBeNull();
+    expect(levelFromPoints(lang, 7, 9)).toBe('Meeting');
+  });
+  it('knows the standard from the category, the title, or what the work is', () => {
+    expect(standardFor(bio, { title: 'Lab 3', category: 'Data Analysis' })).toBe('Data Analysis');
+    expect(standardFor(bio, { title: 'Enzymes lab: Problem Solving' })).toBe('Problem Solving');
+    expect(standardFor(bio, { title: 'Graphing photosynthesis rates' })).toBe('Data Analysis');
+    expect(standardFor(bio, { title: 'Owl pellet dissection' })).toBe('Investigation');
+    expect(standardFor(bio, { title: 'Group poster check-in' })).toBe('Collaboration');
+    expect(standardFor(bio, { title: 'Unit 2 Quiz' })).toBe('Problem Solving');
+    expect(standardFor(bio, { title: 'Cell membranes' })).toBeNull();
+    expect(standardFor(lang, { title: 'Oral presentation: mi familia' })).toBe('Speaking');
+  });
+});

@@ -40,7 +40,51 @@ export function suggestSystem(courseName: string): SystemKey | null {
   return null;
 }
 
-export interface SkillScore { id: string; standard: string; level: string; title: string; date: string | null; assignmentId: string | null }
+export interface SkillScore {
+  id: string; standard: string; level: string; title: string; date: string | null; assignmentId: string | null;
+  /** Where it came from: the student's own entry, or read from a grade (Classroom's or the teacher's gradebook). */
+  from?: 'student' | 'grade';
+}
+
+/** Words in a title or category that say which standard an assessment scores. */
+const STANDARD_WORDS: Record<SystemKey, [string, RegExp][]> = {
+  bio: [
+    ['Collaboration', /\b(collaborat\w*|group|team\w*|partners?|peer|participation|discussion|lab notebook check)\b/i],
+    ['Data Analysis', /\b(data|graphs?|graphing|analy[sz]\w*|statistic\w*|charts?|tables?|conclusions?|results?|cer)\b/i],
+    ['Investigation', /\b(investigat\w*|experiments?|labs?|procedures?|design\w*|inquiry|hypothes[ie]s|observations?|dissection)\b/i],
+    ['Problem Solving', /\b(problem\w*|solv\w*|calculat\w*|quiz\w*|tests?|exams?|assessments?|practice|worksheets?|homework|hw|questions?|unit)\b/i],
+  ],
+  language: [
+    ['Listening', /\b(listen\w*|audio|aural|dictation|escuchar|écoute|ecoute)\b/i],
+    ['Speaking', /\b(speak\w*|oral|presentations?|conversations?|interviews?|hablar|parler|dialogue)\b/i],
+    ['Reading', /\b(read\w*|comprehension|lectura|leer|lire|text analysis)\b/i],
+    ['Writing', /\b(writ\w*|essays?|compositions?|journals?|paragraphs?|escribir|écrire|ecrire|redacción)\b/i],
+  ],
+};
+
+/**
+ * Which standard a graded assessment counts under: a category named after a standard ("Data Analysis"), a
+ * standard named in the title, then words that point to one (a lab is Investigation, a graph is Data Analysis).
+ * Null when nothing says.
+ */
+export function standardFor(sys: SkillSystem, w: { title: string; category?: string | null }): string | null {
+  for (const text of [w.category ?? '', w.title]) for (const st of sys.standards) if (new RegExp(`\\b${st.replace(/ /g, '\\s*')}\\b`, 'i').test(text)) return st;
+  if (w.category) for (const [st, re] of STANDARD_WORDS[sys.key]) if (re.test(w.category)) return st;
+  for (const [st, re] of STANDARD_WORDS[sys.key]) if (re.test(w.title)) return st;
+  return null;
+}
+
+/**
+ * A grade read as a level of the department's scale, when it's scored on that scale: out of 4 in Bio (3.5 counts
+ * as 4, the way most rounding does), out of the top level's value in World Language. Null for anything else
+ * (a 100-point test isn't a standards score).
+ */
+export function levelFromPoints(sys: SkillSystem, earned: number | null, possible: number | null): string | null {
+  const top = Math.max(...sys.levels.map(l => l.value));
+  if (earned == null || possible == null || possible !== top || earned < 0 || earned > top) return null;
+  const v = Math.max(Math.min(...sys.levels.map(l => l.value)), Math.min(top, Math.round(earned)));
+  return sys.levels.find(l => l.value === v)?.label ?? null;
+}
 export interface StandardResult { name: string; level: string | null; pct: number | null; scores: SkillScore[] }
 export interface SkillResult { percent: number | null; letter: string | null; partial: boolean; standards: StandardResult[]; explanation: string[]; next: string | null }
 

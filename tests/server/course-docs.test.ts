@@ -6,7 +6,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { addLink, addUpload, findClassDocs, readClassDocs, setIgnored, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
+import { addLink, addUpload, findClassDocs, readClassDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
 import { resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
@@ -318,6 +318,24 @@ describe('the last-resort controls', () => {
     expect(await policy('apbio')).toMatchObject({ method: 'skills', skill_system: 'bio', source: 'document', doc_id: (await doc('f-apbio-00000000000000000')).id });
     expect((await doc('f-apbio-00000000000000000')).used_for).toContain('grading');
     expect(await notes()).toContain('AP Biology is set up');
+  });
+
+  it('a biology class graded out of 4 in Classroom is on the department\'s standards, even set to plain summative/formative', async () => {
+    g.courses.push({ id: 'hbio', name: 'Honors Biology' });
+    g.works.set('hbio', ['Enzymes lab', 'Graphing rates', 'Unit 1 Quiz', 'Group poster'].map((t, i) => work('hbio', 'hb' + i, t, { maxPoints: 4 })));
+    await syncClassroom(sql, U, 'manual', g.deps());
+    const hb = await cid('hbio');
+    // The student had picked "summative/formative" (a template) earlier.
+    await q`insert into grading_policies (course_id, user_id, method, source) values (${hb}, ${U}, 'standards', 'template')
+      on conflict (course_id) do update set method = 'standards', source = 'template', skill_system = null`;
+    expect(await settleDepartments(sql, U)).toBeGreaterThanOrEqual(1);
+    expect(await policy('hbio')).toMatchObject({ method: 'skills', skill_system: 'bio', source: 'classroom' });
+    // A class whose setup the student made themselves (weighted, their own categories) is left alone.
+    const chem = await cid('chem');
+    await q`update grading_policies set method = 'weighted', source = 'manual' where course_id = ${chem}`;
+    expect((await policy('chem')).method).toBe('weighted');
+    await settleDepartments(sql, U);
+    expect((await policy('chem')).method).toBe('weighted');
   });
 
   it('sets up semester and quarter weighting from the course expectations, and leaves weighting the student set alone', async () => {

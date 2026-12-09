@@ -7,7 +7,7 @@ import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect, logError } from '../_shared/db.ts';
 import { checkGradebooks } from '../_shared/sheets.ts';
-import { docsBusy, findClassDocs, readClassDocs, sortUncategorized } from '../_shared/coursedocs.ts';
+import { docsBusy, findClassDocs, readClassDocs, settleDepartments, sortUncategorized } from '../_shared/coursedocs.ts';
 import { background } from '../_shared/env.ts';
 import { refreshClassTimes } from '../_shared/classtimes.ts';
 
@@ -37,6 +37,7 @@ serve('sync', async (req, sql, path) => {
         if (r.service === 'classroom') {
           done.push({ user: r.user_id, ...(await syncClassroom(sql, r.user_id, 'scheduled', d)), stats: undefined });
           await findClassDocs(sql, r.user_id, d);
+          await settleDepartments(sql, r.user_id).catch(() => 0);
           await sortUncategorized(sql, r.user_id).catch(() => 0);
         }
         else {
@@ -83,6 +84,7 @@ serve('sync', async (req, sql, path) => {
   await sql`insert into app_events (user_id, name) values (${user.id}, ${b.auto ? 'sync.auto' : 'sync.manual'})`;
   // Course documents: look for new ones now, then read new and edited ones in the background so the sync answers right away.
   if (has.has('classroom')) await findClassDocs(sql, user.id, d);
+  await settleDepartments(sql, user.id).catch(() => 0);
   await sortUncategorized(sql, user.id).catch(() => 0);
   out.docs = await docsBusy(sql, user.id).catch(() => ({ reading: 0, waiting: 0 }));
   if (has.has('drive') || has.has('classroom')) {

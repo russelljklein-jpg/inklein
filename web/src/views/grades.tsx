@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -137,7 +137,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
 
       {g.tree && <PeriodBreakdown g={g} view={vk} onView={setView} onEdit={() => setPolicyOpen(true)} />}
 
-      {g.skills ? <SkillCards courseId={courseId} onAdd={() => setAdding(true)} />
+      {g.skills ? <><SkillCards courseId={courseId} onAdd={() => setAdding(true)} /><SkillWork courseId={courseId} /></>
         : g.engine.method === 'standards' ? <KindGroups r={r} color={courseColor(c.id)} />
         : <Categories r={r} st={rst} color={courseColor(c.id)} title={g.tree ? (vk === 'all' ? 'Whole year' : vNode?.name) : undefined} />}
 
@@ -572,10 +572,25 @@ const levelTone = (system: SkillSystem, label: string) => {
 /** Each standard with every score under it, newest first. */
 function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }) {
   const g = courseGrades.value.get(courseId)!;
-  const { system, result } = g.skills!;
+  const { system, result, unsorted } = g.skills!;
+  // A grade read from Classroom (or the gradebook) can be moved to another standard: that saves the student's own score for it.
+  const move = (x: { title: string; assignmentId: string | null; date: string | null; level: string }, standard: string) =>
+    addSkillScores(courseId, { title: x.title, assignmentId: x.assignmentId, date: x.date, levels: { [standard]: x.level } });
   return (
     <section class="section">
       <div class="section-head"><h2>Standards</h2><button class="btn small" onClick={onAdd}><Icon name="plus" />Add scores</button></div>
+      {unsorted.length > 0 && (
+        <div class="card pad stack" style={{ gap: 8, marginBottom: 12 }}>
+          <b class="small">{unsorted.length === 1 ? 'Which standard is this grade for?' : `Which standard are these ${unsorted.length} grades for?`}</b>
+          <p class="xs muted">Nothing in their names says. Pick once and Inklein counts them there.</p>
+          {unsorted.map(({ a, level }) => (
+            <div key={a.id} class="lv-pick"><span class="grow">{a.title} <span class={'lv ' + levelTone(system, level)}>{level}</span></span>
+              <select class="input" style={{ width: 190 }} aria-label={`Standard for ${a.title}`} value="" onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v) move({ title: a.title, assignmentId: a.id, date: dueDayOf(a), level }, v); }}>
+                <option value="">Pick a standard</option>{system.standards.map(st => <option key={st} value={st}>{st}</option>)}
+              </select></div>
+          ))}
+        </div>
+      )}
       <div class="stds">
         {result.standards.map(s => (
           <div key={s.name} class="card std" style={{ '--c': courseColor(courseId) }}>
@@ -585,15 +600,50 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
             </div>
             {s.scores.length > 0 && <ul class="std-list">{s.scores.map(x => (
               <li key={x.id}>
-                <span class="grow">{x.title}{x.date && <small> {dayLabel(x.date, today.value)}</small>}</span>
+                <span class="grow">{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
+                  {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' && <small class="faint"> · from its grade</small>}</span>
                 <span class={'lv ' + levelTone(system, x.level)}>{x.level}</span>
-                <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>
+                {x.from === 'grade'
+                  ? <select class="input std-move" aria-label={`Count ${x.title} under another standard`} value="" onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v) move(x, v); }}>
+                      <option value="">Move</option>{system.standards.filter(st => st !== s.name).map(st => <option key={st} value={st}>{st}</option>)}</select>
+                  : <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>}
               </li>
             ))}</ul>}
           </div>
         ))}
       </div>
       <details class="calc"><summary><Icon name="chevron" />How it's calculated</summary><ul class="explain">{result.explanation.map((e, i) => <li key={i}>{e}</li>)}</ul></details>
+    </section>
+  );
+}
+
+/** Every piece of work in a standards class, graded or not, with the standard its grade counts under. */
+function SkillWork({ courseId }: { courseId: string }) {
+  const g = courseGrades.value.get(courseId)!;
+  const { result } = g.skills!;
+  const byAssignment = new Map(result.standards.flatMap(s => s.scores.filter(x => x.assignmentId).map(x => [x.assignmentId!, s.name] as const)));
+  const gm = gradeByAssignment.value;
+  const work = assignments.value.filter(a => a.course_id === courseId && !a.hidden && a.counts_for_grade)
+    .sort((a, b) => (dueDayOf(b) ?? '').localeCompare(dueDayOf(a) ?? ''));
+  if (!work.length) return null;
+  return (
+    <section class="section">
+      <div class="section-head"><h2>Every assignment</h2><span class="small muted">{work.filter(a => gm.get(a.id)?.state === 'graded').length} graded</span></div>
+      <div class="card" style={{ overflow: 'hidden' }}>
+        <table class="tbl">
+          <thead><tr><th>Assignment</th><th class="r">Score</th><th class="hide-sm">Standard</th><th class="hide-sm">Date</th></tr></thead>
+          <tbody>{work.map(a => {
+            const gr = gm.get(a.id);
+            const score = gr?.state === 'graded' && gr.points_earned != null ? `${num(Number(gr.points_earned))}/${num(Number(gr.points_possible ?? a.max_points ?? 0))}` : gr?.state === 'missing' ? 'Missing' : gr?.state === 'exempt' ? 'Exempt' : `–/${a.max_points != null ? num(Number(a.max_points)) : '–'}`;
+            const due = dueDayOf(a);
+            return (
+              <tr key={a.id} class="click" onClick={() => (openAssignment.value = a.id)}>
+                <td>{a.title}</td><td class="r num">{score}</td><td class="hide-sm muted">{byAssignment.get(a.id) ?? ''}</td><td class="hide-sm muted">{due ? dayLabel(due, today.value) : ''}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
     </section>
   );
 }
