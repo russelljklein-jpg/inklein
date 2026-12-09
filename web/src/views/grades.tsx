@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, schoolPeriods, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, schoolPeriods, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -169,6 +169,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       </section>}
 
       {!g.skills && shown.percent != null && <WhatIf courseId={courseId} />}
+      {g.skills && <SkillWhatIf courseId={courseId} />}
 
       {!g.skills && <details class="calc">
         <summary><Icon name="chevron" />Show the math</summary>
@@ -597,6 +598,47 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
 }
 
 /** Enter one assessment's level on each standard. */
+/**
+ * What if, for a standards class: made-up assessments scored on any of the standards, dated today (so in a class
+ * with grading periods they land in the current one). The grade it would give; nothing is saved.
+ */
+function SkillWhatIf({ courseId }: { courseId: string }) {
+  const g = courseGrades.value.get(courseId)!;
+  const sys = g.skills!.system;
+  const [tries, setTries] = useState<Record<string, string>[]>([{}]);
+  const extra = tries.flatMap((lv, i) => Object.entries(lv).filter(([, v]) => v).map(([standard, level]) => ({ id: `wi-${i}-${standard}`, standard, level, title: `What if ${i + 1}`, date: today.value, assignmentId: null })));
+  const sim = extra.length ? simulateSkills(courseId, extra) : null;
+  const base = g.shown;
+  const set = (i: number, st: string, v: string) => setTries(tries.map((t, j) => (j === i ? { ...t, [st]: v } : t)));
+  const where = g.tree && base.label ? `${base.label} grade` : 'Grade';
+  return (
+    <section class="section whatif">
+      <div class="section-head"><h2>What if</h2>{extra.length > 0 && <button class="link small" onClick={() => setTries([{}])}>Clear</button>}</div>
+      <div class="card pad stack">
+        {tries.map((lv, i) => (
+          <div key={i} class="stack" style={{ gap: 8 }}>
+            <span class="label">{tries.length > 1 ? `Made-up assessment ${i + 1}` : 'A made-up assessment, scored today'}</span>
+            {sys.standards.map(st => (
+              <div key={st} class="lv-pick"><span class="grow">{st}</span>
+                {sys.rule === 'bio'
+                  ? <div class="seg" role="group" aria-label={`What if ${st}`}>{['', '1', '2', '3', '4'].map(v => <button key={v} aria-pressed={(lv[st] ?? '') === v} onClick={() => set(i, st, v)}>{v || '–'}</button>)}</div>
+                  : <select class="input" style={{ width: 200 }} aria-label={`What if ${st}`} value={lv[st] ?? ''} onChange={e => set(i, st, (e.target as HTMLSelectElement).value)}>
+                      <option value="">Not scored</option>{sys.levels.map(l => <option key={l.label} value={l.label}>{l.label}</option>)}</select>}
+              </div>
+            ))}
+          </div>
+        ))}
+        <button class="btn small ghost" style={{ justifySelf: 'start' }} onClick={() => setTries([...tries, {}])}><Icon name="plus" />Another assessment</button>
+        <div class={'wi-result' + (sim ? ' on' : '')}>
+          {sim ? <>{where} would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{base.percent != null && sim.percent != null && sim.percent !== base.percent && <span class={sim.percent >= base.percent ? 'trend up' : 'trend down'}> {sim.percent >= base.percent ? '▲' : '▼'} {Math.abs(sim.percent - base.percent).toFixed(2)}</span>}
+            <SkillsSummary sk={sim.standards} system={sys} /></>
+            : 'Pick scores to see the grade. Nothing here is saved.'}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function AddScores({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const g = courseGrades.value.get(courseId)!;
   const sys = g.skills!.system;

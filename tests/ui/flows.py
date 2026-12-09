@@ -288,8 +288,8 @@ async def main():
       await expect(pg.locator('.std')).to_have_count(4)
       await pg.locator('.section-head').get_by_role('button', name='Add scores').click()
       await pg.locator('.modal select').first.select_option(label='Unit 3 Test')
-      await pg.get_by_role('group', name='Collaboration').get_by_role('button', name='4').click()
-      await pg.get_by_role('group', name='Investigation').get_by_role('button', name='3').click()
+      await pg.locator('.modal').get_by_role('group', name='Collaboration', exact=True).get_by_role('button', name='4').click()
+      await pg.locator('.modal').get_by_role('group', name='Investigation', exact=True).get_by_role('button', name='3').click()
       await pg.get_by_role('button', name=re.compile(r'^Save 2')).click(); await pg.wait_for_timeout(400)
       await expect(pg.locator('.std', has_text='Collaboration').locator('.std-list')).to_contain_text('Unit 3 Test')
       await expect(pg.locator('.std', has_text='Investigation').locator('.lv.big')).to_have_text('3')
@@ -321,6 +321,20 @@ async def main():
       await expect(pg.locator('.gh-period')).to_have_text('Semester 1')     # graded on standards per quarter, Q1 45% + Q2 55%
       await expect(pg.locator('.std')).to_have_count(4)
     await step('standards class with semesters made of quarters (Q1 45%, Q2 55%)', standards_periods())
+
+    async def standards_whatif():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(2500)   # earlier saves land first
+      before = await pg.locator('.big-grade').inner_text()
+      w = pg.locator('.whatif')
+      await w.get_by_role('group', name='What if Problem Solving').get_by_role('button', name='1', exact=True).click()
+      await expect(w.locator('.wi-result')).to_contain_text('would be')
+      await expect(w.locator('.wi-result .trend.down')).to_be_visible()
+      after = await pg.locator('.big-grade').inner_text()
+      assert after == before, f'what-if must never change the real grade: {before!r} -> {after!r}'
+      await w.get_by_role('button', name='Clear').click()
+      await expect(w.locator('.wi-result')).to_contain_text('Nothing here is saved')
+    await step('what-if in a standards class: made-up scores, real grade untouched', standards_whatif())
 
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

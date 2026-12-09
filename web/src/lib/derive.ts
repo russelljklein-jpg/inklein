@@ -107,6 +107,35 @@ export function skillScoresFor(courseId: string): SkillScore[] {
     .map(x => ({ id: x.id, standard: x.standard, level: x.level, title: x.title, date: x.scored_on ?? x.created_at.slice(0, 10), assignmentId: x.assignment_id }));
 }
 
+/** A standards class with grading periods: each period graded on the standards scored in it, then weighted. */
+function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePolicy, tree: PeriodTree, school: SchoolPeriod[], day: string, chosen: Map<string, string | null>) {
+  const entries = scores.map(x => ({ ...x, title: x.title ?? '' }));
+  const pick = new Map(entries.filter(e => e.assignmentId && chosen.has(e.assignmentId)).map(e => [e.id, chosen.get(e.assignmentId!) ?? null]));
+  const res = calculateTreeWith(entries, () => true, es => {
+    const r = skillGrade(system, es, engine.scale);
+    return { percent: r.percent, letter: r.letter, result: null, explanation: r.explanation, graded: es.length, hasHypothetical: es.some(e => e.id.startsWith('wi-')) };
+  }, engine, tree, school, day, pick);
+  const byLeaf = new Map(leaves(tree).map(l => [l.key, skillGrade(system, entries.filter(e => res.placements.get(e.id)?.key === l.key), engine.scale)]));
+  const ls = leaves(tree).map(l => findNode(res.year, l.key)).filter((n): n is NodeResult => !!n);
+  const focus = (ls.find(l => l.current) ?? [...ls].reverse().find(l => l.percent != null) ?? ls[0] ?? null)?.key ?? null;
+  return { res, byLeaf, focus };
+}
+
+/**
+ * A standards class's grade with made-up scores added (what-if), dated today so they land in the current grading
+ * period. The shown grade at the same level the class shows (its semester, say), and the standards it would leave.
+ */
+export function simulateSkills(courseId: string, extra: SkillScore[]): { percent: number | null; letter: string | null; standards: SkillResult } | null {
+  const g = courseGrades.value.get(courseId);
+  if (!g?.skills) return null;
+  const all = [...skillScoresFor(courseId), ...extra];
+  const sk = skillGrade(g.skills.system, all, g.engine.scale);
+  if (!g.tree) return { percent: sk.percent, letter: sk.letter, standards: sk };
+  const t = skillsTree(g.skills.system, all, g.engine, g.tree.def, schoolPeriods.value, today.value, chosenPeriods.value);
+  const node = findNode(t.res.year, t.res.primary.key) ?? t.res.primary;
+  return { percent: node.percent, letter: node.letter, standards: (t.focus && t.byLeaf.get(t.focus)) || sk };
+}
+
 export const courseGrades = computed<Map<string, CourseGrade>>(() => {
   const out = new Map<string, CourseGrade>();
   const per = currentPeriod.value;
@@ -125,19 +154,10 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
       const hasGrades = sk.standards.some(s => s.scores.length > 0);
       const tree = treeOf(p);
       if (tree) {
-        // Grading periods in a standards class: each period is graded on the standards scored in it, then weighted.
-        const entries = scores.map(x => ({ ...x, title: x.title ?? '' }));
-        const pick = new Map(entries.filter(e => e.assignmentId && chosen.has(e.assignmentId)).map(e => [e.id, chosen.get(e.assignmentId!) ?? null]));
-        const res = calculateTreeWith(entries, () => true, es => {
-          const r = skillGrade(system, es, engine.scale);
-          return { percent: r.percent, letter: r.letter, result: null, explanation: r.explanation, graded: es.length, hasHypothetical: false };
-        }, engine, tree, school, day, pick);
-        const byLeaf = new Map(leaves(tree).map(l => [l.key, skillGrade(system, entries.filter(e => res.placements.get(e.id)?.key === l.key), engine.scale)]));
-        const ls = leaves(tree).map(l => findNode(res.year, l.key)).filter((n): n is NodeResult => !!n);
-        const focusNode = ls.find(l => l.current) ?? [...ls].reverse().find(l => l.percent != null) ?? ls[0] ?? null;
-        const pr = res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
-        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf },
-          tree: { def: tree, res, focus: focusNode?.key ?? null },
+        const t = skillsTree(system, scores, engine, tree, school, day, chosen);
+        const pr = t.res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
+        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf: t.byLeaf },
+          tree: { def: tree, res: t.res, focus: t.focus },
           shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
           simulate: () => ({ percent: pr.percent, letter: pr.letter }) });
         continue;
