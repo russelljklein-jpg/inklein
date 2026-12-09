@@ -70,36 +70,55 @@ function Detail({ a }: { a: Assignment }) {
   const hist = changes.value.filter(x => x.assignment_id === a.id).slice(0, 6);
   const close = () => (openAssignment.value = null);
   const imported = a.source === 'classroom';
+  // Work the student (or a gradebook or course document) added, not Classroom's: everything about it can be edited.
+  // Graded and done, it's a grade entry rather than a task, so the planning parts step aside.
+  const gradeOnly = !imported && a.status === 'done' && a.counts_for_grade && !!a.course_id;
+  const catSelect = cats.length > 0 && (
+    <select class="input" aria-label="Category" value={a.category_id ?? ''} onChange={e => updateAssignment(a.id, { category_id: (e.target as HTMLSelectElement).value || null, category_source: 'student' })}>
+      <option value="">No category</option>{cats.map(x => <option key={x.id} value={x.id}>{x.name}{x.weight != null ? ` (${num(x.weight)}%)` : ''}</option>)}
+    </select>
+  );
   const r = rows.value.find(x => x.a.id === a.id);
   const need = r ? needLine(r) : '';
   return (
-    <Panel onClose={close} title={<h2 style={{ fontSize: 19, lineHeight: 1.25 }}>{a.title}</h2>}
+    <Panel onClose={close} title={imported ? <h2 style={{ fontSize: 19, lineHeight: 1.25 }}>{a.title}</h2>
+      : <input class="title-edit" value={a.title} aria-label="Assignment name" maxLength={500}
+          onChange={e => { const v = (e.target as HTMLInputElement).value.trim(); if (v && v !== a.title) updateAssignment(a.id, { title: v }); else (e.target as HTMLInputElement).value = a.title; }} />}
       sub={<span class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(a.course_id) }} />{courseName(c)}</span>}>
-      <div class="sheet-acts">
+      {!gradeOnly && <div class="sheet-acts">
         <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
         {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
         {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
         {a.link && (a.source === 'syllabus'
           ? <a class="qa go" href={a.link} target="_blank" rel="noopener" onClick={e => openBeside(a.link!, e)}><Icon name="doc" />Open the document</a>
           : <a class="qa go" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Open in Classroom</a>)}
-      </div>
+      </div>}
       {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">{a.source === 'syllabus' ? 'No longer in the course document it came from.' : 'Removed from Google Classroom.'} Kept here so nothing you added is lost.</div></div>}
-      <div class="facts3">
+      {!gradeOnly && <div class="facts3">
         <div><b>{r?.due ? dueText(a, t, tz.value) : 'No due date'}</b><span>{imported ? <><Icon name="lock" />set in Classroom</> : 'due'}</span></div>
         <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
         <div><b>{r?.worth != null ? pctText(r.worth) : '–'}</b><span>{r?.worth != null ? `of ${courseShort(c)} grade` : a.counts_for_grade && c ? 'grade share unknown' : 'not graded'}</span></div>
-      </div>
+      </div>}
       {a.source === 'syllabus' && a.status !== 'done' && <DueNote a={a} />}
       {need && <p class="small" style={{ marginTop: 10 }}>{need}</p>}
 
-      {(a.description || a.materials.length > 0) && (
+      {(a.description || (a.materials ?? []).length > 0) && (
         <div class="detail-sec" style={{ marginTop: 14 }}>
           {a.description && <details><summary class="link">Instructions</summary><p class="small" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>{a.description}</p></details>}
-          {a.materials.map((m, i) => m.url && <a key={i} class="row small" href={m.url} target="_blank" rel="noopener"><Icon name={m.type === 'drive' ? 'doc' : 'link'} class="faint" />{m.title}</a>)}
+          {(a.materials ?? []).map((m, i) => m.url && <a key={i} class="row small" href={m.url} target="_blank" rel="noopener"><Icon name={m.type === 'drive' ? 'doc' : 'link'} class="faint" />{m.title}</a>)}
         </div>
       )}
 
-      <div class="detail-sec" style={{ marginTop: 14 }}>
+      {gradeOnly && (
+        <div class="detail-sec" style={{ marginTop: 14 }}>
+          <h3>Details</h3>
+          <div class="kv"><span>Date</span><DueEditor a={a} /></div>
+          {catSelect && <div class="kv"><span>Category</span>{catSelect}</div>}
+          <div class="kv"><span>To-do</span><button class="link small" onClick={() => setDone(a, false)}>Put it on my to-do list</button></div>
+        </div>
+      )}
+
+      {!gradeOnly && <div class="detail-sec" style={{ marginTop: 14 }}>
         <h3>Plan</h3>
         {!imported && <div class="kv"><span>Due</span><DueEditor a={a} /></div>}
         <div class="kv"><span>Work on it</span>
@@ -113,9 +132,9 @@ function Detail({ a }: { a: Assignment }) {
           <span class="row"><MinutesInput value={a.est_minutes} label="Estimated minutes" onSave={v => updateAssignment(a.id, { est_minutes: v, est_source: 'student' })} />
             {a.est_source !== 'student' && <span class="xs faint" title={est.reason}>estimate</span>}</span>
         </div>
-      </div>
+      </div>}
 
-      <details class="detail-sec more-sec">
+      {!gradeOnly && <details class="detail-sec more-sec">
         <summary class="link">More: how hard, importance, folder</summary>
         <div class="kv"><span>How hard</span>
           <Seg label="Difficulty" value={a.difficulty ?? diff.value} onChange={v => updateAssignment(a.id, { difficulty: v as Difficulty, difficulty_source: 'student' })} options={[['easy', 'Easy'], ['moderate', 'Medium'], ['challenging', 'Hard']]} />
@@ -129,23 +148,17 @@ function Detail({ a }: { a: Assignment }) {
           </select>
         </div>
         {a.status === 'done' && <div class="kv"><span>It took</span><MinutesInput value={a.actual_minutes} label="Minutes it took" onSave={v => updateAssignment(a.id, { actual_minutes: v })} /></div>}
-      </details>
+      </details>}
 
       {a.course_id && (
         <div class="detail-sec">
           <div class="row"><h3 class="grow">Grade</h3><span class="grade-now">{gradeLine(g, a.counts_for_grade)}</span></div>
           {/* Opened from Grades, changing the grade is why you're here; from the list it's one tap away. */}
-          <details class="grade-edit" open={route.value.parts[0] === 'grades'}>
+          <details class="grade-edit" open={gradeOnly || route.value.parts[0] === 'grades'}>
           <summary class="link small">{g?.state === 'graded' ? 'Change the grade' : 'Enter a grade'}</summary>
           <label class="row small muted" style={{ marginTop: 8 }}><input type="checkbox" checked={a.counts_for_grade} onChange={e => updateAssignment(a.id, { counts_for_grade: (e.target as HTMLInputElement).checked })} /> Counts toward the grade</label>
           {a.counts_for_grade && <GradeEditor a={a} />}
-          {a.counts_for_grade && cats.length > 0 && (
-            <div class="kv"><span>Category</span>
-              <select class="input" value={a.category_id ?? ''} onChange={e => updateAssignment(a.id, { category_id: (e.target as HTMLSelectElement).value || null, category_source: 'student' })}>
-                <option value="">No category</option>{cats.map(x => <option key={x.id} value={x.id}>{x.name}{x.weight != null ? ` (${num(x.weight)}%)` : ''}</option>)}
-              </select>
-            </div>
-          )}
+          {a.counts_for_grade && !gradeOnly && catSelect && <div class="kv"><span>Category</span>{catSelect}</div>}
           </details>
           {g?.source === 'student' && g.classroom_earned != null && <p class="why">You changed this grade. Classroom says {num(g.classroom_earned)}/{num(g.classroom_possible)}.</p>}
         </div>

@@ -362,6 +362,27 @@ async def main():
       await expect(pg.locator('.class-row', has_text='US History')).not_to_contain_text('Fall semester')   # this class opted out
     await step('school-wide grading periods in Settings; a class can opt out', school_periods())
 
+    async def edit_added_grade():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(500)
+      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('.menu button', has_text='Add a grade').click()
+      m = pg.locator('.modal')
+      await m.locator('input[placeholder="Quiz 4"]').fill('Quiz 9')
+      await m.locator('input.num').nth(0).fill('17'); await m.locator('input.num').nth(1).fill('20')
+      await m.get_by_role('button', name='Add').click(); await pg.wait_for_timeout(600)
+      await pg.locator('td', has_text='Quiz 9').click()
+      panel = pg.locator('.panel')
+      await expect(panel.locator('h3', has_text='Details')).to_be_visible()
+      await expect(panel.locator('h3', has_text='Plan')).to_have_count(0)                  # a grade entry, not a task
+      t = panel.locator('input[aria-label="Assignment name"]'); await t.fill('Quiz 9: polynomials'); await t.press('Tab')
+      await panel.locator('input[aria-label="Due date"]').fill('2026-11-20')
+      e = panel.locator('input[aria-label="Points earned"]'); await e.fill('19'); await e.press('Enter')
+      await pg.wait_for_timeout(600)
+      await pg.get_by_role('button', name='Close').first.click()
+      await expect(pg.locator('tr', has_text='Quiz 9: polynomials')).to_contain_text('19/20')
+    await step('a grade you added: rename it, change its date and score', edit_added_grade())
+
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)

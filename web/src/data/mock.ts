@@ -43,7 +43,8 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     async load() { await delay(); return structuredClone(snap); },
     async insert<T>(table: Table, row: Partial<T>) {
       await delay();
-      const r = { id: id(), user_id: U, created_at: iso(Date.now()), updated_at: iso(Date.now()), ...row } as Record<string, unknown>;
+      const r = { id: id(), user_id: U, created_at: iso(Date.now()), updated_at: iso(Date.now()),
+        ...(table === 'assignments' ? { materials: [], my_files: [], hidden: false, source_removed: false, description: null, link: null, planned_on: null, folder_id: null } : {}), ...row } as Record<string, unknown>;
       if (table === 'assignments' && r.source === 'classroom') throw new BackendError('Only sync can add imported rows', '42501');
       if (table === 'grades') { r.source = 'student'; r.history = undefined; snap.history.push({ id: Date.now(), course_id: r.course_id as string, assignment_id: r.assignment_id as string, change: 'created', old: null, new: { ...r }, actor: 'student', at: iso(Date.now()) }); }
       list(table).push(r);
