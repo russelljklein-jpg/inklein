@@ -111,7 +111,7 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
         all('notes'),
         sb.from('user_photos').select('id, user_id, label, thumb, created_at').order('created_at').then(r => r.data ?? []),
         all('class_meetings'),
-        sb.from('course_docs').select('id, course_id, title, url, status, next_at, items, policy_sig, read_at, needs_upload, score').then(r => r.data ?? []),
+        sb.from('class_docs').select('id, course_id, file_id, kind, title, url, found_in, posted_at, role, status, checked_at, read_at, last_error, attempts, grading, grading_how, work_count, work_added, used_for, ignored').then(r => r.data ?? []),
       ]);
       return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings, docs } as Snapshot;
     },

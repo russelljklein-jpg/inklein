@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeGoogle, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
 import { setupFrom } from '../../supabase/functions/_shared/gradebook';
-import { policySig } from '../../supabase/functions/_shared/core/syllabus';
+import { policySig } from '../../supabase/functions/_shared/core/coursedocs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';

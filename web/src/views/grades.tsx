@@ -16,7 +16,8 @@ import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE,
 import { similarity } from '@core/work';
 import { SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
 import { googleFileOf, parseGrades, type Pasted } from '../lib/paste';
-import { GradebookCheck, SyllabusReader, syllabusOn } from './docs';
+import { GradebookCheck } from './docs';
+import { CourseDocs, DocsLine } from './coursedocs';
 import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
 import { href } from '../ui/router';
@@ -41,7 +42,7 @@ export function Grades({ courseId }: { courseId?: string }) {
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
-          <span class="grow"><b>Let Inklein read your syllabi</b><span>With Google Docs connected, Inklein finds each class's syllabus and gradebook, sets up its grading and adds dated work by itself. Read-only, and only files shared with you.</span></span>
+          <span class="grow"><b>Let Inklein read your course documents</b><span>With Google Docs connected, Inklein reads each class's course expectations and syllabi, sets up its grading, and adds homework and due dates from them by itself. Read-only, and only files shared with you.</span></span>
           <button class="btn primary" onClick={() => connectGoogle('drive', '/grades')}><Icon name="drive" />Connect Google Docs</button>
         </div>}
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
@@ -75,22 +76,8 @@ export function Grades({ courseId }: { courseId?: string }) {
   );
 }
 
-/** Classroom is connected but Docs isn't, so syllabi can't be read. The one thing worth asking for. */
-const driveMissing = () => syllabusOn() && integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
-
-const SETUP_ICON: Record<Setup['kind'], string> = { classroom: 'check', syllabus: 'doc', yours: 'edit', reading: 'sync', estimate: 'info', upload: 'upload', standards: 'scale', manual: 'edit' };
-
-/** Where the grading came from, quietly. Only an estimate offers something to do. */
-function SetupLine({ su, onUpload }: { su: Setup; onUpload: () => void }) {
-  return (
-    <div class={'setup-line ' + su.kind}>
-      <span class="su-ico"><Icon name={SETUP_ICON[su.kind]} /></span>
-      <span class="grow"><b>{su.label}</b><span>{su.detail}</span></span>
-      {su.url && <a class="link" href={su.url} target="_blank" rel="noopener">Open it</a>}
-      {(su.kind === 'estimate' || su.kind === 'upload') && syllabusOn() && <button class="link" onClick={onUpload}>Upload the syllabus</button>}
-    </div>
-  );
-}
+/** Classroom is connected but Docs isn't, so course documents can't be read. The one thing worth asking for. */
+const driveMissing = () => integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
 
 function ClassGrade({ courseId }: { courseId: string }) {
   const c = courseById.value.get(courseId);
@@ -119,7 +106,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const fixMenu = (e: MouseEvent) => openMenu(e, [
     { heading: true, label: 'If something looks wrong' },
     { label: 'Change how it\'s graded', icon: 'scale', run: () => setPolicyOpen(true) },
-    ...(syllabusOn() && !g.skills ? [{ label: su.kind === 'syllabus' ? 'Read the syllabus again' : 'Upload the syllabus', icon: 'doc', run: () => setReading(true) }] : []),
+    ...(!g.skills ? [{ label: 'Course documents', icon: 'doc', run: () => setReading(true) }] : []),
     { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
     ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
     ...(gb && googleFileOf(gb) ? [{ label: 'Check the teacher\'s gradebook now', icon: 'sync', run: () => setChecking(true) }] : []),
@@ -143,7 +130,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
         </div>
         {g.skills ? <SkillsSummary sk={g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
         {(g.tree ? g.flat : r).warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
-        <SetupLine su={su} onUpload={() => setReading(true)} />
+        <DocsLine courseId={courseId} onOpen={() => setReading(true)} />
       </div>
 
       {g.tree && <PeriodBreakdown g={g} view={vk} onView={setView} onEdit={() => setPolicyOpen(true)} />}
@@ -192,7 +179,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       {policyOpen && <PolicyEditor courseId={courseId} onClose={() => setPolicyOpen(false)} />}
       {adding && (g.skills ? <AddScores courseId={courseId} onClose={() => setAdding(false)} /> : <AddGrade courseId={courseId} onClose={() => setAdding(false)} />)}
       {pasting && <PasteGrades courseId={courseId} onClose={() => setPasting(false)} />}
-      {reading && <SyllabusReader courseId={courseId} onClose={() => setReading(false)} />}
+      {reading && <CourseDocs courseId={courseId} onClose={() => setReading(false)} onAdjust={() => { setReading(false); setPolicyOpen(true); }} />}
       {checking && <GradebookCheck courseId={courseId} onClose={() => setChecking(false)} />}
     </div>
   );

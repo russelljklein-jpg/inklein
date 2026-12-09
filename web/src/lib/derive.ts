@@ -4,8 +4,9 @@ import { calculate, letterFor, timeline, range, type Item, type Policy as Engine
 import { calculateTree, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { SKILL_SYSTEMS, skillGrade, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
+import { policySig } from '@core/coursedocs';
 import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
-import type { Assignment, Course, Grade, Period, Policy } from '../data/types';
+import type { Assignment, ClassDoc, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
 import { dark } from './look';
 import { shade } from '../views/colors';
@@ -156,35 +157,33 @@ export function courseRange(courseId: string) {
 }
 
 /**
- * Where a class's grading came from, in a few words, and whether Inklein is still setting it up. Shown quietly
- * beside the grade; the student only acts on it if it looks wrong.
+ * Where a class's grading came from, in a few words, and whether Inklein is still working on it. Shown quietly
+ * beside the grade; the student only acts on it if something looks wrong.
  */
-/** How syllabus-like a PDF or Word file must look before Inklein asks for it. The server notifies at the same score. */
-export const ASK_UPLOAD_AT = 5;
-
-export interface Setup { kind: 'classroom' | 'syllabus' | 'yours' | 'reading' | 'upload' | 'estimate' | 'standards' | 'manual'; label: string; detail: string; url?: string | null }
+export interface Setup { kind: 'document' | 'classroom' | 'yours' | 'reading' | 'copy' | 'estimate' | 'standards' | 'manual'; label: string; detail: string; doc?: ClassDoc | null }
 export function setupOf(courseId: string): Setup {
   const g = courseGrades.value.get(courseId);
   const p = g?.policy;
+  const mine = docs.value.filter(x => x.course_id === courseId && !x.ignored);
   if (g?.skills) return { kind: 'standards', label: 'Standards-based', detail: `Scored on the ${g.skills.system.key === 'bio' ? 'Biology' : 'World Language'} department's standards.` };
   if (p?.method === 'manual') return { kind: 'manual', label: 'Grade you entered', detail: 'You typed in this grade, so Inklein shows it as it is.' };
   if (p && p.method !== 'unset') {
-    if (p.source === 'classroom') return { kind: 'classroom', label: 'From Google Classroom', detail: "The same categories and weights your teacher's Classroom gradebook uses." };
-    if (p.source === 'extracted') {
-      const d = docs.value.find(x => x.course_id === courseId && x.policy_sig && x.url && x.url === p.document_url) ?? docs.value.find(x => x.course_id === courseId && x.policy_sig);
-      const watched = !!(p.document_url ?? d?.url);   // an upload has no link and isn't checked again
-      return { kind: 'syllabus', label: 'From the syllabus', detail: d?.title ? `Read from "${d.title}"${watched ? '. Inklein checks it for changes.' : ', which you uploaded. Upload it again if it changes.'}` : 'Read from the class syllabus. Inklein checks it for changes.', url: p.document_url ?? d?.url ?? null };
+    // A setup Inklein made that the student has since changed is theirs: Inklein no longer touches it.
+    const cats = categories.value.filter(c => c.course_id === courseId);
+    const changed = !!p.auto_sig && (p.source === 'document' || p.source === 'classroom' || p.source === 'extracted')
+      && policySig(p.method, cats.map(c => ({ weight: c.weight == null ? null : Number(c.weight), multiplier: Number(c.multiplier ?? 1), isExtraCredit: c.is_extra_credit }))) !== p.auto_sig;
+    if (changed) return { kind: 'yours', label: 'Set up by you', detail: 'You changed the grading Inklein set up, so it leaves it as you set it. Pick a course document to use it again.' };
+    if (p.source === 'document' || p.source === 'extracted') {
+      const d = mine.find(x => x.id === p.doc_id) ?? mine.find(x => x.used_for.includes('grading')) ?? null;
+      return { kind: 'document', label: d?.title ? `From ${d.title}` : 'From the course documents', detail: d?.title ? `Set up from "${d.title}". Inklein keeps checking it for changes.` : 'Set up from the class\'s course documents.', doc: d };
     }
+    if (p.source === 'classroom') return { kind: 'classroom', label: 'From Google Classroom', detail: "The same categories and weights your teacher's Classroom gradebook uses." };
     return { kind: 'yours', label: 'Set up by you', detail: 'You set how this class is graded. Inklein leaves it as you set it.' };
   }
-  const reading = docs.value.some(x => x.course_id === courseId && (x.status === 'pending' || x.status === 'reading') && (!x.next_at || +new Date(x.next_at) < now.value + 30 * 60_000));
-  if (reading) return { kind: 'reading', label: 'Reading the syllabus', detail: 'Inklein found course documents and is reading them to set up the grading. This usually takes a few minutes.' };
-  const pdf = docs.value.filter(x => x.course_id === courseId && x.needs_upload && (x.score ?? 0) >= ASK_UPLOAD_AT).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
-  if (pdf) {
-    const t = pdf.title ?? 'The syllabus', what = /\.pdf$/i.test(t) ? 'a PDF' : /\.docx?$/i.test(t) ? 'a Word file' : 'a PDF or Word file';
-    return { kind: 'upload', label: 'Syllabus needs uploading', detail: `"${t}" is ${what}, which Inklein can't open straight from Drive. Open it, download it, then upload it here to set up grading and dates.`, url: pdf.url };
-  }
-  return { kind: 'estimate', label: 'Total points', detail: "No grading breakdown turned up in Classroom or the class documents, so this counts every point the same. If your teacher weights categories, upload the syllabus." };
+  if (mine.some(x => x.status === 'new' || x.status === 'reading' || x.status === 'waiting')) return { kind: 'reading', label: 'Reading course documents', detail: 'Inklein found course documents and is reading them to set up the grading. This usually takes a minute or two.' };
+  const copy = mine.filter(x => x.status === 'needs_copy').sort((a, b) => (b.grading ? 1 : 0) - (a.grading ? 1 : 0))[0];
+  if (copy) return { kind: 'copy', label: 'Total points for now', detail: `"${copy.title ?? 'A course document'}" is a PDF or Word file, which Inklein can't open from Classroom. Add a copy to set up the grading.`, doc: copy };
+  return { kind: 'estimate', label: 'Total points', detail: 'No grading breakdown turned up in Classroom or the course documents, so every point counts the same.' };
 }
 
 /** What a class is missing, so the student can fill it in where it matters. */

@@ -49,7 +49,7 @@ export interface Course {
 export interface Policy {
   course_id: string; user_id: string; method: 'unset' | 'weighted' | 'points' | 'standards' | 'skills' | 'manual'; category_average: 'points' | 'mean';
   missing_policy: 'unknown' | 'zero' | 'exclude'; scale: { letter: string; min: number; gpa?: number | null }[]; round_to: number | null;
-  manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted' | 'classroom'; confidence: number | null; auto_sig?: string | null;
+  manual_percent: number | null; manual_letter: string | null; source: 'manual' | 'template' | 'extracted' | 'classroom' | 'document'; confidence: number | null; auto_sig?: string | null; doc_id?: string | null;
   document_url: string | null; notes: string | null; updated_at: string;
   /** Department standards system, when method is 'skills'. */
   skill_system?: 'bio' | 'language' | null;
@@ -79,6 +79,8 @@ export interface Assignment {
   due_time_source?: 'doc' | 'class' | 'unknown' | 'student' | null; reviewed_at?: string | null;
   /** The grading period (a leaf key in the class's tree) chosen for this work. Null: placed by its date. */
   period_key?: string | null;
+  /** Work from a course document: which one, the unit it's under, and whether the student changed it. */
+  doc_id?: string | null; unit?: string | null; student_edited?: boolean;
 }
 
 export interface Grade {
@@ -107,16 +109,29 @@ export interface SyncRun { id: string; service: string; trigger: string; status:
 export interface Change { id: number; assignment_id: string | null; course_id: string | null; kind: string; old: Record<string, unknown> | null; new: Record<string, unknown> | null; source: string; at: string }
 export interface Notification { id: string; kind: string; title: string; body: string | null; url: string | null; created_at: string; read_at: string | null }
 
-/** A course document Inklein found (syllabus, schedule) and its reading state. Read-only for the student. */
-export interface CourseDoc { id: string; course_id: string; title: string | null; url: string | null; status: 'pending' | 'reading' | 'read' | 'skip'; next_at: string | null; items: number; policy_sig: string | null; read_at: string | null;
-  /** A PDF or Word file in the class that looks like the syllabus: it has to be uploaded to be read. */
-  needs_upload?: boolean; score?: number }
+/**
+ * A course document Inklein found in a class (course expectations, a syllabus, a unit calendar…) or the student
+ * added, and what Inklein took from it: the class's grading, dated work, or nothing. Read-only for the student.
+ */
+export interface ClassDoc {
+  id: string; course_id: string; file_id: string; kind: 'doc' | 'sheet' | 'slides' | 'pdf' | 'word' | 'other';
+  title: string | null; url: string | null; found_in: 'material' | 'announcement' | 'assignment' | 'student'; posted_at: string | null;
+  role: 'unknown' | 'grading' | 'work' | 'both' | 'none';
+  status: 'new' | 'reading' | 'read' | 'waiting' | 'needs_copy' | 'no_access' | 'unreadable';
+  checked_at: string | null; read_at: string | null; last_error: string | null; attempts: number;
+  /** What it says about grading (core/coursedocs Grading). */
+  grading: import('@core/coursedocs').Grading | null; grading_how: 'ai' | 'reader' | null;
+  work_count: number; work_added: number;
+  /** What Inklein actually took from it. */
+  used_for: ('grading' | 'work')[];
+  ignored: boolean;
+}
 
 export interface Snapshot {
   profile: Profile;
   courses: Course[]; policies: Policy[]; categories: Category[]; periods: Period[];
   assignments: Assignment[]; grades: Grade[]; history: GradeHistory[]; sessions: Session[];
-  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[]; meetings?: ClassMeeting[]; docs?: CourseDoc[];
+  calendars: CalendarRow[]; events: CalEvent[]; integrations: Integration[]; runs: SyncRun[]; changes: Change[]; notifications: Notification[]; folders: Folder[]; skillScores?: SkillScoreRow[]; notes?: Note[]; photos?: UserPhoto[]; meetings?: ClassMeeting[]; docs?: ClassDoc[];
   settings: Record<string, unknown>;
   /** Mock only: syllabus and sheet reads (the real app gets these from the docs function). */
   docReads?: Record<string, unknown>[];

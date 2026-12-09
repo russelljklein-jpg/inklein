@@ -1,0 +1,122 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { combineGrading, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, workKey,
+  type ExistingWork, type Grading } from '../../supabase/functions/_shared/core/coursedocs';
+
+const fixture = (n: string) => readFileSync(new URL(`../server/fixtures/${n}`, import.meta.url), 'utf8');
+
+describe('which documents matter', () => {
+  it('course expectations rank first for grading; unit syllabi and homework calendars for work', () => {
+    const r = (t: string) => rankTitle(t, 'US History');
+    expect(r('2026-2027 Course Expectations').grading).toBeGreaterThan(r('Syllabus').grading);
+    expect(r('Syllabus').grading).toBeGreaterThan(r('Unit 1 Syllabus').grading);
+    expect(r('Unit 1 Syllabus').work).toBeGreaterThan(r('Course Expectations').work);
+    expect(r('Nightly HW calendar').work).toBeGreaterThan(50);
+    expect(r('Unit 2 Overview').work).toBeGreaterThan(50);
+    expect(r('Grading Policies').grading).toBeGreaterThan(80);
+    expect(r('Chapter 3 notes').grading).toBeLessThan(0);
+  });
+  it('reads what a document is good for from its words', () => {
+    expect(signals(fixture('at-nyc-course-expectations.txt')).grading).toBeGreaterThan(20);
+    expect(signals(fixture('unit-1-syllabus.txt')).work).toBeGreaterThan(20);
+    expect(signals('Welcome to class! Be kind.').work).toBe(0);
+  });
+});
+
+describe('System A: grading', () => {
+  it('reads the real AT NYC course expectations without AI', () => {
+    const g = localGrading(fixture('at-nyc-course-expectations.txt'))!;
+    expect(g.method).toBe('weighted');
+    expect(g.categories.map(c => [c.name, c.weight])).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
+  });
+  it('picks course expectations over a syllabus when both have a complete answer', () => {
+    const good = (n: number): Grading => ({ method: 'weighted', categories: [{ name: 'Tests', weight: n, multiplier: null, dropLowest: 0, extraCredit: false, terms: [] }, { name: 'HW', weight: 100 - n, multiplier: null, dropLowest: 0, extraCredit: false, terms: [] }], scale: null, missing: 'unknown', periods: null, notes: [], confidence: 0.9, evidence: [] });
+    const half = { ...good(60), confidence: 0.5 };
+    const pick = pickGrading([
+      { docId: 'syl', title: 'Syllabus', rank: rankTitle('Syllabus').grading, postedAt: '2026-09-10', grading: good(70) },
+      { docId: 'exp', title: 'Course Expectations', rank: rankTitle('Course Expectations').grading, postedAt: '2026-09-01', grading: good(60) },
+      { docId: 'bad', title: 'Grading policy draft', rank: 200, postedAt: '2026-09-12', grading: half },
+    ]);
+    expect(pick?.docId).toBe('exp');
+  });
+  it('an incomplete AI answer gives way to an exact local one, keeping the AI\'s scale', () => {
+    const ai = normalizeGrading({ isGradingDocument: true, method: 'weighted', categories: [{ name: 'Tests', weight: 50 }, { name: 'Labs', weight: null }], scale: [{ letter: 'A', min: 93 }, { letter: 'B', min: 85 }, { letter: 'C', min: 75 }], items: [] })!;
+    expect(ai.confidence).toBeLessThan(0.8);
+    const local = localGrading('Tests 50%\nLabs 30%\nHomework 20%')!;
+    const g = combineGrading(ai, local)!;
+    expect(g.categories.map(c => c.weight)).toEqual([50, 30, 20]);
+    expect(g.scale?.[0]).toEqual({ letter: 'A', min: 93 });
+  });
+  it('turns described grading periods into a period tree', () => {
+    const t = normalizePeriods([{ name: 'Quarter 1', weight: 40, partOf: 'Semester' }, { name: 'Quarter 2', weight: 40, partOf: 'Semester' }, { name: 'Final exam', weight: 20, partOf: 'Semester' }])!;
+    expect(t.map(n => n.key)).toEqual(['s1', 's2']);
+    expect(t[0].children!.map(c => [c.key, c.weight, c.exam ?? false])).toEqual([['q1', 40, false], ['q2', 40, false], ['s1x', 20, true]]);
+    expect(t[1].children!.map(c => c.key)).toEqual(['q3', 'q4', 's2x']);
+    expect(normalizePeriods([{ name: 'Semester 1', weight: 45, partOf: null }, { name: 'Semester 2', weight: 55, partOf: null }, { name: 'Q1', weight: 45, partOf: 'Semester 1' }, { name: 'Q2', weight: 55, partOf: 'Semester 1' }, { name: 'Q3', weight: 45, partOf: 'Semester 2' }, { name: 'Q4', weight: 55, partOf: 'Semester 2' }])!
+      .map(n => [n.key, n.weight, n.children!.map(c => c.weight)])).toEqual([['s1', 45, [45, 55]], ['s2', 55, [45, 55]]]);
+    expect(normalizePeriods([{ name: 'Quarter 1', weight: 40, partOf: 'Semester' }])).toBe(null);   // doesn't add up: no guess
+  });
+});
+
+describe('System B: dated work', () => {
+  const today = '2027-01-05';
+  it('reads a unit homework table, honouring "due next class", and skips empty nights', () => {
+    const w = localWork(fixture('unit-1-syllabus.txt'), today, 2026, unitOfTitle('US History: Unit 1 Syllabus'));
+    const by = (t: RegExp) => w.find(x => t.test(x.title));
+    expect(by(/Foner ch\. 18/)!.due).toBe('2027-01-13');           // assigned Mon 1/11, due the next class (Wed)
+    expect(by(/Riis excerpt/)!.due).toBe('2027-01-15');
+    expect(by(/Response journal/)!.due).toBe('2027-01-19');
+    expect(w.some(x => /^none$/i.test(x.title))).toBe(false);
+    expect(by(/Foner pp\. 663/)!.due).toBe('2027-01-25');
+    expect(w.some(x => /Study for Unit 1 Test/.test(x.title))).toBe(false);   // last row "due next class": no next date, no guess
+    expect(by(/Unit 1 Test/)).toMatchObject({ due: '2027-01-28', kind: 'assessment' });
+    expect(by(/DBQ essay/)).toMatchObject({ due: '2027-02-02', time: '23:59' });
+    expect(w.some(x => /Tenement/.test(x.title))).toBe(false);   // a field trip, nothing to do
+    expect(by(/^Unit 1 Quiz$/)).toMatchObject({ due: '2027-01-21', kind: 'assessment' });   // given in class that day
+    expect(w.some(x => /Review/.test(x.title))).toBe(false);
+    expect(by(/Foner ch\. 18/)!.unit).toBe('Unit 1');
+  });
+  it('reads the AT NYC play-by-play: papers due, field trips left out', () => {
+    const w = localWork(fixture('at-nyc-course-expectations.txt'), '2026-09-01', 2026);
+    expect(w.map(x => [x.title, x.due])).toEqual(expect.arrayContaining([['Source Paper #1', '2026-10-13'], ['Source Paper #2', '2026-11-04'], ['Source Paper #3', '2026-12-17']]));
+    expect(w.some(x => /Tenement|Schomburg|walking tour/i.test(x.title))).toBe(false);
+  });
+  it('tidies the AI\'s list, dropping events and keeping units', () => {
+    const w = normalizeWork({ items: [{ title: 'Read pp. 1-10', month: 1, day: 12, kind: 'assignment', unit: 'Unit 2: Gilded Age' }, { title: 'Museum trip', month: 1, day: 13, kind: 'event' }] }, today, 2026);
+    expect(w).toEqual([{ title: 'Read pp. 1-10', due: '2027-01-12', kind: 'assignment', time: null, note: null, unit: 'Unit 2: Gilded Age' }]);
+  });
+  it('names a unit from the document title', () => {
+    expect(unitOfTitle('Unit 3 Syllabus: Reconstruction')).toBe('Unit 3: Reconstruction');
+    expect(unitOfTitle('US History: Unit 1 Syllabus')).toBe('Unit 1');
+    expect(unitOfTitle('Course Expectations')).toBe(null);
+  });
+});
+
+describe('keeping the to-do list in step with a document', () => {
+  const F = 'file1', today = '2027-01-10';
+  const ex = (o: Partial<ExistingWork>): ExistingWork => ({ id: 'x', sourceId: '', title: '', due: null, time: null, note: null, unit: null, edited: false, removed: false, fromThisDoc: true, ...o });
+  it('adds new nightly work, moves a changed date, and leaves the student\'s edits alone', () => {
+    const found = [{ title: 'Read pp. 1-10', due: '2027-01-12', kind: 'assignment' as const, time: null, note: null, unit: null },
+      { title: 'Read pp. 11-20', due: '2027-01-14', kind: 'assignment' as const, time: null, note: null, unit: null },
+      { title: 'Essay draft', due: '2027-01-20', kind: 'assignment' as const, time: null, note: null, unit: null }];
+    const p = planWork(F, found, [
+      ex({ id: 'a', sourceId: workKey(F, found[0]), title: 'Read pp. 1-10', due: '2027-01-11' }),
+      ex({ id: 'b', sourceId: workKey(F, found[2]), title: 'Essay draft', due: '2027-01-18', edited: true }),
+    ], [], today, 2);
+    expect(p.create.map(c => c.title)).toEqual(['Read pp. 11-20']);
+    expect(p.update).toEqual([{ id: 'a', due: '2027-01-12', moved: { from: '2027-01-11', to: '2027-01-12' } }]);   // b was edited: untouched
+  });
+  it('never duplicates Classroom or another document, and doesn\'t add past work', () => {
+    const found = [{ title: 'Unit 1 Test', due: '2027-01-28', kind: 'assessment' as const, time: null, note: null, unit: null },
+      { title: 'Journal #1', due: '2027-01-15', kind: 'assignment' as const, time: null, note: null, unit: null },
+      { title: 'Read ch. 1', due: '2027-01-02', kind: 'assignment' as const, time: null, note: null, unit: null }];
+    const p = planWork(F, found, [ex({ id: 'o', title: 'Journal #1', due: '2027-01-15', fromThisDoc: false })], [{ title: 'Unit 1 Test', due: '2027-01-29' }], today, 0);
+    expect(p.create).toEqual([]);
+    expect(p.skipped.map(s => s.why).sort()).toEqual(['classroom', 'other-doc', 'past']);
+  });
+  it('retires upcoming work that left the document, but not after a suspiciously short read', () => {
+    const left = [ex({ id: 'g', sourceId: 'file1:gone', title: 'Gone', due: '2027-01-30' })];
+    expect(planWork(F, [{ title: 'Other', due: '2027-01-20', kind: 'assignment', time: null, note: null, unit: null }], left, [], today, 2).retire.map(r => r.id)).toEqual(['g']);
+    expect(planWork(F, [], left, [], today, 6).retire).toEqual([]);
+  });
+});

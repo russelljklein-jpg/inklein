@@ -13,7 +13,7 @@
  */
 import type { Sql } from './db.ts';
 import { guessCategory } from './core/grades.ts';
-import { policySig, termsFor } from './core/syllabus.ts';
+import { policySig, termsFor } from './core/coursedocs.ts';
 
 export interface GGradeCategory { id: string; name: string; weight?: number; defaultGradeDenominator?: number }
 export interface GGradebook { calculationType?: string; displaySetting?: string; gradeCategories?: GGradeCategory[] }
@@ -54,8 +54,8 @@ export async function applyClassroomSetup(sql: Sql, userId: string, courseId: st
     const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
     const now = policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
     // Inklein's own setups: one it recorded, or (from before that was recorded) one a syllabus read set and nobody changed.
-    const ours = pol.auto_sig ? pol.auto_sig === now
-      : pol.source === 'extracted' && (await tx`select 1 from course_docs where course_id = ${courseId} and policy_sig = ${now} limit 1`).length > 0;
+    const ours = pol.auto_sig ? pol.auto_sig === now : false;
+    // A setup from a course document beats Classroom's (System A); Classroom's fills in only until a document has one.
     const free = (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'extracted') && ours);
     if (!free) return;
     const sameNames = cur.length === setup.categories.length && setup.categories.every(c => cur.some(x => x.source_id === c.sourceId && x.name === c.name));

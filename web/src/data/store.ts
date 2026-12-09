@@ -2,7 +2,7 @@
 import { isOffline, keep, offlineSince, readKept } from './offline';
 import { batch, computed, signal } from '@preact/signals';
 import type { AuthUser, Backend } from './backend';
-import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting, Course, CourseDoc, Folder, Note, UserPhoto, SkillScoreRow, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
+import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting, Course, ClassDoc, Folder, Note, UserPhoto, SkillScoreRow, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
 
 export let backend: Backend;
 export function setBackend(b: Backend) { backend = b; }
@@ -32,7 +32,7 @@ export const skillScores = signal<SkillScoreRow[]>([]);
 export const notes = signal<Note[]>([]);
 export const photos = signal<UserPhoto[]>([]);
 export const meetings = signal<ClassMeeting[]>([]);
-export const docs = signal<CourseDoc[]>([]);
+export const docs = signal<ClassDoc[]>([]);
 
 /** The current time. Ticks each minute; tests can pin it with ?now=. */
 export const now = signal(Date.now());

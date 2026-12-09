@@ -4,11 +4,10 @@ import { signal } from '@preact/signals';
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
  * message if the server refuses. Reversible changes offer Undo.
  */
-import { assignments, backend, categories, courses, drop, grades, integrations, meetings, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, tz, calendars, periods } from './store';
+import { assignments, backend, categories, courses, docs, drop, grades, integrations, meetings, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, tz, calendars, periods } from './store';
 import type { Assignment, Category, ClassMeeting, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
 import { zonedTime } from '@core/dates';
 import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
-import type { Proposal } from '@core/syllabus';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
 import { dayLabel } from '../lib/format';
 import { dueDayOf, today } from '../lib/derive';
@@ -408,10 +407,10 @@ export async function autoSync(reason: 'open' | 'return' | 'page') {
   if (age < (reason === 'page' ? 15 : 10) * 60_000 || Date.now() - lastAuto < 2 * 60_000 || syncing.value) return;
   lastAuto = Date.now(); syncing.value = true;
   try {
-    const r = await backend.fn<{ syllabus?: { reading: number } }>('sync', '', { auto: true });
+    const r = await backend.fn<{ docs?: { reading: number; waiting: number } }>('sync', '', { auto: true });
     await reload();
     autoRetried = false;
-    if (r.syllabus?.reading) for (const s of [30, 90]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
+    if (r.docs?.reading) for (const s of [30, 90]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
   } catch {
     if (!autoRetried) { autoRetried = true; setTimeout(() => { lastAuto = 0; autoSync(reason); }, 60_000); }
   } finally { syncing.value = false; }
@@ -419,17 +418,16 @@ export async function autoSync(reason: 'open' | 'return' | 'page') {
 
 export async function syncNow(services?: string[]) {
   try {
-    const r = await backend.fn<{ classroom?: { status: string; error?: string }; syllabus?: { reading: number; needsDrive: boolean } }>('sync', '', { services });
+    const r = await backend.fn<{ classroom?: { status: string; error?: string }; docs?: { reading: number; waiting: number } }>('sync', '', { services });
     await reload();
-    const c = r.classroom, syl = r.syllabus;
+    const c = r.classroom, d = r.docs;
     if (c?.status === 'error') toast(`Sync problem: ${c.error}`, { tone: 'error' });
     else if (c?.status === 'already_running') toast('A sync is already running.');
-    else if (syl?.reading) {
-      toast(`Up to date. Reading ${syl.reading === 1 ? '1 course document' : `${syl.reading} course documents`} for grading and due dates.`, { ms: 6000 });
-      // The server reads them in the background; pick up what it set up.
+    else if (d?.reading) {
+      toast(`Up to date. Reading ${d.reading === 1 ? '1 course document' : `${d.reading} course documents`} for grading and new work.`, { ms: 6000 });
+      // The server reads them in the background; pick up what it found.
       for (const s of [20, 45, 90, 150]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
     }
-    else if (syl?.needsDrive) toast('Up to date. Connect Google Drive in Settings so Inklein can read your syllabi and course expectations.', { ms: 6000 });
     else toast('Up to date');
   } catch (e) { fail(e); }
 }
@@ -447,31 +445,52 @@ export async function markRead(ids: string[]) {
 
 export const integrationFor = (s: string) => integrations.value.find(i => i.service === s);
 
-/** Set up a class's grading from what was read in its syllabus. Replaces its categories, then sorts existing work into them. */
-export async function applyProposal(courseId: string, p: Proposal, src: { readId: string; url: string | null }) {
-  const method = p.method === 'unknown' ? 'weighted' : p.method;
-  for (const c of categories.value.filter(x => x.course_id === courseId)) await deleteCategory(c.id);
-  const made: Category[] = [];
-  for (const [i, c] of p.categories.entries()) {
-    const terms = c.terms.length ? c.terms : [c.name.toLowerCase().replace(/s$/, '')];
-    const row = await saveCategory({ course_id: courseId, name: c.name, weight: method === 'weighted' ? c.weight : null, multiplier: c.multiplier ?? 1,
-      drop_lowest: c.dropLowest, is_extra_credit: c.extraCredit, match_terms: terms, sort: i });
-    if (row) made.push(row);
-  }
-  const scale = p.scale?.map(s => ({ ...s, gpa: DEFAULT_SCALE.find(d => d.letter === s.letter)?.gpa ?? null }));
-  await savePolicy(courseId, {
-    method, source: 'extracted', confidence: p.confidence, document_url: src.url, notes: p.notes.join('\n') || null,
-    ...(scale ? { scale } : {}), ...(p.missing !== 'unknown' ? { missing_policy: p.missing } : {}), ...(method === 'standards' ? { category_average: 'mean' as const } : {}),
-  });
-  if (made.length) {
-    for (const a of assignments.value.filter(x => x.course_id === courseId && x.counts_for_grade)) {
-      const cid = guessCategory(a.title, made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms })));
-      if (cid && a.category_id !== cid) await updateAssignment(a.id, { category_id: cid, category_source: 'auto' });
-    }
-  }
-  backend.update('doc_reads', { id: src.readId }, { status: 'applied' }).catch(() => {});
-  backend.track('syllabus.applied');
-  toast('Grading set up from the syllabus');
+// ---------------------------------------------------------------------------
+// Course documents: last-resort controls. Inklein finds and reads documents by itself on every sync.
+// ---------------------------------------------------------------------------
+
+export interface DocOutcome { docId: string; status: string; role: string; grading: boolean; usedForGrading: boolean; work: number; added: number; waiting: boolean; message: string | null }
+
+/** What a read found, in one sentence. */
+export function outcomeText(r: DocOutcome): string {
+  if (r.message) return r.message;
+  if (r.waiting) return 'The reading service is busy. Inklein will finish reading it in the background.';
+  const parts = [r.usedForGrading ? 'set up the grading' : r.grading ? 'found a grading breakdown (another document is used)' : '', r.added ? `added ${r.added} assignment${r.added === 1 ? '' : 's'}` : r.work ? `found ${r.work} dated item${r.work === 1 ? '' : 's'} already in your list` : ''].filter(Boolean);
+  return parts.length ? `Read it and ${parts.join(' and ')}.` : 'Read it. It has no grading breakdown or dated work.';
+}
+
+export async function addDocLink(courseId: string, url: string): Promise<DocOutcome | null> {
+  try { const r = await backend.fn<DocOutcome>('docs', '/add', { courseId, url }); await reload(); backend.track('docs.add', { via: 'link' }); return r; }
+  catch (e) { fail(e); return null; }
+}
+
+async function fileData(f: File): Promise<string> {
+  return await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Couldn\'t read that file.')); r.readAsDataURL(f); });
+}
+
+/** Upload a file to a class (or a copy of a Classroom PDF, replacing it). */
+export async function uploadDoc(courseId: string, f: File, replaces?: string): Promise<DocOutcome | null> {
+  if (f.size > 6_000_000) { toast('That file is over 6 MB. Try a smaller copy, or add it as a Google Doc link.', { tone: 'error' }); return null; }
+  try {
+    const r = await backend.fn<DocOutcome>('docs', '/upload', { courseId, name: f.name, mime: f.type, data: await fileData(f), replaces });
+    await reload(); backend.track('docs.add', { via: 'upload' }); return r;
+  } catch (e) { fail(e); return null; }
+}
+
+export async function ignoreDoc(courseId: string, docId: string, ignored: boolean) {
+  docs.value = docs.value.map(d => (d.id === docId ? { ...d, ignored } : d));
+  try { await backend.fn('docs', '/ignore', { courseId, docId, ignored }); await reload(); toast(ignored ? 'Inklein won\'t use that document.' : 'Using that document again.'); }
+  catch (e) { fail(e); await reload().catch(() => {}); }
+}
+
+export async function useDocForGrading(courseId: string, docId: string) {
+  try { const r = await backend.fn<{ applied: boolean }>('docs', '/grading', { courseId, docId }); await reload(); toast(r.applied ? 'Grading set up from that document' : 'That document is already used'); }
+  catch (e) { fail(e); }
+}
+
+export async function recheckDocs(courseId: string): Promise<boolean> {
+  try { const r = await backend.fn<{ read: number; added: number }>('docs', '/recheck', { courseId }); await reload(); toast(r.added ? `Checked. ${r.added} new assignment${r.added === 1 ? '' : 's'} added.` : 'Checked. Everything is up to date.'); return true; }
+  catch (e) { fail(e); return false; }
 }
 
 /** Grade a class with a department's standards (Bio or World Language). */

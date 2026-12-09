@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSyllabus, redact, syllabusScore } from '../../supabase/functions/_shared/core/syllabus';
+import { normalizeGrading as normalizeSyllabus, rankTitle, redact } from '../../supabase/functions/_shared/core/coursedocs';
+const syllabusScore = (t: string, c?: string) => rankTitle(t, c).grading;
 
-describe('normalizeSyllabus', () => {
+describe('normalizeGrading', () => {
   it('accepts a clean weighted policy', () => {
     const p = normalizeSyllabus({ isGradingDocument: true, method: 'weighted', categories: [
       { name: 'Tests', weight: 50, terms: ['Test', 'exam'] }, { name: 'Quizzes', weight: 30 }, { name: 'Labs', weight: '20%' }],
@@ -33,13 +34,13 @@ describe('syllabus helpers', () => {
   it('redacts contact details', () => {
     expect(redact('Email ms.okafor@school.org or call (718) 555-0142.')).toBe('Email [email] or call [phone].');
   });
-  it('ranks syllabus-like titles first', () => {
+  it('ranks course expectations first for grading, then syllabi', () => {
     const titles = ['Unit 3 worksheet', 'Biology Syllabus 2026-27', 'Course Expectations', 'Lab 4 notes'];
-    expect([...titles].sort((a, b) => syllabusScore(b) - syllabusScore(a)).slice(0, 2)).toEqual(['Biology Syllabus 2026-27', 'Course Expectations']);
+    expect([...titles].sort((a, b) => syllabusScore(b) - syllabusScore(a)).slice(0, 2)).toEqual(['Course Expectations', 'Biology Syllabus 2026-27']);
   });
 });
 
-import { localGrading, looksLikeGrading, termsFor } from '../../supabase/functions/_shared/core/syllabus';
+import { localGrading, signals, termsFor } from '../../supabase/functions/_shared/core/coursedocs';
 import { backoffMinutes, cooldownFor, rankModels, tryOrder } from '../../supabase/functions/_shared/core/gemini';
 
 describe('localGrading', () => {
@@ -76,15 +77,15 @@ describe('localGrading', () => {
     expect(termsFor('Unit Tests')).toEqual(expect.arrayContaining(['unit test', 'test', 'exam']));
   });
   it('spots documents that mention grades', () => {
-    expect(looksLikeGrading('Grading: tests and quizzes')).toBe(true);
-    expect(looksLikeGrading('Chapter 4 reading questions')).toBe(false);
+    expect(signals('Grading: tests 50%, quizzes 50%').grading).toBeGreaterThan(signals('Chapter 4 reading questions').grading);
+    expect(signals('Chapter 4 reading questions').grading).toBe(0);
   });
 });
 
-describe('syllabusScore with the class name', () => {
+describe('title rank with the class name', () => {
   it('lifts a class overview named after the class', () => {
-    expect(syllabusScore('Dalton Driver Education, Spring 2026.docx', 'Driver Education')).toBeGreaterThanOrEqual(5);   // high enough to ask for the upload (ASK_UPLOAD_AT)
-    expect(syllabusScore('Driver Education Worksheet 3', 'Driver Education')).toBeLessThan(2);
+    expect(syllabusScore('Dalton Driver Education, Spring 2026.docx', 'Driver Education')).toBeGreaterThan(0);
+    expect(syllabusScore('Driver Education Worksheet 3', 'Driver Education')).toBeLessThan(0);
   });
 });
 
@@ -112,7 +113,7 @@ describe('Gemini model choice', () => {
   });
 });
 
-import { APPLY_AT, chooseProposal } from '../../supabase/functions/_shared/core/syllabus';
+import { APPLY_AT, combineGrading as chooseProposal } from '../../supabase/functions/_shared/core/coursedocs';
 
 describe('choosing between Gemini and the text', () => {
   const dalton = 'Course Requirements\nAttendance – No more than 2 absences permitted (lecture or driving).\nClass Participation – Active involvement in discussions.\nMidterm Exam – A DMV-based state assessment (must pass to continue).\nFinal Exam – A cumulative DMV-based assessment.\n\nGrading Policy\n\nAttendance – 25%\nClass Participation – 25%\nMidterm Exam – 25%\nFinal Exam – 25%';
@@ -140,7 +141,8 @@ describe('choosing between Gemini and the text', () => {
 });
 
 import { readFileSync } from 'node:fs';
-import { itemDate, looksLikeSchedule, normalizeItems, policySig, sameItem } from '../../supabase/functions/_shared/core/syllabus';
+import { itemDate, normalizeWork as normalizeItems, policySig, sameItem } from '../../supabase/functions/_shared/core/coursedocs';
+const looksLikeSchedule = (t: string) => signals(t).work > 0;
 
 describe('course expectations with long descriptions', () => {
   it('reads "Level 1: Engagement … " then "10%" on the next line', () => {
@@ -172,8 +174,8 @@ describe('dated work', () => {
       { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
       { title: 'Final paper', month: 13, day: 1, kind: 'assignment' },
     ] }, '2026-12-01')).toEqual([
-      { title: 'Source Paper #3', due: '2026-12-17', kind: 'assignment', time: '23:59', note: 'Upload to Classroom. 4-5 pages.' },
-      { title: 'Presentations', due: '2027-01-14', kind: 'assessment', time: null, note: null },
+      { title: 'Source Paper #3', due: '2026-12-17', kind: 'assignment', time: '23:59', note: 'Upload to Classroom. 4-5 pages.', unit: null },
+      { title: 'Presentations', due: '2027-01-14', kind: 'assessment', time: null, note: null, unit: null },
     ]);
     expect(normalizeItems(null, '2026-12-01')).toEqual([]);
   });
@@ -194,7 +196,7 @@ describe('dated work', () => {
   });
 });
 
-import { schoolYearOf } from '../../supabase/functions/_shared/core/syllabus';
+import { schoolYearOf } from '../../supabase/functions/_shared/core/coursedocs';
 
 describe('the school year a document is for', () => {
   it('reads it from the title or opening', () => {
@@ -206,6 +208,6 @@ describe('the school year a document is for', () => {
   });
   it('puts a past term\'s dates in the past, so they are not added', () => {
     expect(itemDate(4, 11, null, '2026-12-01', 2025)).toBe('2026-04-11');
-    expect(normalizeItems({ items: [{ title: 'Midterm Exam', month: 4, day: 11, kind: 'assessment' }] }, '2026-12-01', 2025)).toEqual([{ title: 'Midterm Exam', due: '2026-04-11', kind: 'assessment', time: null, note: null }]);
+    expect(normalizeItems({ items: [{ title: 'Midterm Exam', month: 4, day: 11, kind: 'assessment' }] }, '2026-12-01', 2025)).toEqual([{ title: 'Midterm Exam', due: '2026-04-11', kind: 'assessment', time: null, note: null, unit: null }]);
   });
 });

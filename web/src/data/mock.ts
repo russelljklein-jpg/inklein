@@ -5,7 +5,7 @@
  */
 import type { AuthUser, Backend } from './backend';
 import { BackendError } from './backend';
-import type { Assignment, Category, Course, Grade, Note, Policy, Prefs, Snapshot, Table } from './types';
+import type { Assignment, Category, ClassDoc, Course, Grade, Note, Policy, Prefs, Snapshot, Table } from './types';
 import { DEFAULT_SCALE } from '@core/grades';
 
 let n = 0;
@@ -160,9 +160,14 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(eng, 'Journal: Act IV response', { at: at(9) }, { est_minutes: 25, kind: 'essay' });
     const his = course('US History', '#a8780a', { teacher: 'Dr. Reyes' });
     const hm = cat(his, 'Major', 60, ['test', 'essay', 'dbq']), hn = cat(his, 'Minor', 40, ['reading', 'quiz']);
-    policy(his, { method: 'weighted', missing_policy: 'unknown', source: 'extracted', confidence: 0.92, document_url: 'https://docs.google.com/document/d/example' });
-    s.docs = [{ id: id(), course_id: his.id, title: 'US History syllabus 2026-27', url: 'https://docs.google.com/document/d/example', status: 'read', next_at: null, items: 6, policy_sig: 'weighted:40x1,60x1', read_at: iso(now - 3 * D) },
-      { id: id(), course_id: eng.id, title: 'English 10 course expectations', url: 'https://docs.google.com/document/d/eng', status: 'pending', next_at: iso(now), items: 0, policy_sig: null, read_at: null }];
+    const hisExp = id();
+    policy(his, { method: 'weighted', missing_policy: 'unknown', source: 'document', doc_id: hisExp, confidence: 0.92, document_url: 'https://docs.google.com/document/d/example' });
+    s.docs = [
+      mockDoc({ id: hisExp, course_id: his.id, title: 'Course Expectations 2026-27', url: 'https://docs.google.com/document/d/example', role: 'both', used_for: ['grading', 'work'], work_count: 3, work_added: 3, read_at: iso(now - 3 * D), checked_at: iso(now - 12 * 60_000),
+        grading: { method: 'weighted', categories: [{ name: 'Major', weight: 60, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['test', 'essay', 'dbq'] }, { name: 'Minor', weight: 40, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['reading', 'quiz'] }], scale: null, missing: 'unknown', periods: null, notes: [], confidence: 0.92, evidence: ['Major assessments 60%'] } }),
+      mockDoc({ course_id: his.id, title: 'Unit 6 Syllabus: The Gilded Age', url: 'https://docs.google.com/document/d/unit6', role: 'work', used_for: ['work'], work_count: 9, work_added: 7, read_at: iso(now - D), checked_at: iso(now - 12 * 60_000) }),
+      mockDoc({ course_id: his.id, title: 'Primary source packet', url: 'https://docs.google.com/document/d/packet', role: 'none', read_at: iso(now - D), checked_at: iso(now - 5 * 36e5) }),
+      mockDoc({ course_id: eng.id, title: 'English 10 course expectations', url: 'https://docs.google.com/document/d/eng', status: 'reading' })];
     work(his, 'DBQ: Reconstruction', { at: at(-9) }, { kind: 'essay', category_id: hm.id, status: 'done' }, { points_earned: 45, points_possible: 50 });
     work(his, 'Reading questions ch. 14', { at: at(-4) }, { kind: 'reading', category_id: hn.id, late: true, submission_state: 'CREATED', est_minutes: 30 }, { state: 'missing', points_possible: 10 });
     work(his, 'Reading questions ch. 15', { at: at(1) }, { kind: 'reading', category_id: hn.id, est_minutes: 35 }, { state: 'ungraded', points_possible: 10 });
@@ -180,7 +185,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'DBQ: thesis paragraph', { at: at(6) }, { kind: 'essay', category_id: hm.id, est_minutes: 30, folder_id: dbq.id }, { state: 'ungraded', points_possible: 10 });
     work(his, 'DBQ: final essay', { at: at(12) }, { kind: 'essay', category_id: hm.id, est_minutes: 120, importance: 'high', folder_id: dbq.id }, { state: 'ungraded', points_possible: 50 });
     // Work read from the class's Course Expectations: one with the document's time, one at the start of class, one with no time known.
-    const syl = { source: 'syllabus' as const, link: null, description: 'From "Course Expectations".', reviewed_at: null };
+    const syl = { source: 'syllabus' as const, link: 'https://docs.google.com/document/d/example', description: 'From "Course Expectations 2026-27".', reviewed_at: null, doc_id: hisExp, unit: 'Unit 6: The Gilded Age' };
     work(his, 'Walking tour reflection', { at: at(4, 23, 59) }, { ...syl, source_id: 'doc:walking', due_time_source: 'doc', kind: 'essay', est_minutes: 45 });
     work(his, 'Film memo', { at: at(8, 10, 15) }, { ...syl, source_id: 'doc:film', due_time_source: 'class', est_minutes: 40 });
     work(his, 'Source Paper #4', { date: dateOnly(11) }, { ...syl, source_id: 'doc:sp4', due_time_source: 'unknown', kind: 'essay', importance: 'high', est_minutes: 120 });
@@ -189,8 +194,8 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'Unit 6 quiz', { at: at(8, 10, 0) }, { kind: 'quiz', category_id: hn.id, est_minutes: 40 }, { state: 'ungraded', points_possible: 20 });
     const alg = course('Algebra II', '#6b3fa0', { teacher: 'Ms. Brandt' });
     policy(alg, { method: 'unset' });
-    // A Word file in Classroom: Docs can't open it, so the student is asked to upload it.
-    s.docs!.push({ id: id(), course_id: alg.id, title: 'Algebra II, Spring 2026.docx', url: 'https://drive.google.com/file/d/example-docx/view', status: 'skip', next_at: null, items: 0, policy_sig: null, read_at: iso(now - D), needs_upload: true, score: 5 });
+    // A Word file in Classroom: Docs can't open it, so a copy is needed to read it.
+    s.docs!.push(mockDoc({ course_id: alg.id, kind: 'word', title: 'Algebra II, Spring 2026.docx', url: 'https://drive.google.com/file/d/example-docx/view', status: 'needs_copy', checked_at: iso(now - D) }));
     work(alg, 'Problem set 7', { at: at(-8) }, { status: 'done' }, { points_earned: 23, points_possible: 25 });
     work(alg, 'Problem set 8', { at: at(-1) }, { status: 'done', completed_at: iso(now - D) }, { points_earned: 21, points_possible: 25 });
     work(alg, 'Problem set 9', { at: at(3) }, { est_minutes: 45, planned_on: dateOnly(0) }, { state: 'ungraded', points_possible: 25 });
@@ -258,40 +263,36 @@ function mockPrefs(): Prefs {
   return p;
 }
 
+/** A course document row for the preview. */
+function mockDoc(o: Partial<ClassDoc> & { course_id: string }): ClassDoc {
+  return { id: id(), file_id: 'f-' + Math.random().toString(36).slice(2), kind: 'doc', title: null, url: null, found_in: 'material', posted_at: null, role: 'unknown', status: 'read',
+    checked_at: null, read_at: null, last_error: null, attempts: 0, grading: null, grading_how: 'ai', work_count: 0, work_added: 0, used_for: [], ignored: false, ...o };
+}
+
 // ---------------------------------------------------------------------------
 // Stage 2 and 3 in the preview: fake syllabus reads, teacher sheets and an admin overview.
 function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unknown {
   const c = snap.courses.find(x => x.id === b.courseId);
   if (!c) throw new BackendError('Class not found.');
-  if (path === '/upload' && b.stage === 'store') return new Promise(r => setTimeout(() => r({ status: 'stored', docId: id(), chars: 4812, scanned: false }), 700));
-  if (path === '/read') return new Promise(r => setTimeout(() => {
-    const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-    for (const [t, n] of [['Unit 3 problem set', 6], ['Unit 3 test', 13]] as const)
-      snap.assignments.push({ ...snap.assignments.find(a => a.course_id === c.id)!, id: id(), source: 'syllabus', source_id: 'up:' + t, title: t, due_at: null, due_date: day(n), due_time_source: 'unknown', reviewed_at: null, status: 'todo', completed_at: null, planned_on: null, folder_id: null, link: null, kind: /test/i.test(t) ? 'test' : 'assignment' });
-    r({ status: 'done', applied: false, added: 2, review: null, found: true });
-  }, 1600));
+  const docs = snap.docs ?? (snap.docs = []);
+  const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const addWork = (docId: string, title: string, list: [string, number][]) => {
+    for (const [t, n] of list) snap.assignments.push({ ...snap.assignments.find(a => a.course_id === c.id)!, id: id(), source: 'syllabus', source_id: docId + ':' + t, doc_id: docId, title: t,
+      description: `From "${title}".`, due_at: null, due_date: day(n), due_time_source: 'class', reviewed_at: null, status: 'todo', completed_at: null, planned_on: null, hidden: false, source_removed: false, category_id: null });
+  };
   if (path === '/retime') return { retimed: 0 };
+  if (path === '/add' || path === '/upload') return new Promise(r => setTimeout(() => {
+    const title = path === '/add' ? 'Unit 3 Syllabus' : (b.name || 'Uploaded document').replace(/\.(pdf|docx|txt)$/i, '');
+    const d = mockDoc({ course_id: c.id, kind: path === '/add' ? 'doc' : 'pdf', found_in: 'student', title, url: path === '/add' ? b.url : null, role: 'work', used_for: ['work'], work_count: 2, work_added: 2, read_at: iso(Date.now()), checked_at: iso(Date.now()) });
+    if (b.replaces) { const o = docs.find(x => x.id === b.replaces); if (o) o.ignored = true; }
+    docs.push(d);
+    addWork(d.id, title, [['Unit 3 problem set', 6], ['Unit 3 test', 13]]);
+    r({ docId: d.id, status: 'read', role: 'work', grading: false, usedForGrading: false, work: 2, added: 2, waiting: false, message: null });
+  }, 1400));
+  if (path === '/ignore') { const d = docs.find(x => x.id === b.docId); if (d) { d.ignored = !!b.ignored; d.used_for = d.ignored ? [] : d.used_for; } return { ok: true }; }
+  if (path === '/grading') { for (const d of docs.filter(x => x.course_id === c.id)) d.used_for = d.id === b.docId ? [...new Set([...d.used_for, 'grading' as const])] : d.used_for.filter(u => u !== 'grading'); return { applied: true }; }
+  if (path === '/recheck') return new Promise(r => setTimeout(() => { for (const d of docs.filter(x => x.course_id === c.id)) d.checked_at = iso(Date.now()); r({ read: docs.length, added: 0 }); }, 900));
   if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Docs and Sheets so Inklein can open course files.');
-  if (path === '/candidates') return { files: [
-    { fileId: 'f-syllabus-' + c.id, title: `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example', score: 10, from: 'Class materials' },
-    { fileId: 'f-expect-' + c.id, title: 'Course Expectations', url: 'https://docs.google.com/document/d/example2', score: 6, from: 'Class materials' },
-    { fileId: 'f-lab-' + c.id, title: 'Lab safety contract', url: null, score: 0, from: 'Lab report: osmosis' },
-  ] };
-  if (path === '/syllabus') {
-    const std = /spanish|bio/i.test(c.name) && /spanish/i.test(c.name);
-    const proposal = std
-      ? { method: 'standards', categories: [{ name: 'Summative', weight: null, multiplier: 2, dropLowest: 0, extraCredit: false, terms: ['test', 'project', 'presentation'] }, { name: 'Formative', weight: null, multiplier: 1, dropLowest: 0, extraCredit: false, terms: ['quiz', 'homework', 'vocab'] }],
-          scale: null, missing: 'zero', notes: ['Retakes are allowed on summatives within two weeks.'], confidence: 0.86, evidence: ['Summative assessments count twice as much as formative'] }
-      : /bio/i.test(c.name)
-      ? { method: 'weighted', categories: [{ name: 'Tests', weight: 50, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['test', 'exam'] }, { name: 'Quizzes', weight: 30, multiplier: null, dropLowest: 1, extraCredit: false, terms: ['quiz'] }, { name: 'Labs', weight: 20, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['lab'] }],
-          scale: [{ letter: 'A', min: 93 }, { letter: 'A-', min: 90 }, { letter: 'B+', min: 87 }, { letter: 'B', min: 83 }, { letter: 'B-', min: 80 }, { letter: 'C+', min: 77 }, { letter: 'C', min: 73 }, { letter: 'D', min: 65 }, { letter: 'F', min: 0 }],
-          missing: 'zero', notes: ['The lowest quiz score is dropped each semester.', 'Late labs lose 10% per day.'], confidence: 0.93, evidence: ['Tests 50%, Quizzes 30%, Labs 20%', 'lowest quiz grade will be dropped'] }
-      : { method: 'weighted', categories: [{ name: 'Tests and quizzes', weight: 40, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['test', 'quiz'] }, { name: 'Homework', weight: 25, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['homework', 'problem set', 'reading'] }, { name: 'Projects', weight: 25, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['project', 'essay'] }, { name: 'Participation', weight: 10, multiplier: null, dropLowest: 0, extraCredit: false, terms: ['participation'] }],
-          scale: null, missing: 'unknown', notes: [], confidence: 0.81, evidence: ['Tests and quizzes 40%', 'Participation 10%'] };
-    const row = { id: id(), course_id: c.id, kind: 'syllabus', file_id: b.fileId ?? 'link', status: 'ok', result: proposal, created_at: iso(Date.now()) };
-    snap.docReads!.push(row);
-    return { id: row.id, status: 'ok', proposal, title: b.fileId?.startsWith('f-expect') ? 'Course Expectations' : `${c.name} Syllabus 2026-27`, url: 'https://docs.google.com/document/d/example' };
-  }
   // The demo has no AI key, so it answers the way Inklein does without one.
   if (path === '/paste') throw new BackendError('Inklein couldn\'t find scores in that. Copy the rows that show each assignment with its score.');
   if (path === '/gradebook') {

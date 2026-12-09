@@ -118,6 +118,7 @@ async def main():
       await expect(panel.locator('.facts3')).to_contain_text('set in Classroom')
       await expect(panel.locator('.facts3')).to_contain_text('of Biology grade')
       assert await panel.locator('input[aria-label="Due date"]').count() == 0   # imported deadline can't be edited
+      await panel.locator('details.more-sec > summary').click()                 # rarer settings are one tap away
       await panel.locator('.seg[aria-label=Importance] button', has_text='Critical').click()
       await expect(panel.locator('.seg[aria-label=Importance] button[aria-pressed=true]')).to_have_text('Critical')
       await panel.locator('button[aria-label=Close]').click()
@@ -139,7 +140,8 @@ async def main():
     await step('enter a grade and the class grade recalculates', grade_entry())
 
     async def policy_weights():
-      await pg.locator('button', has_text="How it's graded").click()
+      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('.menu button', has_text="Change how it's graded").click()
       await expect(pg.locator('.modal', has_text='How Biology is graded')).to_be_visible()
       row = pg.locator('.modal .card').nth(0)
       w = row.locator('input[aria-label="Weight percent"]')
@@ -166,7 +168,7 @@ async def main():
     await step('what-if: one at a time, never changes the real grade; cutoffs; Classroom links', what_if())
 
     async def paste():
-      await pg.locator('.class-hero button[aria-label="More for this class"]').click()
+      await pg.locator('button', has_text='Something wrong?').click()
       await pg.locator('.menu button', has_text='Paste grades').click()
       await pg.locator('.modal textarea').fill('Unit 4 Test\t91\t100\nPop quiz 4/5')
       await expect(pg.locator('.modal .pick')).to_have_count(2)
@@ -224,26 +226,32 @@ async def main():
       await pg.locator('.theme-card', has_text='Bold').click(); await pg.locator('.seg button', has_text='Light').click()
     await step('pick a look, dark mode and accent; they stick after reload', looks())
 
-    async def syllabus():
+    async def coursedocs():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
+      await pg.locator('.class-row', has_text='US History').click(); await pg.wait_for_timeout(800)
+      await expect(pg.locator('.docs-line')).to_contain_text('From Course Expectations')   # set up by itself
+      await pg.locator('.docs-line').click()
+      await expect(pg.locator('.modal .cd-list li', has_text='Unit 6 Syllabus')).to_contain_text('7 assignments')
+      await pg.locator('.modal button', has_text='Allow Inklein to read class documents').click()   # Docs access, granted once
+      await expect(pg.locator('.modal button', has_text='Allow Inklein to read class documents')).to_have_count(0)
+      # Last resort: a document the class never posted.
+      await pg.locator('.modal input[type=url]').fill('https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz123/edit')
+      await pg.locator('.modal .cd-link button').click()
+      await expect(pg.locator('.modal [role=status]')).to_contain_text('added 2 assignments')
+      await expect(pg.locator('.modal .cd-list li', has_text='Unit 3 Syllabus')).to_be_visible()
+      await pg.locator('.modal-foot button', has_text='Done').click()
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(800)
-      await pg.locator('.class-hero button[aria-label="More for this class"]').click()
-      await pg.locator('.menu button', has_text='Read or upload the syllabus').click()
-      await pg.locator('.modal button', has_text='Connect Google Drive').click()     # Drive isn't connected yet
-      await expect(pg.locator('.modal .pick').first).to_be_visible()
-      await expect(pg.locator('.modal .pick input[type=radio]:checked')).to_have_count(1)  # the likely syllabus is picked
-      await pg.locator('.modal-foot button', has_text='Read it').click()
-      await expect(pg.locator('.modal', has_text='Found in the syllabus')).to_be_visible()
-      await expect(pg.locator('.modal .prop')).to_contain_text('Homework')
-      await pg.locator('.modal-foot button', has_text='Use this').click()
-      await expect(pg.locator('.toast', has_text='Grading set up from the syllabus')).to_be_visible()
-      await expect(pg.locator('.cats')).to_contain_text('Participation')
-    await step('read the syllabus with Drive, review, then use it', syllabus())
+      await pg.locator('.docs-line').click()
+      await expect(pg.locator('.modal .cd-list li', has_text='Algebra II, Spring 2026.docx')).to_contain_text('Upload a copy')
+      await pg.locator('.modal-foot button', has_text='Done').click()
+    await step('course documents: grading and homework found by themselves; add one Inklein missed', coursedocs())
 
     async def sheet():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(800)
-      await pg.locator('button', has_text='Check it for new grades').click()
+      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('.menu button', has_text="Check the teacher's gradebook now").click()
       await expect(pg.locator('.modal .pick').first).to_be_visible()
       await expect(pg.locator('.modal .pick', has_text='Oral presentation').locator('.badge')).to_have_text('New')
       await pg.locator('.modal-foot button', has_text='Save').click()
@@ -266,7 +274,8 @@ async def main():
     async def dept_standards():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(500)
-      await pg.get_by_role('button', name="How it's graded").click()
+      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('.menu button', has_text="Change how it's graded").click()
       await pg.get_by_role('radio', name='Standards-based').click()
       await expect(pg.get_by_role('heading', name='Use the Biology department system?')).to_be_visible()
       await expect(pg.locator('.dept-stds')).to_contain_text('Data Analysis')

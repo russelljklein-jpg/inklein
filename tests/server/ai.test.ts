@@ -1,7 +1,7 @@
 // The AI layer: Gemini first, other providers only when they have a key, every attempt logged (`npm run test:db` first).
 import postgres from 'postgres';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { askAI, newInstanceForTests, resetGeminiForTests } from '../../supabase/functions/_shared/docs';
+import { askAI, newInstanceForTests, resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { estimateCost, providers } from '../../supabase/functions/_shared/ai';
 
 const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} });

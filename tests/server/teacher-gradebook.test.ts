@@ -3,7 +3,8 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, fakeDocsApis, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { checkGradebooks, discoverDocs } from '../../supabase/functions/_shared/docs';
+import { checkGradebooks } from '../../supabase/functions/_shared/sheets';
+import { findClassDocs as discoverDocs } from '../../supabase/functions/_shared/coursedocs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';

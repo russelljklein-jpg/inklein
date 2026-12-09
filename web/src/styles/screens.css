@@ -559,15 +559,42 @@ button.gb-link:hover { color: var(--accent-text); }
 .cal-dh { z-index: 12; }
 
 /* Where a class's grading came from. Quiet: it reads as a fact, not a task. */
-.setup-line { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--line); font-size: var(--t-sm); color: var(--ink-2); }
-.setup-line .grow { display: grid; gap: 2px; min-width: 0; }
-.setup-line b { color: var(--ink); font-weight: 650; }
-.setup-line .link { white-space: nowrap; align-self: center; }
+.docs-line { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 6px; padding: 14px 0 0; border-top: 1px solid var(--line); background: none;
+  font-size: var(--t-sm); color: var(--ink-2); text-align: left; cursor: pointer; }
+.docs-line > svg { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.docs-line > svg:last-child { width: 14px; height: 14px; }
+.docs-line .grow { min-width: 0; }
+.docs-line b { color: var(--ink); font-weight: 650; }
+.docs-line:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.docs-line.document > svg:first-child, .docs-line.classroom > svg:first-child { color: var(--good); }
+.docs-line.reading > svg:first-child { animation: js-spin 1.1s linear infinite; }
+.docs-line.copy > svg:first-child, .docs-line.estimate > svg:first-child { color: var(--warn, var(--accent-text)); }
+@media (prefers-reduced-motion: reduce) { .docs-line.reading > svg:first-child, .cr-src.busy svg { animation: none; } }
 .su-ico { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--ink-2); }
 .su-ico svg { width: 13px; height: 13px; }
-.setup-line.classroom .su-ico, .setup-line.syllabus .su-ico { background: var(--good-soft); color: var(--good); }
-.setup-line.reading .su-ico svg { animation: js-spin 1.1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .setup-line.reading .su-ico svg, .cr-src.busy svg { animation: none; } }
+
+/* Course documents panel */
+.cd-grading { display: grid; gap: 4px; padding: 14px 16px; border-radius: var(--r-md, 14px); background: var(--surface-2); }
+.cd-grading h3, .cd-add h3, .cd-head h3 { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); font-weight: 700; }
+.cd-grading p { margin: 0; }
+.cd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cd-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cd-head h3 { flex: 1; }
+.cd-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.cd-list li { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+.cd-list li:first-child { border-top: none; }
+.cd-list li > svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--ink-3); }
+.cd-list li .grow { display: grid; gap: 2px; min-width: 0; }
+.cd-list li.off { opacity: .55; }
+.cd-list li > .link { flex: none; white-space: nowrap; }
+.cd-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 600; color: var(--ink); min-width: 0; }
+.cd-title a, .cd-title span:first-child { overflow-wrap: anywhere; }
+.cd-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 11px; font-weight: 600; }
+.cd-tag.warn { background: var(--warn-soft, color-mix(in oklab, orange 18%, var(--surface))); color: var(--warn, #9a5b00); }
+.cd-add { display: grid; gap: 8px; justify-items: start; }
+.cd-add p { margin: 0; }
+.cd-link { display: flex; gap: 8px; width: 100%; }
+.cd-link .input { flex: 1; min-width: 0; }
 .drive-ask { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin-top: 18px; }
 .drive-ask .grow { display: grid; gap: 3px; min-width: 0; font-size: var(--t-sm); color: var(--ink-2); }
 .drive-ask b { color: var(--ink); font-weight: 650; font-size: var(--t-md); }

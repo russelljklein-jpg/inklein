@@ -20,7 +20,6 @@ import { Dashboard } from './views/dashboard';
 import { FolderPicker, NewFolder, SelectBar, clearSelect, selecting } from './views/folders';
 import { Grades } from './views/grades';
 import { Insights } from './views/insights';
-import { JobsHost } from './views/jobs';
 import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './views/notes';
 import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, Terms, needsTerms } from './views/onboarding';
@@ -181,7 +180,6 @@ function Shell() {
       <AssignmentPanel />
       <NotesWindow /><InstallSheet /><IosInstallBanner />
       <ClassroomWindow />
-      <JobsHost />
       {addOpen.value && <AddAssignment />}
       <SelectBar /><FolderPicker /><NewFolder />
       <Search />

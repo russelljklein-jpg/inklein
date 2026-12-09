@@ -1,0 +1,557 @@
+/**
+ * Course documents: two systems that run on every sync, with nothing for the student to do.
+ *
+ *  find   Every Classroom class's materials, announcements and assignment attachments are listed. Each Google
+ *         Doc, Sheet, Slides file (and each PDF or Word file, which can't be opened without a copy) becomes a
+ *         class_docs row, ranked by title: course expectations first for grading, unit syllabi and homework
+ *         calendars first for work.
+ *  read   New documents are read straight away; read ones are checked again on a schedule (work documents
+ *         every 20 minutes, others every few hours) and read again only when their words changed. Inklein's
+ *         own readers go first (no AI); the reading service fills in what they can't.
+ *  A      settleGrading: of every document in the class with a complete grading answer, the best-ranked one
+ *         sets the class's categories, weights, scale, missing-work rule and grading periods. A setup the
+ *         student changed is never replaced.
+ *  B      applyWork: dated work in a document becomes assignments (source 'syllabus', linked to the document),
+ *         kept in step on every read: new nights' homework is added, moved dates move, work that left the
+ *         document is retired. Classroom's own assignments and other documents' work are never duplicated, and
+ *         a student's edits are never undone.
+ */
+import { logError, type Sql } from './db.ts';
+import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
+import { NotGoogleFile } from './gdocs.ts';
+import { HttpError } from './http.ts';
+import { notify } from './classroom.ts';
+import { deadlinesFor } from './classtimes.ts';
+import { adoptGradebook } from './sheets.ts';
+import { aiCapped, aiCount, askAI, docxText, GeminiBusy, GeminiRejected, pdfText, readFile } from './reader.ts';
+import { googleFileOf } from './core/paste.ts';
+import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
+import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
+import { cleanTree, leaves, spanOf, type PeriodTree } from './core/periods.ts';
+import { backoffMinutes } from './core/gemini.ts';
+import {
+  APPLY_AT, combineGrading, combineWork, gradingSig, localGrading, localWork, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
+  rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
+} from './core/coursedocs.ts';
+
+const CLASSROOM = 'https://classroom.googleapis.com/v1';
+/** How often a read document is checked for edits, by what it's used for. */
+const CHECK_WORK_MIN = 20, CHECK_GRADING_MIN = 6 * 60, CHECK_OTHER_MIN = 24 * 60, CHECK_COPY_MIN = 7 * 24 * 60;
+const UPLOAD_MAX = 6_000_000;
+
+const today = (d: Pick<Deps, 'now'>) => new Date(d.now()).toISOString().slice(0, 10);
+const kindOf = (url: string | null | undefined, title: string): 'doc' | 'sheet' | 'slides' | 'pdf' | 'word' | 'other' => {
+  const g = googleFileOf(url ?? '');
+  if (g?.kind === 'doc' || g?.kind === 'sheet' || g?.kind === 'slides') return g.kind;
+  if (/\.pdf$/i.test(title)) return 'pdf';
+  if (/\.docx?$/i.test(title)) return 'word';
+  return 'other';
+};
+
+async function sha(text: string): Promise<string> {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return [...b.slice(0, 16)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------------------------------------------------------------------------
+// Find
+// ---------------------------------------------------------------------------
+
+type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } }; link?: { url: string; title?: string } };
+interface Found { fileId: string; title: string; url: string | null; foundIn: 'material' | 'announcement' | 'assignment'; postTitle: string; postedAt: string | null; alone?: boolean }
+
+/** List every likely course document in the student's Classroom classes and remember new ones. Never throws. */
+export async function findClassDocs(sql: Sql, userId: string, d: Deps, o: { courseIds?: string[] } = {}): Promise<number> {
+  let added = 0;
+  try {
+    const classes = await sql`select id, name, source_id, gradebook_url from courses where user_id = ${userId} and source = 'classroom' and not archived
+      ${o.courseIds?.length ? sql`and id = any(${o.courseIds})` : sql``}`;
+    if (!classes.length) return 0;
+    const token = await accessToken(sql, userId, d);
+    await Promise.all([0, 1, 2].map(async lane => {
+      for (let k = lane; k < classes.length; k += 3) {
+        const c = classes[k];
+        try { const n = await findInClass(sql, userId, { id: c.id, name: c.name, sourceId: c.source_id, gradebookUrl: c.gradebook_url }, token, d); added += n; }
+        catch (e) { await logError(sql, { severity: 'warning', category: 'import', service: 'classroom', userId, message: `Finding course documents in ${c.name}: ${(e as Error).message}` }); }
+      }
+    }));
+  } catch (e) {
+    if (!(e instanceof GoogleError && e.kind === 'auth')) await logError(sql, { severity: 'warning', category: 'import', service: 'classroom', userId, message: `Finding course documents: ${(e as Error).message}` });
+  }
+  return added;
+}
+
+async function findInClass(sql: Sql, userId: string, c: { id: string; name: string; sourceId: string; gradebookUrl: string | null }, token: string, d: Deps): Promise<number> {
+  const found = new Map<string, Found>();
+  const links: { title: string; url: string }[] = [];
+  const add = (f: Found) => { if (f.fileId && !found.has(f.fileId)) found.set(f.fileId, f); };
+  const fromMats = (mats: GMat[] | undefined, postTitle: string, foundIn: Found['foundIn'], postedAt: string | null) => {
+    // The post's title speaks for its file only when it's the post's one file ("Unit 1 Syllabus" with a single doc).
+    const alone = (mats ?? []).filter(m => m.driveFile?.driveFile?.id || googleFileOf(m.link?.url)).length === 1;
+    for (const m of mats ?? []) {
+      const f = m.driveFile?.driveFile;
+      if (f?.id) { add({ fileId: f.id, title: f.title ?? postTitle, url: f.alternateLink ?? null, foundIn, postTitle, postedAt, alone }); if (f.alternateLink) links.push({ title: f.title ?? postTitle, url: f.alternateLink }); }
+      else if (m.link?.url) {
+        links.push({ title: m.link.title || postTitle, url: m.link.url });
+        const g = googleFileOf(m.link.url);
+        if (g) add({ fileId: g.id, title: m.link.title || postTitle, url: m.link.url, foundIn, postTitle, postedAt, alone });
+      }
+    }
+  };
+  const fromText = (text: string | undefined, postTitle: string, foundIn: Found['foundIn'], postedAt: string | null) => {
+    for (const ln of (text ?? '').split('\n')) for (const u of ln.match(/https?:\/\/[^\s)>\]]+/g) ?? []) {
+      const title = ln.replace(u, '').replace(/[:\-–—]\s*$/, '').trim().slice(0, 120) || postTitle;
+      links.push({ title, url: u });
+      const g = googleFileOf(u);
+      if (g) add({ fileId: g.id, title, url: u, foundIn, postTitle, postedAt });
+    }
+  };
+  type Mat = { title?: string; description?: string; materials?: GMat[]; creationTime?: string; updateTime?: string };
+  type Ann = { text?: string; materials?: GMat[]; creationTime?: string; updateTime?: string };
+  const [mats, anns] = await Promise.all([
+    allPages<Mat>(`${CLASSROOM}/courses/${c.sourceId}/courseWorkMaterials?pageSize=100`, 'courseWorkMaterial', token, d, 10).catch(() => [] as Mat[]),
+    allPages<Ann>(`${CLASSROOM}/courses/${c.sourceId}/announcements?pageSize=100`, 'announcements', token, d, 5).catch(() => [] as Ann[]),
+  ]);
+  for (const m of mats) { fromMats(m.materials, m.title ?? 'Class materials', 'material', m.updateTime ?? m.creationTime ?? null); fromText(m.description, m.title ?? 'Class materials', 'material', m.updateTime ?? null); }
+  for (const a of anns) { const head = (a.text ?? 'Announcement').split('\n')[0].slice(0, 80); fromMats(a.materials, head, 'announcement', a.updateTime ?? a.creationTime ?? null); fromText(a.text, head, 'announcement', a.updateTime ?? null); }
+  // Files attached to ordinary assignments: only ones whose title says they're a syllabus, schedule or calendar.
+  const work = await sql`select title, description, materials, updated_at from assignments where course_id = ${c.id} and user_id = ${userId} and source = 'classroom'`;
+  for (const w of work) {
+    for (const m of (w.materials ?? []) as { type: string; title: string; url: string | null; driveId?: string }[]) {
+      if (m.url) links.push({ title: m.title || w.title, url: m.url });
+      const r = rankTitle(m.title ?? '', c.name), rp = rankTitle(w.title ?? '', c.name);
+      if (Math.max(r.grading, r.work, rp.grading, rp.work) < 50) continue;
+      if (m.type === 'drive' && m.driveId) add({ fileId: m.driveId, title: m.title, url: m.url, foundIn: 'assignment', postTitle: w.title, postedAt: null });
+      else if (m.type === 'link') { const g = googleFileOf(m.url); if (g) add({ fileId: g.id, title: m.title, url: m.url, foundIn: 'assignment', postTitle: w.title, postedAt: null }); }
+    }
+  }
+  await adoptGradebook(sql, userId, { id: c.id, gradebook_url: c.gradebookUrl }, links).catch(() => {});
+  let n = 0;
+  for (const f of found.values()) {
+    // The post's own title often says more than the file's ("Unit 1 Syllabus" posting "Untitled document").
+    const untitled = /^(untitled|copy of untitled)/i.test(f.title);
+    const a = rankTitle(f.title, c.name), b = f.alone || untitled ? rankTitle(f.postTitle, c.name) : { grading: 0, work: 0 };
+    const rg = Math.max(a.grading, b.grading), rw = Math.max(a.work, b.work);
+    const title = untitled && f.postTitle ? f.postTitle : f.title;
+    const kind = kindOf(f.url, f.title);
+    const [r] = await sql`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, posted_at, rank_grading, rank_work, status)
+      values (${userId}, ${c.id}, ${f.fileId}, ${kind}, ${title.slice(0, 300)}, ${f.url && /^https?:\/\//i.test(f.url) ? f.url.slice(0, 1000) : null}, ${f.foundIn},
+        ${f.postedAt}, ${rg}, ${rw}, ${kind === 'pdf' || kind === 'word' ? 'needs_copy' : 'new'})
+      on conflict (course_id, file_id) do update set title = excluded.title, url = coalesce(excluded.url, class_docs.url), posted_at = coalesce(excluded.posted_at, class_docs.posted_at),
+        rank_grading = greatest(class_docs.rank_grading, excluded.rank_grading), rank_work = greatest(class_docs.rank_work, excluded.rank_work),
+        next_check_at = case when excluded.posted_at is not null and excluded.posted_at is distinct from class_docs.posted_at then now() else class_docs.next_check_at end
+      returning (xmax = 0) as inserted`;
+    if (r?.inserted) n++;
+  }
+  return n;
+}
+
+// ---------------------------------------------------------------------------
+// Read
+// ---------------------------------------------------------------------------
+
+interface DocRow { id: string; user_id: string; course_id: string; file_id: string; kind: string; title: string | null; url: string | null; status: string;
+  text_hash: string | null; rank_grading: number; rank_work: number; work_count: number; read_at: string | null; attempts: number; found_in: string }
+type Budget = { ai: number; aiDown: boolean };
+
+/** What one read found, for the endpoints that read a document the student added and say what happened. */
+export interface ReadOutcome { status: string; role: DocRole; grading: boolean; usedForGrading: boolean; work: number; added: number; waiting: boolean; message: string | null }
+
+/**
+ * Read documents that are new, waiting for the reading service, or due a check, until `until`. Best-ranked first.
+ * With `userId`/`courseId` only that student's or class's documents; `force` reads them all now.
+ */
+export async function readClassDocs(sql: Sql, d: Deps, o: { until: number; userId?: string; courseId?: string; docId?: string; force?: boolean; maxAi?: number }): Promise<{ read: number; added: number }> {
+  const out = { read: 0, added: 0 };
+  const budget: Budget = { ai: o.maxAi ?? 12, aiDown: false };
+  const tried = new Set<string>();
+  while (Date.now() < o.until - 15_000) {
+    const [doc] = await sql`update class_docs cd set status = 'reading', next_check_at = now() + interval '5 minutes'
+      from (
+        select x.id, x.status as was from class_docs x join profiles p on p.id = x.user_id and p.status = 'active'
+        where not x.ignored and x.id <> all(${[...tried, '00000000-0000-0000-0000-000000000000']}::uuid[])
+          and (x.kind in ('doc', 'sheet', 'slides', 'other') or starts_with(x.file_id, 'upload:'))
+          and (${!!o.force} or x.status = 'new' or (x.status in ('waiting', 'reading', 'read', 'no_access', 'unreadable') and x.next_check_at <= now()))
+          and (starts_with(x.file_id, 'upload:') or exists (select 1 from integrations i where i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'))
+          ${o.userId ? sql`and x.user_id = ${o.userId}` : sql``} ${o.courseId ? sql`and x.course_id = ${o.courseId}` : sql``} ${o.docId ? sql`and x.id = ${o.docId}` : sql``}
+        order by (x.status = 'new') desc, greatest(x.rank_grading, x.rank_work) desc, x.next_check_at limit 1
+        for update of x skip locked) s
+      where cd.id = s.id
+      returning cd.id, cd.user_id, cd.course_id, cd.file_id, cd.kind, cd.title, cd.url, s.was as status, cd.text_hash, cd.rank_grading, cd.rank_work, cd.work_count, cd.read_at, cd.attempts, cd.found_in`;
+    if (!doc) break;
+    tried.add(doc.id);
+    out.read++;
+    try { out.added += (await readOne(sql, doc as unknown as DocRow, d, budget, !!o.force)).added; }
+    catch (e) {
+      if (e instanceof GoogleError && e.kind === 'auth') {
+        await sql`update class_docs set status = 'waiting', last_error = 'Google needs to be reconnected', next_check_at = now() + interval '1 hour' where id = ${doc.id}`;
+        if (o.userId) break; else continue;
+      }
+      await sql`update class_docs set status = 'waiting', attempts = attempts + 1, last_error = ${String((e as Error).message ?? e).slice(0, 500)},
+        next_check_at = now() + make_interval(mins => ${backoffMinutes(doc.attempts + 1)}) where id = ${doc.id}`;
+      await logError(sql, { severity: 'warning', category: 'import', service: 'gemini', userId: doc.user_id, message: `Reading "${doc.title}": ${(e as Error).message}` });
+    }
+  }
+  return out;
+}
+
+/** The words in a document, or why there aren't any. */
+async function wordsOf(sql: Sql, doc: DocRow, d: Deps): Promise<{ text: string | null; pdf?: Uint8Array; name: string; url: string | null; kind?: string } | { problem: 'needs_copy' | 'no_access' | 'unreadable' }> {
+  if (doc.file_id.startsWith('upload:')) {
+    const [u] = await sql`select upload_text, upload_pdf, title from class_docs where id = ${doc.id}`;
+    const pdf = u?.upload_pdf ? new Uint8Array(u.upload_pdf) : undefined;
+    const text = u?.upload_text ?? (pdf ? await pdfText(pdf) : null);
+    if (!text && !pdf) return { problem: 'unreadable' };
+    return { text, pdf: text ? undefined : pdf, name: u.title ?? 'Uploaded document', url: null };
+  }
+  try {
+    const f = await readFile(doc.file_id, await accessToken(sql, doc.user_id, d), d, doc.url);
+    return { text: f.text ?? null, name: f.meta.name, url: f.meta.webViewLink ?? doc.url, kind: f.meta.mimeType.replace('google/', '') };
+  } catch (e) {
+    if (e instanceof NotGoogleFile) return { problem: 'needs_copy' };
+    if (e instanceof GoogleError && e.kind !== 'auth' && (e.status === 403 || e.status === 404 || e.kind === 'permission')) return { problem: 'no_access' };
+    throw e;
+  }
+}
+
+async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: boolean): Promise<{ added: number; outcome: ReadOutcome }> {
+  const userId = doc.user_id;
+  const [c] = await sql`select id, name, archived from courses where id = ${doc.course_id} and user_id = ${userId}`;
+  const base: ReadOutcome = { status: 'read', role: 'none', grading: false, usedForGrading: false, work: 0, added: 0, waiting: false, message: null };
+  if (!c || c.archived) { await sql`update class_docs set status = 'read', next_check_at = now() + interval '7 days' where id = ${doc.id}`; return { added: 0, outcome: base }; }
+  const w = await wordsOf(sql, doc, d);
+  if ('problem' in w) {
+    const mins = w.problem === 'needs_copy' ? CHECK_COPY_MIN : CHECK_OTHER_MIN;
+    await sql`update class_docs set status = ${w.problem}, kind = case when ${w.problem} = 'needs_copy' and kind = 'other' then 'pdf' else kind end, checked_at = now(),
+      next_check_at = now() + make_interval(mins => ${mins}), last_error = null where id = ${doc.id}`;
+    return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'This is a PDF or Word file. Add a copy to read it.' : 'Inklein can\'t open this file.' } };
+  }
+  const text = w.text?.trim() ?? null;
+  const hash = await sha(text ?? `pdf:${w.pdf?.length ?? 0}`);
+  if (!force && doc.status !== 'new' && doc.status !== 'waiting' && hash === doc.text_hash) {
+    const [{ used }] = await sql`select used_for as used from class_docs where id = ${doc.id}`;
+    const mins = used.includes('work') ? CHECK_WORK_MIN : used.includes('grading') ? CHECK_GRADING_MIN : CHECK_OTHER_MIN;
+    await sql`update class_docs set status = 'read', checked_at = now(), next_check_at = now() + make_interval(mins => ${mins}) where id = ${doc.id}`;
+    return { added: 0, outcome: { ...base, status: 'unchanged' } };
+  }
+
+  // What the document is good for, from its words and its title.
+  const sig = text ? signals(text) : { grading: 50, work: 50 };   // a scanned PDF: only the reading service can tell
+  const wantGrading = sig.grading >= 16 || (doc.rank_grading >= 80 && sig.grading >= 6);
+  const wantWork = sig.work >= 12;
+  const day = today(d);
+  const name = keepTitle(doc.title, w.name) ?? 'Course document';
+  const yearStart = schoolYearOf(name, text);
+  const unit = unitOfTitle(name);
+  const localG = text && wantGrading ? localGrading(text) : null;
+  const localW = text && wantWork ? localWork(text, day, yearStart, unit) : [];
+
+  // The reading service, when Inklein's own readers can't settle it: grading it couldn't read exactly, or any dated work.
+  let aiG: Grading | null = null, aiW: ReturnType<typeof normalizeWork> | null = null, aiOk = false, waiting = false;
+  const needAi = (wantGrading && !localG) || wantWork || (!text && !!w.pdf);
+  if (needAi) {
+    const [flags] = await sql`select value from app_settings where key = 'features'`;
+    if (flags?.value?.syllabus_ai && !budget.aiDown && budget.ai > 0 && !(await aiCapped(sql, userId))) {
+      budget.ai--;
+      try {
+        const r = await askAI(sql, userId, 'course-doc', { title: name, text: text ?? undefined, pdf: w.pdf }, c.name, d, { deadline: Date.now() + 50_000 });
+        if (r.provider !== 'cache') await aiCount(sql, userId);
+        aiOk = true;
+        aiG = normalizeGrading(r.raw);
+        aiW = normalizeWork(r.raw, day, yearStart).map(x => ({ ...x, unit: x.unit ?? unit }));
+      } catch (e) {
+        if (e instanceof GeminiBusy || (e instanceof HttpError && e.status === 503)) { budget.aiDown = true; waiting = true; }
+        else if (!(e instanceof GeminiRejected)) throw e;
+      }
+    } else if (flags?.value?.syllabus_ai) waiting = true;   // capped for today or the service is down: what Inklein's readers found is used now, the rest later
+  }
+  const grading = combineGrading(aiG, localG);
+  const work = combineWork(aiOk ? aiW : null, localW);
+  const role: DocRole = grading && work.length ? 'both' : grading ? 'grading' : work.length ? 'work' : 'none';
+
+  await sql`update class_docs set status = ${waiting ? 'waiting' : 'read'}, role = ${role}, text_hash = ${waiting ? doc.text_hash : hash}, read_at = now(), checked_at = now(),
+    attempts = ${waiting ? doc.attempts + 1 : 0}, last_error = ${waiting ? 'The reading service is busy; Inklein will try again.' : null},
+    title = ${name}, url = coalesce(${w.url}, url), kind = ${doc.kind === 'other' && w.kind ? w.kind : doc.kind},
+    grading = ${grading ? sql.json(grading as never) : null}, grading_how = ${grading ? (grading === aiG ? 'ai' : 'reader') : null}, work_count = ${waiting && !work.length ? doc.work_count : work.length},
+    next_check_at = now() + make_interval(mins => ${waiting ? backoffMinutes(doc.attempts + 1) : work.length ? CHECK_WORK_MIN : grading ? CHECK_GRADING_MIN : CHECK_OTHER_MIN})
+    where id = ${doc.id}`;
+
+  // System B for this document, then System A for its class.
+  let added = 0;
+  if (work.length || (doc.work_count > 0 && !waiting)) added = await applyWork(sql, userId, { id: c.id, name: c.name }, doc, work, day, !doc.read_at);
+  const settled = await settleGrading(sql, userId, c.id);
+  const usedForGrading = settled.docId === doc.id;
+  return { added, outcome: { status: waiting ? 'waiting' : 'read', role, grading: !!grading && grading.confidence >= APPLY_AT, usedForGrading, work: work.length, added, waiting, message: null } };
+}
+
+// ---------------------------------------------------------------------------
+// System B: dated work becomes assignments
+// ---------------------------------------------------------------------------
+
+async function applyWork(sql: Sql, userId: string, course: { id: string; name: string }, doc: DocRow, found: ReturnType<typeof localWork>, day: string, first: boolean): Promise<number> {
+  const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
+  const prefix = doc.file_id + ':';
+  const rows = await sql`select id, source_id, title, coalesce(due_date, (due_at at time zone ${tz})::date)::text as due, description, unit, student_edited, source_removed, hidden,
+      case when due_at is null then null else to_char(due_at at time zone ${tz}, 'HH24:MI') end as time, due_time_source
+    from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'syllabus'`;
+  const existing: ExistingWork[] = rows.map(r => ({
+    id: r.id, sourceId: r.source_id ?? '', title: r.title, due: r.due, time: r.due_time_source === 'doc' ? r.time : null, note: noteOf(r.description), unit: r.unit,
+    edited: r.student_edited || r.due_time_source === 'student', removed: r.source_removed, fromThisDoc: (r.source_id ?? '').startsWith(prefix),
+  }));
+  const classroom = (await sql`select title, coalesce(due_date, (due_at at time zone ${tz})::date)::text as due from assignments
+    where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => ({ title: r.title as string, due: r.due as string | null }));
+  const plan = planWork(doc.file_id, found, existing, classroom, day, doc.work_count);
+  const from = `From "${doc.title ?? 'a course document'}".`;
+  const cats = await sql`select id, name, weight, match_terms from grading_categories where course_id = ${course.id}`;
+
+  // New work, timed by the document or by class times.
+  const times = await deadlinesFor(sql, userId, course.id, plan.create.map(x => ({ due: x.due, time: x.time })));
+  let added = 0;
+  for (const [i, x] of plan.create.entries()) {
+    const dl = times[i];
+    const k = guessKind(x.title).kind;
+    const kind = k === 'assignment' && x.kind === 'assessment' ? 'test' : k;
+    const catId = guessCategory(x.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+    const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
+    const diff = guessDifficulty({ kind });
+    const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, doc_id, title, description, unit, link, kind, due_date, due_at, due_time_source,
+        category_id, category_source, difficulty, difficulty_source, importance, importance_source, est_minutes, est_source, status, last_synced_at)
+      values (${userId}, ${course.id}, 'syllabus', ${x.key}, ${doc.id}, ${x.title}, ${(x.note ? x.note + '\n\n' : '') + from}, ${x.unit}, ${doc.url}, ${kind},
+        ${dl.due_date}, ${dl.due_at}, ${dl.source}, ${catId}, ${catId ? 'auto' : null}, ${diff.value}, 'estimated',
+        ${guessImportance({ title: x.title, kind, categoryWeight: cw }).value}, 'estimated', ${estimateMinutes({ title: x.title, courseId: course.id, kind, difficulty: diff.value }).minutes}, 'estimated', 'todo', now())
+      on conflict (user_id, source, source_id) do nothing returning id`;
+    if (!row) continue;
+    added++;
+    await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${row.id}, ${course.id}, 'created', ${sql.json({ title: x.title, due_date: x.due } as never)}, 'extraction')`;
+    if (!first) await notify(sql, userId, 'new_assignment', `New in ${course.name}: ${x.title}`, `${dayText(x.due)}. ${from}`, `/assignments/${row.id}`, `new:${row.id}`);
+  }
+  // Changed work: a new title, date, time, details or unit, or back after being retired.
+  const moving = plan.update.filter(u => u.due != null || u.time != null);
+  const retimed = moving.length ? await deadlinesFor(sql, userId, course.id, moving.map(u => ({ due: u.due ?? existing.find(e => e.id === u.id)!.due!, time: u.time ?? existing.find(e => e.id === u.id)!.time }))) : [];
+  for (const u of plan.update) {
+    const t = moving.indexOf(u) >= 0 ? retimed[moving.indexOf(u)] : null;
+    await sql`update assignments set
+        ${u.title != null ? sql`title = ${u.title},` : sql``}
+        ${t ? sql`due_date = ${t.due_date}, due_at = ${t.due_at}, due_time_source = ${t.source},` : sql``}
+        ${u.note != null ? sql`description = ${u.note + '\n\n' + from},` : sql``}
+        ${u.unit != null ? sql`unit = ${u.unit},` : sql``}
+        ${u.restore ? sql`source_removed = false,` : sql``}
+        doc_id = ${doc.id}, last_synced_at = now()
+      where id = ${u.id}`;
+    if (u.moved) {
+      await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${u.id}, ${course.id}, 'due_changed',
+        ${sql.json({ due_date: u.moved.from } as never)}, ${sql.json({ due_date: u.moved.to } as never)}, 'extraction')`;
+      const ex = rows.find(r => r.id === u.id);
+      if (!ex?.hidden) await notify(sql, userId, 'due_changed', `Date changed: ${u.title ?? ex?.title}`, `${course.name}. Now ${dayText(u.moved.to)}. ${from}`, `/assignments/${u.id}`, `due:${u.id}:${u.moved.to}`);
+    }
+  }
+  // Upcoming work that left the document: kept, marked as no longer in it.
+  for (const r of plan.retire) {
+    await sql`update assignments set source_removed = true, last_synced_at = now() where id = ${r.id}`;
+    await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${r.id}, ${course.id}, 'removed', ${sql.json({ title: r.title } as never)}, 'extraction')`;
+  }
+  // Work already added from this document whose link was lost (from before the rebuild) is linked back.
+  await sql`update assignments set doc_id = ${doc.id} where user_id = ${userId} and course_id = ${course.id} and source = 'syllabus' and doc_id is null and starts_with(source_id, ${prefix})`;
+  const [{ n }] = await sql`select count(*)::int as n from assignments where doc_id = ${doc.id} and not source_removed`;
+  await sql`update class_docs set work_added = ${n}, used_for = case when ${n > 0} then array(select distinct unnest(used_for || array['work'])) else array_remove(used_for, 'work') end where id = ${doc.id}`;
+  if (first && added) await notify(sql, userId, 'new_assignment', `Added ${added} assignment${added === 1 ? '' : 's'} to ${course.name}`,
+    `From "${doc.title ?? 'a course document'}". Inklein keeps checking it for new work.`, `/grades/${course.id}`, `doc:items:${doc.id}`);
+  return added;
+}
+
+/** The file's own name, unless it says nothing ("Untitled document") and the post it came in had a better one. */
+const keepTitle = (had: string | null, name: string | null | undefined) => !name || (had && /^(untitled|copy of untitled)/i.test(name)) ? had ?? name ?? null : name.slice(0, 300);
+
+const noteOf = (description: string | null) => (description ?? '').replace(/\n*From "[^"]*"\.\s*$/, '').trim() || null;
+const dayText = (day: string) => 'due ' + new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+
+// ---------------------------------------------------------------------------
+// System A: how the class is graded
+// ---------------------------------------------------------------------------
+
+/**
+ * Set the class's grading from its best document, unless the student has made the setup their own.
+ * Returns the document used (null when none has a complete answer or the student owns the setup).
+ */
+export async function settleGrading(sql: Sql, userId: string, courseId: string, o: { prefer?: string } = {}): Promise<{ docId: string | null; changed: boolean }> {
+  const docs = await sql`select id, title, url, rank_grading, posted_at, grading from class_docs where course_id = ${courseId} and user_id = ${userId} and not ignored and grading is not null`;
+  const pick = pickGrading(docs.map(x => ({ docId: x.id, title: x.title ?? '', rank: x.id === o.prefer ? 10_000 : x.rank_grading, postedAt: x.posted_at ? new Date(x.posted_at).toISOString() : null, grading: x.grading as Grading })));
+  await sql`update class_docs set used_for = array_remove(used_for, 'grading') where course_id = ${courseId} and 'grading' = any(used_for) and id is distinct from ${pick?.docId ?? null}`;
+  if (!pick) return { docId: null, changed: false };
+  const g = pick.grading!, doc = docs.find(x => x.id === pick.docId)!;
+  const method = g.method === 'unknown' ? 'weighted' : g.method;
+  const want = gradingSig(g);
+  const changed = await sql.begin(async tx => {
+    let [pol] = await tx`select method, source, auto_sig, doc_id, periods from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
+    if (!pol) [pol] = await tx`insert into grading_policies (course_id, user_id) values (${courseId}, ${userId}) on conflict (course_id) do update set user_id = excluded.user_id returning method, source, auto_sig, doc_id, periods`;
+    const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
+    const now = policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
+    const inkleins = pol.auto_sig ? pol.auto_sig === now : false;
+    const free = o.prefer != null || (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'document' || pol.source === 'extracted') && inkleins);
+    if (!free) return false;
+    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want) return false;   // already exactly this
+
+    // Categories: keep rows that match by name (so Classroom's category ids and sorted work stay put), add the rest, drop the others.
+    const keep = new Set<string>();
+    const made: { id: string; name: string; match_terms: string[] }[] = [];
+    for (const [i, cat] of g.categories.entries()) {
+      const ex = cur.find(x => !keep.has(x.id) && x.name.toLowerCase() === cat.name.toLowerCase())
+        ?? cur.find(x => !keep.has(x.id) && (x.name.toLowerCase().replace(/s$/, '') === cat.name.toLowerCase().replace(/s$/, '')));
+      const terms = cat.terms.length ? cat.terms : termsFor(cat.name);
+      if (ex) {
+        keep.add(ex.id);
+        const [r] = await tx`update grading_categories set name = ${cat.name}, weight = ${method === 'weighted' ? cat.weight : null}, multiplier = ${cat.multiplier ?? 1},
+            drop_lowest = ${cat.dropLowest}, is_extra_credit = ${cat.extraCredit}, match_terms = ${terms}, sort = ${i} where id = ${ex.id} returning id, name, match_terms`;
+        made.push(r as never);
+      } else {
+        const [r] = await tx`insert into grading_categories (user_id, course_id, name, weight, multiplier, drop_lowest, is_extra_credit, match_terms, sort)
+          values (${userId}, ${courseId}, ${cat.name}, ${method === 'weighted' ? cat.weight : null}, ${cat.multiplier ?? 1}, ${cat.dropLowest}, ${cat.extraCredit}, ${terms}, ${i})
+          on conflict (course_id, name) do update set weight = excluded.weight, multiplier = excluded.multiplier, match_terms = excluded.match_terms, sort = excluded.sort
+          returning id, name, match_terms`;
+        keep.add(r.id);
+        made.push(r as never);
+      }
+    }
+    const gone = cur.filter(x => !keep.has(x.id)).map(x => x.id as string);
+    if (gone.length) await tx`delete from grading_categories where id = any(${gone})`;
+    const scale = g.scale?.map(s => ({ ...s, gpa: DEFAULT_SCALE.find(x => x.letter === s.letter)?.gpa ?? null })) ?? null;
+    // Grading periods, when the document describes them and every part has dates (the school's or its own).
+    let periods: PeriodTree | null = null;
+    if (g.periods && (!pol.periods || pol.source === 'document')) {
+      const school = await tx`select name, starts_on::text, ends_on::text from grading_periods where user_id = ${userId}`;
+      const tree: PeriodTree = { preset: 'custom', primary: 'top', nodes: g.periods };
+      if (cleanTree(tree) && leaves(tree).every(l => l.exam || spanOf(l, school as never))) periods = tree;
+    }
+    const notes = [`Set up from "${doc.title ?? 'a course document'}".`, ...g.notes].join('\n');
+    await tx`update grading_policies set method = ${method}, source = 'document', doc_id = ${pick.docId}, confidence = ${g.confidence}, document_url = ${doc.url}, notes = ${notes},
+        ${scale ? tx`scale = ${tx.json(scale as never)},` : tx``}
+        ${g.missing !== 'unknown' ? tx`missing_policy = ${g.missing},` : tx``}
+        category_average = ${method === 'standards' ? 'mean' : 'points'},
+        ${periods ? tx`periods = ${tx.json(periods as never)},` : tx``}
+        auto_sig = ${want}, updated_at = now()
+      where course_id = ${courseId}`;
+    // Work whose category was only guessed (or lost) is sorted into the new categories by its title.
+    const work = await tx`select id, title from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
+      and (category_id is null or category_source = 'auto' or category_id = any(${gone}))`;
+    const cats = made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms }));
+    for (const a of work) await tx`update assignments set category_id = ${guessCategory(a.title, cats)}, category_source = 'auto' where id = ${a.id}`;
+    return true;
+  }) as boolean;
+  await sql`update class_docs set used_for = array(select distinct unnest(used_for || array['grading'])) where id = ${pick.docId}`;
+  if (changed) {
+    const [c] = await sql`select name from courses where id = ${courseId}`;
+    const parts = method === 'weighted' ? g.categories.filter(x => !x.extraCredit).map(x => `${x.name} ${x.weight}%`).join(', ') : method === 'points' ? 'total points' : g.categories.map(x => `${x.name} ×${x.multiplier ?? 1}`).join(', ');
+    await notify(sql, userId, 'syllabus', `${c?.name ?? 'A class'} is set up`, `Graded the way "${doc.title ?? 'its course document'}" says: ${parts}.`, `/grades/${courseId}`, `grading:${courseId}:${want}`);
+    await sql`insert into app_events (user_id, name, props) values (${userId}, 'grading.auto', ${sql.json({ method, categories: g.categories.length, periods: !!g.periods } as never)})`;
+  }
+  return { docId: pick.docId, changed };
+}
+
+// ---------------------------------------------------------------------------
+// The student's last-resort controls
+// ---------------------------------------------------------------------------
+
+async function own(sql: Sql, userId: string, courseId: string) {
+  const [c] = await sql`select id, name from courses where id = ${courseId} and user_id = ${userId}`;
+  if (!c) throw new HttpError(404, 'Class not found.');
+  return c;
+}
+
+/** A Google Docs/Sheets/Slides link the student adds to a class: remembered, read now, used like any other. */
+export async function addLink(sql: Sql, userId: string, courseId: string, url: string, d: Deps): Promise<ReadOutcome & { docId: string }> {
+  await own(sql, userId, courseId);
+  const g = googleFileOf(url);
+  if (!g) throw new HttpError(400, 'Paste a link to a Google Doc, Sheet or Slides file.');
+  if (g.kind === 'file') throw new HttpError(422, 'That\'s a PDF or Word file in Drive. Download it and upload it here instead.');
+  const [i] = await sql`select status from integrations where user_id = ${userId} and service = 'drive'`;
+  if (i?.status !== 'connected') throw new HttpError(409, 'Connect Google Docs so Inklein can open course documents.');
+  const [row] = await sql`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, rank_grading, rank_work, status)
+    values (${userId}, ${courseId}, ${g.id}, ${g.kind}, ${'Added document'}, ${url.slice(0, 1000)}, 'student', 150, 150, 'new')
+    on conflict (course_id, file_id) do update set ignored = false, rank_grading = greatest(class_docs.rank_grading, 150), rank_work = greatest(class_docs.rank_work, 150), status = 'new'
+    returning id`;
+  return { docId: row.id, ...(await readNow(sql, userId, row.id, d)) };
+}
+
+/** A file the student uploads (PDF, Word or text): kept, read now, used like any other. */
+export async function addUpload(sql: Sql, userId: string, courseId: string, f: { name: string; mime: string; bytes: Uint8Array }, d: Deps, replaces?: string | null): Promise<ReadOutcome & { docId: string }> {
+  await own(sql, userId, courseId);
+  if (!f.bytes.length) throw new HttpError(400, 'That file is empty.');
+  if (f.bytes.length > UPLOAD_MAX) throw new HttpError(413, 'That file is over 6 MB. Try a smaller copy, or add it as a Google Doc link.');
+  const name = (f.name || 'Course document').replace(/[\u0000-\u001f]/g, '').slice(0, 300);
+  const pdf = f.mime === 'application/pdf' || /\.pdf$/i.test(name) || (f.bytes[0] === 0x25 && f.bytes[1] === 0x50 && f.bytes[2] === 0x44 && f.bytes[3] === 0x46);
+  const docx = /wordprocessingml/.test(f.mime) || /\.docx$/i.test(name);
+  let text: string | null = null;
+  if (docx) text = docxText(f.bytes);
+  else if (pdf) text = await pdfText(f.bytes);
+  else {
+    if (!/^text\//.test(f.mime) && !/\.(txt|md|csv)$/i.test(name)) throw new HttpError(415, 'Upload a PDF, a Word file (.docx) or a text file.');
+    text = new TextDecoder().decode(f.bytes);
+  }
+  if (!pdf && (text ?? '').trim().length < 40) throw new HttpError(422, 'That file has almost no text to read.');
+  // A copy of a Classroom PDF stands in for it, with its ranks.
+  const [orig] = replaces ? await sql`select id, rank_grading, rank_work, title from class_docs where id = ${replaces} and course_id = ${courseId} and user_id = ${userId}` : [];
+  const [row] = await sql`insert into class_docs (user_id, course_id, file_id, kind, title, found_in, rank_grading, rank_work, status, upload_text, upload_pdf)
+    values (${userId}, ${courseId}, ${'upload:' + crypto.randomUUID()}, ${pdf ? 'pdf' : docx ? 'word' : 'other'}, ${orig?.title ?? name}, 'student',
+      ${Math.max(150, orig?.rank_grading ?? 0)}, ${Math.max(150, orig?.rank_work ?? 0)}, 'new', ${text}, ${pdf && !text ? f.bytes : null})
+    returning id`;
+  if (orig) await sql`update class_docs set ignored = true where id = ${orig.id}`;
+  return { docId: row.id, ...(await readNow(sql, userId, row.id, d)) };
+}
+
+/** Read one document now (for the student watching), within about 45 seconds. */
+export async function readNow(sql: Sql, userId: string, docId: string, d: Deps): Promise<ReadOutcome> {
+  const [doc] = await sql`update class_docs set status = 'reading' where id = ${docId} and user_id = ${userId}
+    returning id, user_id, course_id, file_id, kind, title, url, status, text_hash, rank_grading, rank_work, work_count, read_at, attempts, found_in`;
+  if (!doc) throw new HttpError(404, 'That document is gone.');
+  try { return (await readOne(sql, { ...(doc as unknown as DocRow), status: 'new' }, d, { ai: 2, aiDown: false }, true)).outcome; }
+  catch (e) {
+    await sql`update class_docs set status = 'waiting', attempts = attempts + 1, next_check_at = now() + interval '5 minutes', last_error = ${String((e as Error).message).slice(0, 500)} where id = ${docId}`;
+    if (e instanceof GoogleError && e.kind === 'auth') throw new HttpError(409, 'Reconnect Google so Inklein can open course documents.');
+    throw e;
+  }
+}
+
+/** "Don't use this document" (or use it again). Its work leaves or returns; grading is settled again. */
+export async function setIgnored(sql: Sql, userId: string, docId: string, ignored: boolean): Promise<void> {
+  const [doc] = await sql`update class_docs set ignored = ${ignored}, next_check_at = now() where id = ${docId} and user_id = ${userId} returning course_id`;
+  if (!doc) throw new HttpError(404, 'That document is gone.');
+  await sql`update assignments set source_removed = ${ignored}, last_synced_at = now() where doc_id = ${docId} and user_id = ${userId}
+    and (${!ignored} or coalesce(due_date, due_at::date) >= current_date)`;
+  if (ignored) {
+    await sql`update class_docs set used_for = '{}' where id = ${docId}`;
+    // If this document set the grading and nobody changed it, the next-best document takes over (or the setup stays as is).
+    const [pol] = await sql`select doc_id from grading_policies where course_id = ${doc.course_id}`;
+    if (pol?.doc_id === docId) await sql`update grading_policies set doc_id = null where course_id = ${doc.course_id}`;
+  }
+  await settleGrading(sql, userId, doc.course_id);
+}
+
+/** "Use this document for grading": the student's pick beats the ranking, even over a setup they changed. */
+export async function useForGrading(sql: Sql, userId: string, docId: string): Promise<{ applied: boolean }> {
+  const [doc] = await sql`update class_docs set ignored = false, rank_grading = 10000 where id = ${docId} and user_id = ${userId} returning course_id, grading`;
+  if (!doc) throw new HttpError(404, 'That document is gone.');
+  if (!doc.grading || (doc.grading as Grading).confidence < APPLY_AT) throw new HttpError(422, 'Inklein couldn\'t read a complete grading setup from that document. Set the categories by hand instead.');
+  const r = await settleGrading(sql, userId, doc.course_id, { prefer: docId });
+  return { applied: r.docId === docId };
+}
+
+/** Everything the class page shows about its documents is read straight from class_docs by the app; this says what's still going on. */
+export async function docsBusy(sql: Sql, userId: string): Promise<{ reading: number; waiting: number }> {
+  const [r] = await sql`select count(*) filter (where status in ('new', 'reading'))::int as reading, count(*) filter (where status = 'waiting')::int as waiting
+    from class_docs where user_id = ${userId} and not ignored`;
+  return { reading: r?.reading ?? 0, waiting: r?.waiting ?? 0 };
+}
+
+/** Put work with no category (including work the student added) into the class's categories, by its title. */
+export async function sortUncategorized(sql: Sql, userId: string): Promise<number> {
+  const cats = await sql`select id, course_id, name, match_terms from grading_categories where user_id = ${userId}`;
+  if (!cats.length) return 0;
+  const work = await sql`select id, course_id, title from assignments where user_id = ${userId} and category_id is null and category_source is null
+    and not hidden and course_id = any(${[...new Set(cats.map(c => c.course_id as string))]})`;
+  let n = 0;
+  for (const a of work) {
+    const cid = guessCategory(a.title, cats.filter(c => c.course_id === a.course_id).map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms })));
+    if (cid) { await sql`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id} and category_id is null`; n++; }
+  }
+  return n;
+}

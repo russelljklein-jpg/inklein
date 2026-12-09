@@ -5,8 +5,8 @@
  */
 import type { Sql } from '../db.ts';
 import type { Deps } from '../google.ts';
-import { chooseProposal, localGrading, normalizeItems, normalizeSyllabus, schoolYearOf } from '../core/syllabus.ts';
-import { askAI } from '../docs.ts';
+import { combineGrading, combineWork, localGrading, localWork, normalizeGrading, normalizeWork, schoolYearOf } from '../core/coursedocs.ts';
+import { askAI } from '../reader.ts';
 import { EVAL_TODAY, FIXTURES } from './fixtures.ts';
 import { scoreGrading, scoreItems, total, type DocScore } from './score.ts';
 
@@ -18,11 +18,12 @@ export async function runEval(sql: Sql, userId: string, d: Deps, until: number) 
     const t0 = Date.now();
     try {
       const r = await askAI(sql, userId, 'eval', { title: f.title, text: f.text }, f.className, d, { deadline: Math.min(until - 5_000, Date.now() + 25_000), fresh: true });
-      const chosen = chooseProposal(normalizeSyllabus(r.raw), local);
-      const items = normalizeItems(r.raw, EVAL_TODAY, schoolYearOf(f.title, f.text));
+      const chosen = combineGrading(normalizeGrading(r.raw), local);
+      const year = schoolYearOf(f.title, f.text);
+      const items = combineWork(normalizeWork(r.raw, EVAL_TODAY, year), localWork(f.text, EVAL_TODAY, year));
       rows.push({ id: f.id, via: `${r.provider} ${r.model}`, ms: Date.now() - t0, ...scoreGrading(chosen, f.expected), items: scoreItems(items, f.expected, EVAL_TODAY), localOnly: scoreGrading(local, f.expected) });
     } catch (e) {
-      rows.push({ id: f.id, via: 'none', ms: Date.now() - t0, ...scoreGrading(local, f.expected), items: scoreItems([], f.expected, EVAL_TODAY), localOnly: scoreGrading(local, f.expected), error: (e as Error).message });
+      rows.push({ id: f.id, via: 'none', ms: Date.now() - t0, ...scoreGrading(local, f.expected), items: scoreItems(localWork(f.text, EVAL_TODAY, schoolYearOf(f.title, f.text)), f.expected, EVAL_TODAY), localOnly: scoreGrading(local, f.expected), error: (e as Error).message });
     }
   }
   return {

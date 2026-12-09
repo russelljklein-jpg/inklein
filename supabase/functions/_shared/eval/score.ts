@@ -3,7 +3,7 @@
  * Each field is counted on its own: grading method, categories (name and weight), work titles, due dates
  * and due times. Extra work that isn't in the answers is counted too (that's a false positive).
  */
-import { sameItem, type DocItem, type Proposal } from '../core/syllabus.ts';
+import { sameItem, type DocWork as DocItem, type Grading as Proposal } from '../core/coursedocs.ts';
 import type { Expected } from './fixtures.ts';
 
 export interface DocScore {

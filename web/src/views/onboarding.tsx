@@ -3,7 +3,6 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateProfile } from '../data/actions';
 import { assignments, backend, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
-import { jobs, resultText, uploadSyllabus } from './jobs';
 import { startTour } from './tour';
 import { courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
@@ -97,8 +96,6 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
     return () => clearTimeout(t);
   }, [tick]);
   const cls = classroom.value;
-  const [sending, setSending] = useState<string | null>(null);
-  const pick = useRef<HTMLInputElement>(null), target = useRef('');
   const since = cls?.connected_at ? +new Date(cls.connected_at) - 15_000 : 0;
   const run = runs.value.find(r => r.service === 'classroom' && +new Date(r.started_at) >= since);
   const waited = Date.now() - t0.current;
@@ -110,10 +107,10 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
   const work = assignments.value.filter(a => !a.hidden).length;
   const graded = grades.value.filter(g => g.state === 'graded').length;
   const kinds = courses.map(c => setupOf(c.id).kind);
-  const setUp = kinds.filter(k => k !== 'estimate' && k !== 'reading' && k !== 'upload').length;
-  const reading = docs.value.filter(d => d.status === 'pending' || d.status === 'reading').length;
-  const docsRead = docs.value.filter(d => d.status === 'read').length;
-  const toUpload = kinds.filter(k => k === 'upload').length;
+  const setUp = kinds.filter(k => k !== 'estimate' && k !== 'reading' && k !== 'copy').length;
+  const reading = docs.value.filter(d => d.status === 'new' || d.status === 'reading').length;
+  const docsRead = docs.value.filter(d => d.read_at).length;
+  const docWork = docs.value.reduce((a, d) => a + d.work_added, 0);
   const times = new Set(meetings.value.map(m => m.course_id)).size;
   // After the classes arrive, give documents and calendars a moment to turn up before calling them done.
   const doneAt = useRef(0);
@@ -126,7 +123,7 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
     { key: 'work', label: 'Assignments', state: !nCls ? 'wait' : importing ? 'now' : 'done', value: <Count n={work} /> },
     { key: 'grades', label: 'Grades so far', state: !work ? (importing ? 'wait' : 'done') : importing ? 'now' : 'done', value: <Count n={graded} /> },
     { key: 'setup', label: 'How each class is graded', state: !nCls ? 'wait' : importing || reading ? 'now' : 'done', value: nCls ? <><Count n={setUp} /> of {nCls}</> : null },
-    ...(drive ? [{ key: 'docs', label: 'Syllabi and course expectations', state: (importing ? 'wait' : docsNow ? 'now' : 'done') as StageState, value: docs.value.length ? <><Count n={docsRead} /> read{toUpload ? `, ${toUpload} to upload` : ''}</> : importing ? null : docsNow ? null : 'None found' }] : []),
+    ...(drive ? [{ key: 'docs', label: 'Course documents', state: (importing ? 'wait' : docsNow ? 'now' : 'done') as StageState, value: docs.value.length ? <><Count n={docsRead} /> read{docWork ? <>, <Count n={docWork} /> assignments</> : ''}</> : importing ? null : docsNow ? null : 'None found' }] : []),
     ...(cal ? [{ key: 'cal', label: 'Class times from your calendar', state: (importing ? 'wait' : calNow ? 'now' : 'done') as StageState, value: importing ? null : <Count n={times} /> }] : []),
   ];
   const core = !importing && !failed;
@@ -148,16 +145,8 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
       {courses.length > 0 && <div class="imp-classes">
         {courses.map((c, i) => { const su = setupOf(c.id); return (
           <div key={c.id} style={{ '--c': c.color, '--i': Math.min(i, 10) }}><span class="dot" /><b class="grow">{courseName(c)}</b>
-            {sending === c.id ? <span class="imp-how reading"><i class="imp-spin" />Reading the syllabus</span>
-              : su.kind === 'upload' ? <span class="imp-how upload">{su.url && <a class="link" href={su.url} target="_blank" rel="noopener">Open</a>}
-                <button class="link" disabled={!!sending} onClick={() => { target.current = c.id; pick.current?.click(); }}>Upload syllabus</button></span>
-              : <span class={'imp-how ' + su.kind}>{su.kind === 'reading' ? <><i class="imp-spin" />Reading the syllabus</> : su.kind === 'estimate' ? (importing ? '' : 'Total points') : su.label}</span>}</div>); })}
+            <span class={'imp-how ' + su.kind}>{su.kind === 'reading' ? <><i class="imp-spin" />Reading course documents</> : su.kind === 'estimate' ? (importing ? '' : 'Total points') : su.label}</span></div>); })}
       </div>}
-      {toUpload > 0 && !importing && <p class="small muted">{toUpload === 1 ? 'One syllabus is' : `${toUpload} syllabi are`} a PDF or Word file, which Inklein can't open straight from Drive. Open it, download it, then upload it here. You can also do this later in Grades.</p>}
-      <input ref={pick} type="file" hidden accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-        onChange={async e => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; const id = target.current; if (!f || !id) return;
-          setSending(id); let jid = 0; const r = await uploadSyllabus(id, f, x => { jid = x; }); setSending(null);
-          if (r) toast(resultText(r, f.name)); else toast(jobs.value.find(j => j.id === jid)?.error ?? 'That file didn\'t upload. Try again.', { tone: 'error' }); }} />
       {!importing && !failed && !nCls && <Callout tone="warn">No classes turned up. Check that you connected your school Google account, or add classes yourself in Grades.</Callout>}
       <div class="row">{(failed || slow) && <button class="btn ghost" onClick={next}>Continue anyway</button>}<span class="grow" />
         <button class="btn primary big" disabled={!core} onClick={next}>{core ? 'Continue' : 'Bringing in your classes…'}</button></div>

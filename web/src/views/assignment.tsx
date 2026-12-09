@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { addAssignment, planFor, removeAssignment, saveGrade, setDone, setDue, updateAssignment, deleteGrade } from '../data/actions';
 import { ClassTimes } from './classtimes';
-import { assignments, categories, changes, folders, tz } from '../data/store';
+import { assignments, categories, changes, docs, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
 import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, today, visibleCourses } from '../lib/derive';
 import { addDays, ago, dayLabel, dueText, mins, num } from '../lib/format';
@@ -79,9 +79,11 @@ function Detail({ a }: { a: Assignment }) {
         <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
         {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
         {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
-        {a.link && <a class="qa go" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Open in Classroom</a>}
+        {a.link && (a.source === 'syllabus'
+          ? <a class="qa go" href={a.link} target="_blank" rel="noopener" onClick={e => openBeside(a.link!, e)}><Icon name="doc" />Open the document</a>
+          : <a class="qa go" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Open in Classroom</a>)}
       </div>
-      {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">Removed from Google Classroom. Kept here so nothing you added is lost.</div></div>}
+      {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">{a.source === 'syllabus' ? 'No longer in the course document it came from.' : 'Removed from Google Classroom.'} Kept here so nothing you added is lost.</div></div>}
       <div class="facts3">
         <div><b>{r?.due ? dueText(a, t, tz.value) : 'No due date'}</b><span>{imported ? <><Icon name="lock" />set in Classroom</> : 'due'}</span></div>
         <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
@@ -150,7 +152,7 @@ function Detail({ a }: { a: Assignment }) {
       )}
 
       <div class="detail-sec">
-        <p class="xs faint">{a.source === 'classroom' ? `From Google Classroom. Last synced ${ago(a.last_synced_at, now.value)}.` : a.source === 'syllabus' ? 'From your syllabus.' : 'Added by you.'}</p>
+        <p class="xs faint">{a.source === 'classroom' ? `From Google Classroom. Last synced ${ago(a.last_synced_at, now.value)}.` : a.source === 'syllabus' ? <DocSource a={a} /> : 'Added by you.'}</p>
         {hist.map(h => <p key={h.id} class="xs faint">{changeText(h)} · {ago(h.at, now.value)}</p>)}
         <div class="row" style={{ marginTop: 6 }}>
           {a.source === 'classroom'
@@ -187,14 +189,26 @@ function changeText(h: { kind: string; old: Record<string, unknown> | null; new:
 }
 
 /** Where a syllabus deadline's time came from, and what to do when there isn't one. */
+/** Where work from a course document came from, and whether Inklein still keeps it in step. */
+function DocSource({ a }: { a: Assignment }) {
+  const d = a.doc_id ? docs.value.find(x => x.id === a.doc_id) : null;
+  const name = d?.title ?? 'a course document';
+  return (
+    <>
+      From {d?.url ? <a href={d.url} target="_blank" rel="noopener">{name}</a> : name}{a.unit ? `, ${a.unit}` : ''}.{' '}
+      {a.student_edited ? 'You edited it, so Inklein leaves it as you set it.' : 'Inklein checks the document and updates this if your teacher changes it.'}
+    </>
+  );
+}
+
 function DueNote({ a }: { a: Assignment }) {
   const [times, setTimes] = useState(false);
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   const src = a.due_time_source;
   return (
     <>
-      {src === 'unknown' ? <div class="callout warn" style={{ marginTop: 10 }}><Icon name="clock" /><div class="grow">The syllabus gives the date, not a time, and Inklein doesn't know when {c ? courseShort(c) : 'this class'} meets that day. {a.course_id && <button class="link" onClick={() => setTimes(true)}>Add class times</button>} or set a time below.</div></div>
-        : <p class="xs faint" style={{ marginTop: 8 }}>{src === 'class' ? 'Due when class starts that day (the syllabus gives no time).' : src === 'doc' ? 'Due time from the syllabus.' : src === 'student' ? 'You set this deadline.' : ''}</p>}
+      {src === 'unknown' ? <div class="callout warn" style={{ marginTop: 10 }}><Icon name="clock" /><div class="grow">The document gives the date, not a time, and Inklein doesn't know when {c ? courseShort(c) : 'this class'} meets that day. {a.course_id && <button class="link" onClick={() => setTimes(true)}>Add class times</button>} or set a time below.</div></div>
+        : <p class="xs faint" style={{ marginTop: 8 }}>{src === 'class' ? 'Due when class starts that day (the document gives no time).' : src === 'doc' ? 'Due time from the document.' : src === 'student' ? 'You set this deadline.' : ''}</p>}
       {times && a.course_id && <ClassTimes courseId={a.course_id} onClose={() => setTimes(false)} />}
     </>
   );

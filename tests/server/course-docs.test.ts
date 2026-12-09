@@ -1,10 +1,13 @@
-// Automatic reading of course documents against a fake Google + Gemini and a real Postgres (`npm run test:db` first).
+// The two course-document systems end to end, against a fake Google + Gemini and a real Postgres (`npm run test:db` first).
+//  A: how a class is graded, set up from its documents (course expectations first) with nothing for the student to do.
+//  B: dated work in documents (a unit syllabus with nightly homework) added as assignments, and kept in step on every check.
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { checkDocs, discoverDocs, resetGeminiForTests, runDocJobs, sortUncategorized, uploadDoc } from '../../supabase/functions/_shared/docs';
+import { addLink, addUpload, findClassDocs, readClassDocs, setIgnored, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
+import { resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
@@ -13,42 +16,42 @@ resetKeyForTests();
 const sql = postgres({ host: '/tmp', port: 54329, user: 'postgres', database: 'inklein', onnotice: () => {} }) as never as Parameters<typeof syncClassroom>[0];
 const q = sql as unknown as postgres.Sql;
 const U = '00000000-0000-0000-0000-0000000000c2';
+const fixture = (n: string) => readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8');
 
 const DRIVER_ED = `DRIVER EDUCATION
 Spring 2026
-Course Requirements
-Attendance – No more than 2 absences permitted (lecture or driving).
-Class Participation – Active involvement in discussions and activities is expected.
-Midterm Exam – A DMV-based state assessment covering the first half of the semester (must pass to continue).
-Final Exam – A cumulative DMV-based assessment (must pass to complete course).
 Grading Policy
 Attendance – 25%
 Class Participation – 25%
 Midterm Exam – 25%
 Final Exam – 25%`;
-const AT_NYC = readFileSync(new URL('./fixtures/at-nyc-course-expectations.txt', import.meta.url), 'utf8');
-const HIST = 'f-hist-0000000000000000000';
+const EXP = 'f-exp-00000000000000000000';    // US History course expectations, linked in an announcement
+const UNIT = 'f-unit1-000000000000000000';   // "Unit 1 Syllabus" material whose file is "Untitled document"
+const DOC = 'application/vnd.google-apps.document';
 
 const files: Record<string, FakeFile> = {
-  'f-drv': { name: 'Driver Education Syllabus', mimeType: 'application/vnd.google-apps.document', text: DRIVER_ED, modifiedTime: '2026-09-01T00:00:00Z' },
-  'f-notes': { name: 'Unit 1 Notes', mimeType: 'application/vnd.google-apps.document', text: 'Chapter 1 vocabulary.', modifiedTime: '2026-09-01T00:00:00Z' },
-  'f-chem': { name: 'Chemistry Course Info', mimeType: 'application/pdf', modifiedTime: '2026-09-01T00:00:00Z' },
-  [HIST]: { name: 'Course Expectations', mimeType: 'application/vnd.google-apps.document', text: AT_NYC, modifiedTime: '2026-09-01T00:00:00Z' },
-  'f-eng': { name: 'Untitled document', mimeType: 'application/vnd.google-apps.document', text: 'English 10\nHow you are graded\nEssays 50%\nHomework 30%\nParticipation 20%', modifiedTime: '2026-09-01T00:00:00Z' },
-  'f-eng-slides': { name: 'Untitled presentation', mimeType: 'application/vnd.google-apps.presentation', text: 'Gatsby chapter 3 discussion questions and themes for today.', modifiedTime: '2026-09-01T00:00:00Z' },
+  [EXP]: { name: 'Course Expectations', mimeType: DOC, text: fixture('at-nyc-course-expectations.txt'), modifiedTime: '2026-09-01T00:00:00Z' },
+  [UNIT]: { name: 'Untitled document', mimeType: DOC, text: fixture('unit-1-syllabus.txt'), modifiedTime: '2026-11-20T00:00:00Z' },
+  'f-notes': { name: 'Unit 1 Notes', mimeType: DOC, text: 'Chapter 1 vocabulary: muckraker, trust, tenement.', modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-drv': { name: 'Driver Education Syllabus', mimeType: DOC, text: DRIVER_ED, modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-chem': { name: 'Chemistry Course Info.pdf', mimeType: 'application/pdf', modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-added-0000000000000000000': { name: 'Unit 2 homework calendar', mimeType: DOC, text: 'Unit 2: The New Deal\nMon 2/8 Read Foner ch. 21 and take notes\nWed 2/10 Unit 2 quiz', modifiedTime: '2026-11-01T00:00:00Z' },
 };
 const mats: Record<string, unknown[]> = {
-  drv: [{ title: 'Start here', materials: [{ driveFile: { driveFile: { id: 'f-drv', title: 'Driver Education Syllabus' } } }, { driveFile: { driveFile: { id: 'f-notes', title: 'Unit 1 Notes' } } }] }],
-  chem: [{ title: 'Course info', materials: [{ driveFile: { driveFile: { id: 'f-chem', title: 'Chemistry Course Info' } } }] }],
-  eng: [{ title: 'Week 1', materials: [{ driveFile: { driveFile: { id: 'f-eng', title: 'Untitled document' } } }, { driveFile: { driveFile: { id: 'f-eng-slides', title: 'Untitled presentation' } } }] }],
+  hist: [{ title: 'Unit 1 Syllabus', materials: [{ driveFile: { driveFile: { id: UNIT, title: 'Untitled document', alternateLink: `https://docs.google.com/document/d/${UNIT}/edit` } } },
+    { driveFile: { driveFile: { id: 'f-notes', title: 'Unit 1 Notes', alternateLink: 'https://docs.google.com/document/d/f-notes/edit' } } }] }],
+  drv: [{ title: 'Start here', materials: [{ driveFile: { driveFile: { id: 'f-drv', title: 'Driver Education Syllabus' } } }] }],
+  chem: [{ title: 'Course info', materials: [{ driveFile: { driveFile: { id: 'f-chem', title: 'Chemistry Course Info.pdf', alternateLink: 'https://drive.google.com/file/d/f-chem/view' } } }] }],
 };
-const anns: Record<string, unknown[]> = { hist: [{ text: 'Welcome back! Here are the course expectations.', materials: [{ link: { url: `https://docs.google.com/document/d/${HIST}/edit`, title: 'Course Expectations' } }] }] };
+const anns: Record<string, unknown[]> = { hist: [{ text: 'Welcome back! Here are the course expectations.', materials: [{ link: { url: `https://docs.google.com/document/d/${EXP}/edit`, title: 'Course Expectations' } }] }] };
+// US History's Classroom gradebook has its own categories: a course document's grading replaces them.
+const GRADEBOOK = { calculationType: 'WEIGHTED_CATEGORIES', displaySetting: 'SHOW_OVERALL_GRADE', gradeCategories: [
+  { id: 'c-maj', name: 'Major', weight: 700000 }, { id: 'c-min', name: 'Minor', weight: 300000 }] };
 
 type Reply = { status: number; body: unknown };
-let gemini: Reply[] = [];                         // in order, for any document…
-const byDoc: Record<string, Reply[]> = {};         // …or for one document, by its title
+const byDoc: Record<string, Reply[]> = {};          // the AI's answers, by document title; none means every model is busy
 const busy: Reply = { status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } };
-const geminiCalls: string[] = [];
+const aiCalls: string[] = [];
 const answer = (o: unknown): Reply => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] } });
 
 const g = new FakeGoogle();
@@ -58,11 +61,11 @@ g.fetch = async (input, init = {}) => {
   const url = new URL(String(input)), p = url.pathname;
   let m: RegExpExecArray | null;
   if (url.host === 'generativelanguage.googleapis.com') {
-    if (p === '/v1beta/models') return reply({ models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
-    if ((m = /^\/v1beta\/models\/([^:]+):generateContent$/.exec(p))) {
-      geminiCalls.push(m[1]);
-      const title = /\\nDocument: ([^\\]+)/.exec(String(init.body))?.[1] ?? '';   // the header line, not the prompt
-      const r = byDoc[title]?.shift() ?? gemini.shift() ?? busy;
+    if (p === '/v1beta/models') return reply({ models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'].map(n => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
+    if (/:generateContent$/.test(p)) {
+      const title = /\\nDocument: ([^\\]+)/.exec(String(init.body))?.[1] ?? '';
+      aiCalls.push(title);
+      const r = byDoc[title]?.shift() ?? busy;
       return reply(r.body, r.status);
     }
   }
@@ -72,35 +75,20 @@ g.fetch = async (input, init = {}) => {
   if (api) return api;
   return base(input, init);
 };
-const run = () => runDocJobs(sql, g.deps(), { until: Date.now() + 120_000, userId: U });
-const check = () => checkDocs(sql, g.deps(), { userId: U, until: Date.now() + 60_000 });
-const teacherEdits = async (at: string) => {
-  files[HIST].modifiedTime = at;
-  // A real edit changes the text, so no saved answer applies; here the fake AI's answer changes instead.
-  await q`delete from ai_answer_cache`;
-  await q`update course_docs set check_at = now(), read_at = now() - interval '1 hour' where user_id = ${U}`;
-  return check();
-};
+const read = () => readClassDocs(sql, g.deps(), { until: Date.now() + 120_000, userId: U });
+/** The next scheduled check, now: every document is looked at again. */
+const recheck = async () => { await q`update class_docs set next_check_at = now() - interval '1 second' where user_id = ${U} and status in ('read', 'waiting')`; return read(); };
+/** The teacher edits a document: its words change, so the saved AI answer no longer applies. */
+const edit = (id: string, text: string) => { files[id].text = text; files[id].modifiedTime = new Date().toISOString(); };
+
 const cid = async (sid: string) => (await q`select id from courses where user_id = ${U} and source_id = ${sid}`)[0].id as string;
-const doc = async (file: string) => (await q`select * from course_docs where user_id = ${U} and file_id = ${file}`)[0];
+const doc = async (file: string) => (await q`select * from class_docs where user_id = ${U} and file_id = ${file}`)[0];
 const policy = async (sid: string) => (await q`select * from grading_policies where course_id = ${await cid(sid)}`)[0];
 const cats = async (sid: string) => (await q`select name, weight::float as weight from grading_categories where course_id = ${await cid(sid)} order by sort`).map(r => [r.name, r.weight]);
-const work_ = async (sid: string) => (await q`select title, due_date::text as due, hidden, source_removed from assignments where course_id = ${await cid(sid)} and source = 'syllabus' order by due_date, title`)
-  .map(r => [r.title, r.due, r.hidden ? 'hidden' : r.source_removed ? 'removed' : 'shown']);
-const titles = async () => (await q`select title from notifications where user_id = ${U} order by created_at, title`).map(n => n.title);
-const histAnswer = (over: Record<string, unknown> = {}) => ({
-  isGradingDocument: true, method: 'weighted', missing: 'unknown',
-  categories: [{ name: 'Engagement', weight: 10 }, { name: 'Formative Assessments', weight: 30 }, { name: 'Source Papers / Final Assessment', weight: 60 }],
-  items: [
-    { title: 'Tenement Museum', month: 9, day: 22, kind: 'event' },
-    { title: 'Source Paper #1', month: 10, day: 13, kind: 'assignment' },
-    { title: 'Source Paper #3', month: 12, day: 17, kind: 'assignment' },
-    { title: 'Film memo', month: 1, day: 12, kind: 'assignment' },
-    { title: 'Presentations', month: 1, day: 14, kind: 'assessment' },
-    { title: 'Presentations', month: 1, day: 15, kind: 'assessment' },
-  ],
-  ...over,
-});
+const docWork = async (sid: string, file?: string) => (await q`select a.title, coalesce(a.due_date, a.due_at::date)::text as due, a.unit, a.hidden, a.source_removed
+  from assignments a left join class_docs cd on cd.id = a.doc_id
+  where a.course_id = ${await cid(sid)} and a.source = 'syllabus' ${file ? q`and cd.file_id = ${file}` : q``} order by 2, 1`).map(r => [r.title, r.due, r.hidden ? 'hidden' : r.source_removed ? 'removed' : 'shown']);
+const notes = async () => (await q`select title from notifications where user_id = ${U} order by created_at, title`).map(n => n.title as string);
 
 let features: unknown = null;
 beforeAll(async () => {
@@ -111,10 +99,11 @@ beforeAll(async () => {
   await q`insert into auth.users (id, email) values (${U}, 'student2@school.edu')`;
   await q`insert into google_tokens (user_id, refresh_token_enc) values (${U}, ${await seal('rt-2')})`;
   await q`insert into integrations (user_id, service, status) values (${U}, 'classroom', 'connected'), (${U}, 'drive', 'connected')`;
-  g.courses = [{ id: 'drv', name: 'Driver Education' }, { id: 'chem', name: 'Chemistry' }, { id: 'hist', name: 'AT New York City in US History' }];
-  g.works.set('drv', [work('drv', 'd1', 'Midterm Exam', { maxPoints: 100 }), work('drv', 'd2', 'Final Exam Review', { maxPoints: 50 })]);
-  g.works.set('chem', [work('chem', 'c1', 'Lab 2: Density', { maxPoints: 20 })]);
+  await q`delete from ai_answer_cache`;
+  g.courses = [{ id: 'hist', name: 'US History', gradebookSettings: GRADEBOOK }, { id: 'drv', name: 'Driver Education' }, { id: 'chem', name: 'Chemistry' }];
   g.works.set('hist', [work('hist', 'h1', 'Source Paper #2', { maxPoints: 100, dueDate: { year: 2026, month: 11, day: 4 } })]);
+  g.works.set('drv', [work('drv', 'd1', 'Midterm Exam', { maxPoints: 100 })]);
+  g.works.set('chem', [work('chem', 'c1', 'Lab 2: Density', { maxPoints: 20 })]);
   resetGeminiForTests();
 });
 afterAll(async () => {
@@ -123,181 +112,201 @@ afterAll(async () => {
   await q.end();
 });
 
-describe('course documents', () => {
-  it('finds syllabi and course expectations (also linked in announcements), and skips ordinary handouts', async () => {
+describe('finding course documents', () => {
+  it('lists every document in a class (materials, announcement links), ranked by what its title or post says', async () => {
     expect((await syncClassroom(sql, U, 'connect', g.deps())).status).toBe('ok');
-    expect(await discoverDocs(sql, U, g.deps())).toBe(3);
-    expect((await q`select file_id from course_docs where user_id = ${U} order by file_id`).map(r => r.file_id)).toEqual(['f-chem', 'f-drv', HIST]);
+    expect((await policy('hist')).source).toBe('classroom');   // Classroom's gradebook, until a document says more
+    expect(await findClassDocs(sql, U, g.deps())).toBe(5);
+    expect(await findClassDocs(sql, U, g.deps())).toBe(0);     // found once
+    expect(await doc(EXP)).toMatchObject({ title: 'Course Expectations', found_in: 'announcement', status: 'new' });
+    expect((await doc(EXP)).rank_grading).toBeGreaterThanOrEqual(100);
+    // An untitled file posted as "Unit 1 Syllabus": named and ranked by its post.
+    expect(await doc(UNIT)).toMatchObject({ title: 'Unit 1 Syllabus', status: 'new' });
+    expect((await doc(UNIT)).rank_work).toBeGreaterThanOrEqual(90);
+    // A PDF in Drive can't be opened with Docs access: it waits for a copy.
+    expect(await doc('f-chem')).toMatchObject({ kind: 'pdf', status: 'needs_copy' });
   });
+});
 
-  it('sets up grading from the text while every Gemini model is overloaded, and keeps the rest in line', async () => {
-    const r = await run();
-    expect(r.applied.sort()).toEqual(['AT New York City in US History', 'Driver Education']);
+describe('System A and B on the first read, with every AI model busy', () => {
+  it('sets up grading from the course expectations and adds the unit\'s nightly homework, using Inklein\'s own readers', async () => {
+    await read();
+    expect(aiCalls.length).toBeGreaterThan(0);   // tried, but busy
+    // A: the course expectations replace Classroom's gradebook categories.
+    expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
+    expect(await policy('hist')).toMatchObject({ source: 'document', doc_id: (await doc(EXP)).id, method: 'weighted' });
     expect(await cats('drv')).toEqual([['Attendance', 25], ['Class Participation', 25], ['Midterm Exam', 25], ['Final Exam', 25]]);
-    expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
-    expect(geminiCalls).not.toContain('gemini-2.5-pro');
-    // Driver Ed has no dates, so it's done. The course expectations have a schedule and wait for Gemini.
-    expect(await doc('f-drv')).toMatchObject({ status: 'read' });
-    expect(await doc(HIST)).toMatchObject({ status: 'pending', attempts: 1 });
-    // Chemistry's is a PDF in Drive: without Drive's read-anything permission it can't be opened, so the student is asked to upload it, once.
-    expect(await doc('f-chem')).toMatchObject({ status: 'skip', needs_upload: true });
-    expect(await titles()).toContain('Upload the syllabus for Chemistry');
-    expect((await policy('chem')).method).toBe('unset');
+    expect((await doc(EXP)).used_for).toContain('grading');
+    // B: every night's homework from the table, due the next class; the test and the DBQ; no field trip.
+    const w = await docWork('hist', UNIT);
+    expect(w).toEqual(expect.arrayContaining([
+      [expect.stringMatching(/^Read Foner ch\. 18/), '2027-01-13', 'shown'],
+      ['Read Riis excerpt and annotate', '2027-01-15', 'shown'],
+      [expect.stringMatching(/^Response journal #1/), '2027-01-19', 'shown'],
+      ['Read Foner pp. 663-680', '2027-01-25', 'shown'],
+      [expect.stringMatching(/^Unit 1 Test/), '2027-01-28', 'shown'],
+      [expect.stringMatching(/^DBQ essay/), '2027-02-02', 'shown'],
+    ]));
+    expect(w.some(([t]) => /Tenement|^none$/i.test(t as string))).toBe(false);
+    const unitDoc = await doc(UNIT);
+    expect(unitDoc).toMatchObject({ status: 'waiting', role: 'work' });   // read now, checked again when the AI is back
+    expect(unitDoc.work_added).toBe(w.length);
+    expect(unitDoc.used_for).toEqual(['work']);
+    expect((await q`select count(*)::int as n from assignments where doc_id = ${unitDoc.id} and unit = 'Unit 1'`)[0].n).toBe(w.length);
+    expect(await notes()).toEqual(expect.arrayContaining(['US History is set up', `Added ${w.length} assignments to US History`]));
+    // The course expectations' own schedule counts too.
+    expect(await docWork('hist', EXP)).toContainEqual(['Source Paper #3', '2026-12-17', 'shown']);
+    // The handout has nothing to use and costs no AI.
+    expect(await doc('f-notes')).toMatchObject({ status: 'read', role: 'none' });
+    expect(aiCalls).not.toContain('Unit 1 Notes');
   });
 
-  it('adds dated work when Gemini gets through, skipping trips and past dates, and leaves its own matching setup alone', async () => {
+  it('keeps the readers\' work when the AI answers later, with nothing added twice', async () => {
     resetGeminiForTests();
-    geminiCalls.length = 0;
-    await q`update course_docs set next_at = now() where user_id = ${U}`;
-    byDoc['Course Expectations'] = [answer(histAnswer())];
-    const r = await run();
-    expect(r.applied).toEqual([]);
-    expect(await doc('f-chem')).toMatchObject({ status: 'skip', needs_upload: true });   // never retried: it waits for an upload
-    expect(await work_('hist')).toEqual([
-      ['Source Paper #3', '2026-12-17', 'shown'], ['Film memo', '2027-01-12', 'shown'], ['Presentations', '2027-01-14', 'shown'], ['Presentations', '2027-01-15', 'shown']]);
-    expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
-    expect(await titles()).toEqual(expect.arrayContaining(['Added 4 assignments to AT New York City in US History']));
-    expect(await doc(HIST)).toMatchObject({ status: 'read', items: 5 });
+    aiCalls.length = 0;
+    const before = (await docWork('hist', UNIT)).length;
+    byDoc['Unit 1 Syllabus'] = [answer({ isGradingDocument: false, method: 'unknown', categories: [], items: [
+      { title: 'Read Foner ch. 18, pp. 650-662; answer questions 1-4', month: 1, day: 13, kind: 'assignment', unit: 'Unit 1: The Progressive Era' },
+      { title: 'Read Riis excerpt and annotate', month: 1, day: 15, kind: 'assignment' },
+      { title: 'Unit 1 Quiz', month: 1, day: 21, kind: 'assessment' },
+      { title: 'Unit 1 Test', month: 1, day: 28, kind: 'assessment' },
+      { title: 'Tenement Museum field trip', month: 1, day: 26, kind: 'event' },
+    ] })];
+    byDoc['Course Expectations'] = [answer({ isGradingDocument: true, method: 'weighted', missing: 'unknown',
+      categories: [{ name: 'Engagement', weight: 10 }, { name: 'Formative Assessments', weight: 30 }, { name: 'Source Papers / Final Assessment', weight: 60 }],
+      items: [{ title: 'Source Paper #3', month: 12, day: 17, kind: 'assignment' }, { title: 'Tenement Museum', month: 9, day: 22, kind: 'event' }] })];
+    await q`update class_docs set next_check_at = now() - interval '1 second' where user_id = ${U} and status = 'waiting'`;
+    await read();
+    expect(aiCalls).toContain('Unit 1 Syllabus');
+    const w = await docWork('hist', UNIT);
+    expect(w.filter(([t]) => /Riis/.test(t as string))).toHaveLength(1);
+    expect(w.filter(([t]) => /^Unit 1 Test/.test(t as string))).toHaveLength(1);
+    expect(w).toContainEqual(['Unit 1 Quiz', '2027-01-21', 'shown']);
+    expect(w.filter(([t]) => t === 'Unit 1 Quiz')).toHaveLength(1);   // the readers found it in the "In class" column; the AI too
+    expect(w.length).toBe(before);
+    expect(await doc(UNIT)).toMatchObject({ status: 'read', attempts: 0 });
+    expect(await doc(EXP)).toMatchObject({ status: 'read', grading_how: 'ai' });
   });
 
-  it('never reads an unchanged document again', async () => {
-    geminiCalls.length = 0;
-    await q`update course_docs set check_at = now() where user_id = ${U}`;
-    expect(await check()).toBe(0);
-    await run();
-    expect(geminiCalls).toHaveLength(0);
+  it('checks again without reading anything that didn\'t change', async () => {
+    aiCalls.length = 0;
+    const r = await recheck();
+    expect(r.read).toBeGreaterThan(0);
+    expect(r.added).toBe(0);
+    expect(aiCalls).toHaveLength(0);
+  });
+});
+
+describe('System B keeps up with the teacher', () => {
+  it('adds a night the teacher just added, moves a moved date, and retires work taken out', async () => {
+    const text = fixture('unit-1-syllabus.txt')
+      .replace('Wed 1/13\tJacob Riis primary sources\tRead Riis excerpt and annotate', 'Thu 1/14\tJacob Riis primary sources\tRead Riis excerpt and annotate')
+      .replace('Mon 1/25\tReview\tStudy for Unit 1 Test', 'Mon 1/25\tReview\tStudy for Unit 1 Test\nWed 1/27\tReform debate\tWrite a one-page position paper')
+      .replace('Thu 1/21\tUnit 1 Quiz; Labor and reform\tRead Foner pp. 663-680\n', '');
+    edit(UNIT, text);
+    byDoc['Unit 1 Syllabus'] = [answer({ isGradingDocument: false, method: 'unknown', categories: [], items: [
+      { title: 'Read Foner ch. 18, pp. 650-662; answer questions 1-4', month: 1, day: 14, kind: 'assignment' },
+      { title: 'Read Riis excerpt and annotate', month: 1, day: 15, kind: 'assignment' },
+      { title: 'Unit 1 Test', month: 1, day: 28, kind: 'assessment' },
+      { title: 'Study for Unit 1 Test', month: 1, day: 27, kind: 'assignment' },
+      { title: 'Write a one-page position paper', month: 1, day: 28, kind: 'assignment' },
+    ] })];
+    const r = await recheck();
+    expect(r.added).toBeGreaterThanOrEqual(1);
+    const w = await docWork('hist');
+    expect(w).toContainEqual(['Write a one-page position paper', '2027-01-28', 'shown']);
+    expect(w).toContainEqual([expect.stringMatching(/^Read Foner ch\. 18/), '2027-01-14', 'shown']);   // the class moved to Thursday
+    expect(w).toContainEqual(['Read Foner pp. 663-680', '2027-01-25', 'removed']);                  // the teacher took that night out
+    expect(w).toContainEqual(['Unit 1 Quiz', '2027-01-21', 'removed']);
+    expect(await notes()).toEqual(expect.arrayContaining(['New in US History: Write a one-page position paper', expect.stringMatching(/^Date changed: Read Foner ch\. 18/)]));
   });
 
-  it('follows the teacher\'s edits: moved dates, new work, and Classroom posting the same thing', async () => {
-    expect(await teacherEdits('2026-12-01T16:00:00Z')).toBe(1);
-    const items = histAnswer().items.map(i => (i.title === 'Film memo' ? { ...i, day: 13 } : i));
-    byDoc['Course Expectations'] = [answer(histAnswer({ items: [...items, { title: 'Draft of presentation', month: 2, day: 1, kind: 'assignment' }] }))];
-    await run();
-    expect(await work_('hist')).toEqual([
-      ['Source Paper #3', '2026-12-17', 'shown'], ['Film memo', '2027-01-13', 'shown'], ['Presentations', '2027-01-14', 'shown'], ['Presentations', '2027-01-15', 'shown'],
-      ['Draft of presentation', '2027-02-01', 'shown']]);
-    expect(await titles()).toEqual(expect.arrayContaining(['Deadline changed: Film memo', 'New in AT New York City in US History: Draft of presentation']));
-
-    g.works.set('hist', [...g.works.get('hist')!, work('hist', 'h2', 'Source Paper #3', { maxPoints: 100, dueDate: { year: 2026, month: 12, day: 17 } })]);
-    await syncClassroom(sql, U, 'manual', g.deps());
-    expect((await work_('hist'))[0]).toEqual(['Source Paper #3', '2026-12-17', 'hidden']);
-  });
-
-  it('gives syllabus work a time: the document\'s, else the start of that day\'s class, else none (flagged)', async () => {
+  it('never undoes the student\'s own edits, and Classroom\'s copy of the same work wins', async () => {
     const hist = await cid('hist');
-    await q`update profiles set timezone = 'America/New_York' where id = ${U}`;
-    await q`insert into calendars (user_id, calendar_id, summary, included) values (${U}, 'school', 'Packer schedule', true) on conflict do nothing`;
-    // US History meets Mondays at 9 (three weeks in the calendar) and once at 10:15 on Monday Feb 1.
-    for (const d of ['2027-01-04', '2027-01-11', '2027-01-18']) await q`insert into calendar_events (user_id, calendar_id, event_id, title, starts_at, ends_at)
-      values (${U}, 'school', ${'h' + d}, 'US History', ${d + 'T09:00:00-05:00'}, ${d + 'T09:45:00-05:00'})`;
-    await q`insert into calendar_events (user_id, calendar_id, event_id, title, starts_at, ends_at) values (${U}, 'school', 'h-feb1', 'US History', '2027-02-01T10:15:00-05:00', '2027-02-01T11:00:00-05:00')`;
-    expect(await teacherEdits('2026-12-01T16:10:00Z')).toBe(1);
-    const items = histAnswer().items.map(i => i.title === 'Source Paper #3' ? { ...i, hour: 23, minute: 59 } : i.title === 'Film memo' ? { ...i, day: 13 } : i);
-    byDoc['Course Expectations'] = [answer(histAnswer({ items: [...items, { title: 'Draft of presentation', month: 2, day: 1, kind: 'assignment' }, { title: 'Walking tour notes', month: 2, day: 1, kind: 'assignment', description: 'Bring two copies.' }] }))];
-    await run();
-    const times = async () => Object.fromEntries((await q`select title, due_date::text as d, to_char(due_at at time zone 'America/New_York', 'YYYY-MM-DD HH24:MI') as at, due_time_source as src
-      from assignments where course_id = ${hist} and source = 'syllabus' and not hidden order by title`).map(r => [r.title, [r.d ?? r.at, r.src]]));
-    expect(await times()).toMatchObject({
-      'Film memo': ['2027-01-13', 'unknown'],                      // Wednesday: no class Inklein knows of
-      'Draft of presentation': ['2027-02-01 10:15', 'class'],    // that day's class, from the calendar
+    // The student renames one and moves another (as the app does, through the student's own session).
+    await q.begin(async tx => {
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: U, role: 'authenticated' })}, true)`;
+      await tx`set local role authenticated`;
+      await tx`update assignments set title = 'Riis reading + notes' where course_id = ${hist} and title = 'Read Riis excerpt and annotate'`;
     });
-    expect((await q`select description from assignments where course_id = ${hist} and title = 'Walking tour notes'`)[0].description).toMatch(/^Bring two copies\./);
+    expect((await q`select student_edited from assignments where course_id = ${hist} and title = 'Riis reading + notes'`)[0].student_edited).toBe(true);
+    edit(UNIT, files[UNIT].text + '\n');   // the teacher touches the document again
+    byDoc['Unit 1 Syllabus'] = [answer({ isGradingDocument: false, method: 'unknown', categories: [], items: [
+      { title: 'Read Riis excerpt and annotate', month: 1, day: 15, kind: 'assignment' },
+      { title: 'Unit 1 Test', month: 1, day: 28, kind: 'assessment' },
+    ] })];
+    await recheck();
+    const w = await docWork('hist');
+    expect(w).toContainEqual(['Riis reading + notes', '2027-01-15', 'shown']);
+    expect(w.filter(([t]) => /Riis/.test(t as string))).toHaveLength(1);
 
-    // Weekly times found in the calendar, then the student adds Wednesday's: the unknown one gets a time.
-    const { detectMeetings, retime } = await import('../../supabase/functions/_shared/classtimes');
-    expect(await detectMeetings(sql, U)).toContain(hist);
-    expect((await q`select weekday, start_min, source from class_meetings where course_id = ${hist}`)).toEqual([{ weekday: 0, start_min: 540, source: 'calendar' }]);
-    await q`insert into class_meetings (user_id, course_id, weekday, start_min, end_min, source) values (${U}, ${hist}, 2, 790, 840, 'student')`;
-    expect(await retime(sql, U, hist)).toBeGreaterThan(0);
-    expect((await times())['Film memo']).toEqual(['2027-01-13 13:10', 'class']);
-    expect(await detectMeetings(sql, U)).not.toContain(hist);   // the student's own times are never replaced
+    // Classroom posts the DBQ as a real assignment: the document's copy steps aside.
+    g.works.set('hist', [...g.works.get('hist')!, work('hist', 'h2', 'DBQ essay', { maxPoints: 100, dueDate: { year: 2027, month: 2, day: 2 } })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    expect(w.find(([t]) => /^DBQ/.test(t as string))).toBeTruthy();
+    expect((await docWork('hist')).find(([t]) => /^DBQ/.test(t as string))![2]).toBe('hidden');
+    await recheck();
+    expect((await q`select count(*)::int as n from assignments where course_id = ${hist} and title ilike 'DBQ%' and not hidden`)[0].n).toBe(1);
+  });
+});
 
-    // A deadline the student fixed stays fixed when the document is read again.
-    await q`update assignments set due_at = '2027-01-13T20:00:00Z', due_date = null, due_time_source = 'student' where course_id = ${hist} and title = 'Film memo'`;
-    expect(await teacherEdits('2026-12-01T16:20:00Z')).toBe(1);
-    byDoc['Course Expectations'] = [answer(histAnswer({ items: [...items, { title: 'Draft of presentation', month: 2, day: 1, kind: 'assignment' }, { title: 'Walking tour notes', month: 2, day: 1, kind: 'assignment' }] }))];
-    await run();
-    expect((await times())['Film memo']).toEqual(['2027-01-13 15:00', 'student']);
+describe('System A keeps up too, but never over the student', () => {
+  it('follows the teacher\'s new weights, then leaves a setup the student changed alone', async () => {
+    const t = files[EXP].text!;
+    edit(EXP, t.replace(/\n10%/, '\n20%').replace(/\n30%/, '\n20%'));
+    await recheck();
+    expect(await cats('hist')).toEqual([['Engagement', 20], ['Formative Assessments', 20], ['Source Papers / Final Assessment', 60]]);
+
+    await q`update grading_categories set weight = 25 where course_id = ${await cid('hist')} and name = 'Engagement'`;
+    await q`update grading_categories set weight = 15 where course_id = ${await cid('hist')} and name = 'Formative Assessments'`;
+    edit(EXP, t);
+    await recheck();
+    expect(await cats('hist')).toEqual([['Engagement', 25], ['Formative Assessments', 15], ['Source Papers / Final Assessment', 60]]);
+    // The student's pick beats that, as a last resort.
+    expect(await useForGrading(sql, U, (await doc(EXP)).id)).toEqual({ applied: true });
+    expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
   });
 
-  it('reads untitled class materials only when their text has a grade breakdown, and sorts work the student added', async () => {
-    g.courses.push({ id: 'eng', name: 'English 10' });
-    g.works.set('eng', []);
-    await syncClassroom(sql, U, 'manual', g.deps());
-    expect(await discoverDocs(sql, U, g.deps())).toBe(2);
-    geminiCalls.length = 0;
-    await run();
-    expect(geminiCalls).toHaveLength(0);                                         // the text was enough; the slides were never sent
-    expect(await cats('eng')).toEqual([['Essays', 50], ['Homework', 30], ['Participation', 20]]);
-    expect(await doc('f-eng-slides')).toMatchObject({ status: 'skip' });
+  it('sorts work into the document\'s categories, including work the student added', async () => {
     await q`insert into assignments (user_id, course_id, source, title) values (${U}, ${await cid('hist')}, 'manual', 'Memo #4 Due Level 2: Formative Assessments')`;
     expect(await sortUncategorized(sql, U)).toBeGreaterThanOrEqual(1);
     expect((await q`select x.name from assignments a join grading_categories x on x.id = a.category_id where a.title = 'Memo #4 Due Level 2: Formative Assessments'`)[0].name).toBe('Formative Assessments');
   });
+});
 
-  it('updates grading it set up when the document changes, but never a setup the student changed', async () => {
-    await teacherEdits('2026-12-01T16:30:00Z');
-    byDoc['Course Expectations'] = [answer(histAnswer({ categories: [{ name: 'Engagement', weight: 20 }, { name: 'Formative Assessments', weight: 20 }, { name: 'Source Papers / Final Assessment', weight: 60 }] }))];
-    await run();
-    expect(await cats('hist')).toEqual([['Engagement', 20], ['Formative Assessments', 20], ['Source Papers / Final Assessment', 60]]);
-    expect(await titles()).toContain('Grading updated: AT New York City in US History');
-
-    await q`update grading_categories set weight = 25 where course_id = ${await cid('hist')} and name = 'Engagement'`;
-    await q`update grading_categories set weight = 15 where course_id = ${await cid('hist')} and name = 'Formative Assessments'`;
-    await teacherEdits('2026-12-01T16:45:00Z');
-    byDoc['Course Expectations'] = [answer(histAnswer())];
-    await run();
-    expect(await cats('hist')).toEqual([['Engagement', 25], ['Formative Assessments', 15], ['Source Papers / Final Assessment', 60]]);
+describe('the last-resort controls', () => {
+  it('a copy of a PDF stands in for it, and is read straight away', async () => {
+    const text = 'Chemistry course information\nGrading\nTests 50%\nLabs 30%\nHomework 20%\nLab report 3 due December 15';
+    const r = await addUpload(sql, U, await cid('chem'), { name: 'chem.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) }, g.deps(), (await doc('f-chem')).id);
+    expect(r).toMatchObject({ status: 'read', usedForGrading: true });
+    expect(await cats('chem')).toEqual([['Tests', 50], ['Labs', 30], ['Homework', 20]]);
+    expect(await doc('f-chem')).toMatchObject({ ignored: true });
+    expect((await q`select title from class_docs where id = ${r.docId}`)[0].title).toBe('Chemistry Course Info.pdf');
   });
 
-  it('reads an uploaded syllabus right away: grading for an unset class, and its due dates', async () => {
-    g.courses.push({ id: 'art', name: 'Studio Art' });
-    g.works.set('art', []);
-    await syncClassroom(sql, U, 'manual', g.deps());
-    resetGeminiForTests();
-    byDoc['art-syllabus.txt'] = [answer({ isGradingDocument: true, method: 'weighted', missing: 'exclude', categories: [{ name: 'Projects', weight: 70 }, { name: 'Sketchbook', weight: 30 }],
-      items: [{ title: 'Portfolio review', month: 12, day: 15, kind: 'assessment' }, { title: 'Gallery trip', month: 12, day: 10, kind: 'event' }] })];
-    const text = 'Studio Art syllabus\nGrading\nProjects 70%\nSketchbook 30%\nPortfolio review due December 15\nGallery trip December 10';
-    const r = await uploadDoc(sql, U, await cid('art'), { name: 'art-syllabus.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) }, g.deps());
-    expect(r).toMatchObject({ status: 'done', applied: true, added: 1 });
-    expect(await cats('art')).toEqual([['Projects', 70], ['Sketchbook', 30]]);
-    expect(await work_('art')).toEqual([['Portfolio review', '2026-12-15', 'shown']]);
-    // An upload is never checked for edits (it can't change).
-    await q`update course_docs set check_at = now() where user_id = ${U}`;
-    geminiCalls.length = 0;
-    await check();
-    expect(geminiCalls).toHaveLength(0);
+  it('a Google Doc link the class never posted is read like the rest', async () => {
+    const r = await addLink(sql, U, await cid('hist'), 'https://docs.google.com/document/d/f-added-0000000000000000000/edit', g.deps());
+    expect(r).toMatchObject({ role: 'work', work: 2 });
+    expect(await docWork('hist')).toEqual(expect.arrayContaining([[expect.stringMatching(/Foner ch\. 21/), '2027-02-08', 'shown'], [expect.stringMatching(/Unit 2 quiz/i), '2027-02-10', 'shown']]));
+    expect((await doc('f-added-0000000000000000000')).title).toBe('Unit 2 homework calendar');
   });
 
-  it('offers an upload\'s grading for review when the class already has the student\'s own setup', async () => {
-    resetGeminiForTests();
-    const text = 'Studio Art, revised\nProjects 50%\nSketchbook 50%';
-    const r = await uploadDoc(sql, U, await cid('art'), { name: 'art-revised.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) }, g.deps());
-    expect(r.applied).toBe(false);
-    expect(r.review?.proposal.categories.map(c => [c.name, c.weight])).toEqual([['Projects', 50], ['Sketchbook', 50]]);
-    expect(await cats('art')).toEqual([['Projects', 70], ['Sketchbook', 30]]);   // nothing replaced until the student says so
+  it('"don\'t use this document" takes its upcoming work away, and brings it back', async () => {
+    const d = await doc('f-added-0000000000000000000');
+    await setIgnored(sql, U, d.id, true);
+    expect((await docWork('hist')).filter(([t]) => /Foner ch\. 21|Unit 2 quiz/i.test(t as string)).every(x => x[2] === 'removed')).toBe(true);
+    await setIgnored(sql, U, d.id, false);
+    expect((await docWork('hist')).filter(([t]) => /Foner ch\. 21|Unit 2 quiz/i.test(t as string)).every(x => x[2] === 'shown')).toBe(true);
   });
 
-  it('keeps an uploaded PDF and tries again later when Gemini is busy', async () => {
-    resetGeminiForTests();
-    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 10, 37, 37, 69, 79, 70]);
-    const r = await uploadDoc(sql, U, await cid('chem'), { name: 'Chem syllabus.pdf', mime: 'application/pdf', bytes: pdf }, g.deps());
-    expect(r.status).toBe('waiting');
-    expect((await q`select read_at from notifications where user_id = ${U} and title = 'Upload the syllabus for Chemistry'`)[0].read_at).not.toBeNull();   // the ask is answered
-    const row = (await q`select cd.status, cd.attempts, u.size from course_docs cd join course_uploads u on 'upload:' || u.id = cd.file_id where u.name = 'Chem syllabus.pdf'`)[0];
-    expect(row).toMatchObject({ status: 'pending', attempts: 1, size: pdf.length });
-    await expect(uploadDoc(sql, U, await cid('chem'), { name: 'notes.exe', mime: 'application/octet-stream', bytes: new Uint8Array([1, 2, 3]) }, g.deps())).rejects.toThrow(/PDF, a Word file/);
-  });
-
-  it('reads the text out of a PDF, so its grade breakdown is found even while every AI is busy', async () => {
+  it('reads the text out of an uploaded PDF, so its grade breakdown is found even while every AI is busy', async () => {
     resetGeminiForTests();
     g.courses.push({ id: 'bio', name: 'Biology' });
     await syncClassroom(sql, U, 'manual', g.deps());
     const bytes = new Uint8Array(readFileSync(new URL('./fixtures/biology-syllabus.pdf', import.meta.url)));
-    const r = await uploadDoc(sql, U, await cid('bio'), { name: 'Biology syllabus.pdf', mime: 'application/pdf', bytes }, g.deps());
-    expect(r).toMatchObject({ applied: true });
+    const r = await addUpload(sql, U, await cid('bio'), { name: 'Biology syllabus.pdf', mime: 'application/pdf', bytes }, g.deps());
+    expect(r).toMatchObject({ usedForGrading: true });
     expect(await cats('bio')).toEqual([['Tests', 40], ['Labs', 35], ['Homework', 25]]);
-    const [u] = await q`select text from course_uploads where name = 'Biology syllabus.pdf'`;
-    expect(u.text).toMatch(/Dec 8 - Lab report 2 due by 11:59 pm/);
+    expect((await docWork('bio')).some(([t, due]) => /Lab report 2/.test(t as string) && due === '2026-12-08')).toBe(true);
   });
 });

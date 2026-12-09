@@ -6,7 +6,8 @@ import { defaultDeps } from '../_shared/google.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect, logError } from '../_shared/db.ts';
-import { checkDocs, checkGradebooks, discoverDocs, docStatus, runDocJobs, sortUncategorized } from '../_shared/docs.ts';
+import { checkGradebooks } from '../_shared/sheets.ts';
+import { docsBusy, findClassDocs, readClassDocs, sortUncategorized } from '../_shared/coursedocs.ts';
 import { background } from '../_shared/env.ts';
 import { refreshClassTimes } from '../_shared/classtimes.ts';
 
@@ -35,7 +36,7 @@ serve('sync', async (req, sql, path) => {
       try {
         if (r.service === 'classroom') {
           done.push({ user: r.user_id, ...(await syncClassroom(sql, r.user_id, 'scheduled', d)), stats: undefined });
-          await discoverDocs(sql, r.user_id, d);
+          await findClassDocs(sql, r.user_id, d);
           await sortUncategorized(sql, r.user_id).catch(() => 0);
         }
         else {
@@ -58,13 +59,11 @@ serve('sync', async (req, sql, path) => {
         try { sheets += await checkGradebooks(sql, o.user_id, d); } catch (e) { await logError(sql, { category: 'job', service: 'drive', userId: o.user_id, message: (e as Error).message }); }
       }
     }
-    // Course documents: check read ones for teacher edits, then read new, edited and put-off ones, with whatever time is left.
+    // Course documents (grading and dated work): new ones, ones the reading service put off, and ones due a check for edits.
     let docs = 0;
-    if (Date.now() - started < 95_000) {
-      try {
-        await checkDocs(sql, d, { until: started + 110_000 });
-        docs = (await runDocJobs(sql, d, { until: started + 140_000 })).ran;
-      } catch (e) { await logError(sql, { category: 'job', service: 'gemini', message: `Course documents: ${(e as Error).message}` }); }
+    if (Date.now() - started < 105_000) {
+      try { docs = (await readClassDocs(sql, d, { until: started + 140_000 })).read; }
+      catch (e) { await logError(sql, { category: 'job', service: 'gemini', message: `Course documents: ${(e as Error).message}` }); }
     }
     return json({ ran: done.length, due: due.length, sheets, docs });
   }
@@ -82,20 +81,16 @@ serve('sync', async (req, sql, path) => {
     out.classTimes = await refreshClassTimes(sql, user.id).catch(() => null);
   }
   await sql`insert into app_events (user_id, name) values (${user.id}, ${b.auto ? 'sync.auto' : 'sync.manual'})`;
-  // Find course documents (syllabi, course expectations, calendars), then read them in the background so the sync answers right away.
-  if (has.has('classroom')) await discoverDocs(sql, user.id, d);
+  // Course documents: look for new ones now, then read new and edited ones in the background so the sync answers right away.
+  if (has.has('classroom')) await findClassDocs(sql, user.id, d);
   await sortUncategorized(sql, user.id).catch(() => 0);
-  // Every document already read: has the teacher edited it? One Drive call each, no AI; edited ones get read below.
-  if (has.has('drive')) await checkDocs(sql, d, { userId: user.id, until: Date.now() + (b.auto ? 10_000 : 23_000), now: !b.auto }).catch(() => 0);
-  const docs = await docStatus(sql, user.id).catch(() => ({ reading: 0, needsDrive: false }));
-  out.syllabus = docs;
-  if (has.has('drive')) {
+  out.docs = await docsBusy(sql, user.id).catch(() => ({ reading: 0, waiting: 0 }));
+  if (has.has('drive') || has.has('classroom')) {
     const until = Date.now() + 140_000, uid = user.id;
     background((async () => {
       const s = connect();
-      try {
-        await runDocJobs(s, d, { until, userId: uid });
-      } catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
+      try { await readClassDocs(s, d, { until, userId: uid }); }
+      catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
       finally { await s.end({ timeout: 5 }); }
     })());
   }

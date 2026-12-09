@@ -33,7 +33,7 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.standing', title: 'Where you stand', text: 'Your grade between the cutoff below and the one above.' },
     { sel: '.cats', title: 'Each category', text: 'What each part of the grade is, and how much it counts.' },
     { sel: '.whatif', title: 'What if', text: 'Slide or type a score on work that isn\'t graded yet. Your real grade doesn\'t change.' },
-    { sel: '.setup-line', title: 'How it\'s graded', text: 'Inklein sets this up by itself from Google Classroom or the syllabus. You don\'t need to do anything.' },
+    { sel: '.docs-line', title: 'How it\'s graded', text: 'Inklein sets this up by itself from the class\'s course documents, and adds homework it finds in them. You don\'t need to do anything.' },
     { sel: '.class-hero .btn', title: 'Something wrong?', text: 'If a grade looks off, fix it from here: weights, the syllabus, a missing grade.' },
   ],
   notes: [
