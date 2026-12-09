@@ -26,6 +26,7 @@
       var p = {}; try { p = JSON.parse(localStorage.getItem('inklein.look') || localStorage.getItem('kestrel.look') || '{}') || {}; } catch (e) {}
       var d = document.documentElement, dark = p.mode === 'dark' || (p.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       d.dataset.look = p.theme || 'bold'; d.dataset.mode = dark ? 'dark' : 'light';
+      d.classList.add('js');   // the app draws the page; the plain copy below is for readers without scripts
     })();
   </script>
 </head>
@@ -46,6 +47,24 @@
       }); });
     })();
   </script>
+  <!-- A plain copy of the home page for anything that reads it without running scripts. The app replaces it. -->
+  <noscript><style>#splash { display: none; }</style></noscript>
+  <style>.js #home-static { display: none; } #home-static { max-width: 760px; margin: 0 auto; padding: 48px 24px; font: 16px/1.55 system-ui, sans-serif; }</style>
+  <main id="home-static">
+    <h1>Inklein: your assignments, grades and week in one place</h1>
+    <p>Inklein is a planner for students. It connects to Google Classroom, Google Calendar and your class documents, then sets itself up: every deadline, every grade worked out the way your teacher grades, and a week you can actually plan.</p>
+    <h2>What Inklein does</h2>
+    <ul>
+      <li>Imports assignments from Google Classroom and class syllabi, keeping official deadlines separate from your own plan.</li>
+      <li>Calculates grades with weighted categories, quarters and semesters, and shows the math behind every grade.</li>
+      <li>Shows Google Calendar events, deadlines and study sessions together, and writes only to its own "Inklein study plan" calendar.</li>
+      <li>Reads each class's syllabus and course expectations for grading policies and due dates, for you to check before they count.</li>
+    </ul>
+    <h2>How Inklein uses your Google data</h2>
+    <p>Google Classroom (read-only): your classes, assignments, class materials, announcements, and your own submissions and grades. Google Calendar: the calendars you choose, and one calendar Inklein creates and writes to. Google Docs, Sheets and Slides (read-only): only documents posted in your classes or ones you pick. Your data is shown only to you, never sold and never used for ads.</p>
+    <p>Inklein's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+    <p><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a> · <a href="mailto:support@inklein.app">support@inklein.app</a></p>
+  </main>
   <div id="app"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

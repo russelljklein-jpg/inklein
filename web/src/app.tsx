@@ -23,7 +23,8 @@ import { Insights } from './views/insights';
 import { JobsHost } from './views/jobs';
 import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './views/notes';
 import { ClassroomWindow } from './views/classroomwin';
-import { Onboarding, SignIn, Terms, needsTerms } from './views/onboarding';
+import { Onboarding, Terms, needsTerms } from './views/onboarding';
+import { Landing } from './views/landing';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
 import { Admin } from './views/admin';
@@ -37,7 +38,7 @@ export function App() {
   useEffect(() => { if (handoff || loaded.value || user.value === null || loadError.value) hideSplash(); }, [handoff, loaded.value, user.value, loadError.value]);
   if (handoff) return <DesktopHandoff />;   // a browser tab finishing for the desktop app
   if (user.value === undefined) return null;
-  if (user.value === null) return <><SignIn /><Toasts /></>;
+  if (user.value === null) return <><Landing /><Toasts /></>;
   if (!loaded.value) return loadError.value ? <div class="center"><div class="stack" style={{ maxWidth: 420, textAlign: 'center' }}><h2>Couldn't load your work</h2><p class="muted">{loadError.value}</p><button class="btn primary" onClick={reload}>Try again</button></div></div> : null;
   if (needsTerms()) return <><Terms /><Toasts /></>;
   if (!profile.value?.onboarding?.done && route.value.parts[0] !== 'settings') return <><Onboarding /><Toasts /><MenuHost /><AskHost /></>;

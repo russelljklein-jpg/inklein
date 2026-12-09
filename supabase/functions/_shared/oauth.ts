@@ -122,6 +122,15 @@ export async function finishConnect(sql: Sql, params: URLSearchParams, d: Deps, 
       'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
       'https://www.googleapis.com/auth/classroom.coursework.me',
     ],
+    // Connections made before the narrower Calendar permissions granted calendar.readonly, which covers both.
+    'https://www.googleapis.com/auth/calendar.calendarlist.readonly': [
+      'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar',
+      'https://www.googleapis.com/auth/calendar.calendarlist',
+    ],
+    'https://www.googleapis.com/auth/calendar.events.readonly': [
+      'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar',
+      'https://www.googleapis.com/auth/calendar.events',
+    ],
   };
   const missingFor = (svc: Service) => neededFor(svc).filter(s => !granted.has(s) && !(equiv[s] ?? []).some(e => granted.has(e)));
   const short = services.filter(s => missingFor(s).length);

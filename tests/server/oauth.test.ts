@@ -25,6 +25,9 @@ describe('connecting Google', () => {
     const scopes = url.searchParams.get('scope')!.split(' ');
     expect(scopes.some(s => s.includes('calendar') || s.includes('drive'))).toBe(false);
     expect(scopes).toContain('https://www.googleapis.com/auth/classroom.coursework.me.readonly');
+    // Only the narrowest scopes, once each: no older-name duplicates for Google's reviewers to question.
+    expect(scopes).not.toContain('https://www.googleapis.com/auth/classroom.student-submissions.me.readonly');
+    expect(new Set(scopes).size).toBe(scopes.length);
     expect([url.searchParams.get('access_type'), url.searchParams.get('include_granted_scopes')]).toEqual(['offline', 'true']);
     expect((await q`select status from integrations where user_id = ${U} and service = 'classroom'`)[0].status).toBe('awaiting');
   });
@@ -38,6 +41,18 @@ describe('connecting Google', () => {
     expect(await open(t.refresh_token_enc)).toBe('rt-new');
     expect(t.google_email).toBe('student@school.edu');
     expect((await q`select status from integrations where user_id = ${U} and service = 'classroom'`)[0].status).toBe('connected');
+  });
+  it('accepts Google granting the coursework permission under its older name', async () => {
+    const url = await startConnect(sql, { id: U, email: null }, 'classroom', null, cfg, 'cid');
+    const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url), code: 'alias' }), g.deps(), cfg);
+    expect(r.ok).toBe(true);
+    expect((await q`select status from integrations where user_id = ${U} and service = 'classroom'`)[0].status).toBe('connected');
+  });
+  it('a calendar connection from before the narrower permissions (calendar.readonly) still counts as connected', async () => {
+    const url = await startConnect(sql, { id: U, email: null }, 'calendar', null, cfg, 'cid');
+    const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url), code: 'oldcal' }), g.deps(), cfg);
+    expect(r.ok).toBe(true);
+    expect((await q`select status from integrations where user_id = ${U} and service = 'calendar'`)[0].status).toBe('connected');
   });
   it('a state can only be used once', async () => {
     const url = await startConnect(sql, { id: U, email: null }, 'classroom', null, cfg, 'cid');
@@ -55,7 +70,8 @@ describe('connecting Google', () => {
   it('connects everything on one Google screen, and still connects what was allowed when some boxes are left unchecked', async () => {
     const url = new URL(await startConnect(sql, { id: U, email: null }, 'all', '/onboarding', cfg, 'cid'));
     const scopes = url.searchParams.get('scope')!.split(' ');
-    expect(scopes).toEqual(expect.arrayContaining(['https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/documents.readonly', 'https://www.googleapis.com/auth/spreadsheets.readonly']));
+    expect(scopes).toEqual(expect.arrayContaining(['https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/documents.readonly', 'https://www.googleapis.com/auth/spreadsheets.readonly']));
+    expect(scopes).not.toContain('https://www.googleapis.com/auth/calendar.readonly');   // narrower ones instead
     const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url.toString()), code: 'good' }), g.deps(), cfg);   // the fake grants Classroom only
     expect(r).toMatchObject({ ok: true, services: ['classroom'] });
     expect(r.redirect).toContain('error=partial');

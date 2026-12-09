@@ -1,5 +1,4 @@
 /** First run: about you, connect Google (required: Inklein sets itself up from it), watch the import land, then a short tour. */
-import { isDesktop } from '../lib/desktop';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateProfile } from '../data/actions';
@@ -7,35 +6,10 @@ import { assignments, backend, docs, grades, integrations, meetings, profile, re
 import { jobs, resultText, uploadSyllabus } from './jobs';
 import { startTour } from './tour';
 import { courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
-import { Mark, Wordmark } from '../ui/brand';
+import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
-
-export function SignIn() {
-  const [busy, setBusy] = useState(false);
-  // A sign-in that came back from Google but didn't finish leaves its reason here.
-  const [err, setErr] = useState(() => { try { const m = sessionStorage.getItem('inklein.signinError') ?? ''; sessionStorage.removeItem('inklein.signinError'); return m; } catch { return ''; } });
-  return (
-    <div class="center">
-      <div class="signin">
-        <div class="mark"><Mark /></div>
-        <div class="stack" style={{ gap: 10 }}>
-          <h1>Your assignments, grades and week in one place.</h1>
-          <p class="muted">Inklein brings your Google Classroom work, grades and calendar together, works out each class's grade the way your teacher grades, and plans your week.</p>
-        </div>
-        <button class="gbtn" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { await backend.signInWithGoogle(); } catch (e) { setErr((e as Error).message); setBusy(false); } }}>
-          <Icon name="google" />{busy ? (isDesktop ? 'Finish in your browser…' : 'Opening Google…') : 'Continue with Google'}
-        </button>
-        {busy && isDesktop && <p class="small muted">Google opened in your browser. Sign in there and Inklein opens again by itself. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
-        {err && <Callout tone="bad">{err}</Callout>}
-        <p class="xs faint">Signing in shares only your name and email. Next, you connect Classroom, Calendar and Docs so Inklein can set everything up.</p>
-        <a class="link small" href={import.meta.env.BASE_URL + 'demo/'}>Try the demo with sample data</a>
-        <p class="xs faint"><a href={import.meta.env.BASE_URL + 'privacy.html'}>Privacy Policy</a>, <a href={import.meta.env.BASE_URL + 'terms.html'}>Terms of Service</a></p>
-      </div>
-    </div>
-  );
-}
 
 export function Onboarding() {
   const q = route.value.query;
@@ -98,9 +72,9 @@ function Connect({ err, missed, next, skip }: { err: string | null; missed: stri
         <div><Icon name="classroom" /><span><b>Classroom</b><small>Reads your classes, assignments, materials and your own grades. Can't see classmates' work, post, or turn anything in.</small></span></div>
         <div><Icon name="drive" /><span><b>Docs and Sheets</b><small>Opens the syllabi, course expectations and gradebooks your teachers post, when they're Google Docs, Sheets or Slides. Read-only, and Inklein opens only what's in your classes.</small></span></div>
         <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
-        <p class="xs faint">Course documents are read only to set up grading and due dates. Your grades and name are never sent anywhere. Disconnect any part in Settings.</p>
+        <p class="xs faint">Course documents are read only to set up grading and due dates. Your grades and name are never sent anywhere. Disconnect any part in Settings. Details are in the <a href={import.meta.env.BASE_URL + 'privacy.html'} target="_blank" rel="noopener">Privacy Policy</a>.</p>
       </div>
-      {blocked && <Callout tone="bad">Your school's Google admin hasn't approved Inklein yet. You, Google explains what to send IT. Until then you can add classes and work yourself.</Callout>}
+      {blocked && <Callout tone="bad">Your school's Google admin hasn't approved Inklein yet. Ask your school's IT to allow it. Until then you can add classes and work yourself.</Callout>}
       {err && !blocked && err !== 'partial' && <Callout tone="bad">Google didn't finish connecting. Try again.</Callout>}
       {err === 'partial' && <Callout tone="warn">{list(missed.map(m => NAMES[m] ?? m)) || 'Part of it'} wasn't allowed. Inklein needs every box checked to set up your classes.</Callout>}
       <div class="row">{blocked && <button class="btn ghost" onClick={skip}>Continue without Google</button>}<span class="grow" />

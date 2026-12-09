@@ -18,9 +18,9 @@ Google Cloud is used for OAuth and the official Classroom, Calendar and Drive AP
 
 1. **Sign-in** uses Supabase Auth's Google provider with only `openid email profile`. That creates the account and session.
 2. **Each Google service is connected separately** (`google/connect` → Google → `google/callback`) using the authorization-code flow with `access_type=offline` and `include_granted_scopes=true`:
-   - Classroom: `classroom.courses.readonly`, `classroom.coursework.me.readonly`, `classroom.courseworkmaterials.readonly`, `classroom.announcements.readonly`
-   - Calendar: `calendar.readonly` (read chosen calendars), `calendar.app.created` (write only to the calendar Inklein creates)
-   - Drive (stage 2, syllabus reading): `drive.readonly`
+   - Classroom: `classroom.courses.readonly`, `classroom.coursework.me.readonly` (Google reports it as `classroom.student-submissions.me.readonly`), `classroom.courseworkmaterials.readonly`, `classroom.announcements.readonly`
+   - Calendar: `calendar.calendarlist.readonly` and `calendar.events.readonly` (list calendars, read chosen ones), `calendar.app.created` (write only to the calendar Inklein creates)
+   - Docs, Sheets, Slides (course documents and teacher gradebooks): `documents.readonly`, `spreadsheets.readonly`, `presentations.readonly`
 3. The code is exchanged on the server. The refresh token is AES-256-GCM encrypted (key derived with HKDF from `TOKEN_ENCRYPTION_KEY`, or the project's service key) and stored in `google_tokens`, a table with RLS on and no policies: only the edge functions can read it.
 4. OAuth `state` is a random one-time value stored server-side for 15 minutes. Return paths are restricted to in-app paths.
 5. Unchecked permissions, school-admin blocks (`admin_policy_enforced`), expired tokens (`invalid_grant`) and rate limits are recorded on the `integrations` row as distinct statuses: `connected`, `awaiting`, `expired`, `restricted`, `failing`, `disconnected`.

@@ -19,13 +19,17 @@ export const SCOPES = {
   base: ['openid', 'email'],
   classroom: [
     'https://www.googleapis.com/auth/classroom.courses.readonly',
+    // Google may report this one back as its older name, classroom.student-submissions.me.readonly; oauth.ts accepts either.
     'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
-    'https://www.googleapis.com/auth/classroom.student-submissions.me.readonly',
     'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
     'https://www.googleapis.com/auth/classroom.announcements.readonly',
   ],
+  // The narrowest Calendar permissions for what Inklein does: list the student's calendars, read events on the ones they
+  // choose, and write only to the one calendar Inklein creates. (Older connections granted calendar.readonly, which covers
+  // the first two; oauth.ts accepts it.)
   calendar: [
-    'https://www.googleapis.com/auth/calendar.readonly',
+    'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+    'https://www.googleapis.com/auth/calendar.events.readonly',
     'https://www.googleapis.com/auth/calendar.app.created',
   ],
   // Google Docs, Sheets and Slides, read-only (named 'drive' for history). Not Drive's read-any-file scope, which is

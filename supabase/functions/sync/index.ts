@@ -21,6 +21,10 @@ serve('sync', async (req, sql, path) => {
     const minutes = Number(cfg?.value?.interval_minutes ?? 60);
     await sql`delete from oauth_states where expires_at < now()`;
     await sql`delete from ai_answer_cache where created_at < now() - interval '180 days'`.catch(() => {});
+    // Retention, as the privacy policy says: activity and error logs for 90 days, finished sync records for 90 days.
+    await sql`delete from app_events where at < now() - interval '90 days'`.catch(() => {});
+    await sql`delete from error_logs where at < now() - interval '90 days'`.catch(() => {});
+    await sql`delete from sync_runs where started_at < now() - interval '90 days'`.catch(() => {});
     const due = await sql`select i.user_id, i.service from integrations i join profiles p on p.id = i.user_id
       where i.status = 'connected' and p.status = 'active' and i.service in ('classroom', 'calendar')
         and (i.last_success_at is null or i.last_success_at < now() - make_interval(mins => ${minutes}))

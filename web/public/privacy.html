@@ -1,42 +1,69 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Inklein privacy policy</title><link rel="stylesheet" href="_page.css"></head>
+<title>Inklein privacy policy</title><meta name="description" content="How Inklein accesses, uses, stores, protects and deletes your data, including data from Google APIs."><link rel="stylesheet" href="_page.css"></head>
 <body><main>
 <h1>Privacy policy</h1>
-<p class="meta">Inklein, a student-made planner for Google Classroom. Last updated December 2, 2026.</p>
+<p class="meta">Inklein (inklein.app), a student-made planner for Google Classroom. Last updated December 8, 2026.</p>
+<p>This policy explains what Inklein accesses, how it uses and stores it, who else handles it, and how you can remove it. Inklein only does what this page describes.</p>
 
-<h2>What Inklein reads from Google</h2>
+<h2>What Inklein accesses from Google</h2>
+<p>You choose what to connect. Each Google service is connected separately, and Google shows you exactly what you're allowing before anything is shared.</p>
 <ul>
-<li><b>Sign-in:</b> your name, email address and profile picture.</li>
-<li><b>Google Classroom</b> (only if you connect it): your classes, assignments, class materials, announcements, due dates, and your own submissions and grades. Read-only. Inklein never changes anything in Classroom.</li>
-<li><b>Google Calendar</b> (only if you connect it): your events, so study times don't overlap them. Inklein creates one calendar of its own, "Inklein study plan," and only writes to that one.</li>
-<li><b>Google Docs, Sheets and Slides</b> (read-only): Google's permission covers the Docs, Sheets and Slides you can view, but Inklein only opens ones posted in your classes (such as a syllabus, course expectations or a gradebook sheet) or one you choose. It can't open other kinds of files in your Drive; a PDF or Word file is read only if you upload it.</li>
+<li><b>Google sign-in</b> (<code>openid</code>, <code>email</code>, <code>profile</code>): your name, email address and profile picture, to create and identify your account.</li>
+<li><b>Google Classroom, read-only</b> (only if you connect it): your classes (<code>classroom.courses.readonly</code>); your assignments, due dates, your own submissions and the grades your teacher returned (<code>classroom.coursework.me.readonly</code>); class materials (<code>classroom.courseworkmaterials.readonly</code>) and announcements (<code>classroom.announcements.readonly</code>), where teachers post syllabi and course expectations. Inklein never creates, changes or deletes anything in Classroom.</li>
+<li><b>Google Calendar</b> (only if you connect it): the list of your calendars (<code>calendar.calendarlist.readonly</code>) and the events on the ones you choose, so study times don't overlap them (<code>calendar.events.readonly</code>). Inklein creates one calendar of its own, "Inklein study plan," and writes only to that calendar (<code>calendar.app.created</code>).</li>
+<li><b>Google Docs, Sheets and Slides, read-only</b> (only if you connect them: <code>documents.readonly</code>, <code>spreadsheets.readonly</code>, <code>presentations.readonly</code>): Inklein opens only documents posted in your classes, such as a syllabus, course expectations or a teacher's gradebook sheet, or one you pick yourself. It cannot open other kinds of files in your Drive; a PDF or Word file is read only if you upload it.</li>
 </ul>
 
 <h2>What you add yourself</h2>
 <ul>
-<li>Notes, folders, tasks, class meeting times, saved looks and background photos you upload. These stay in your account and are shown only to you.</li>
+<li>Notes, folders, tasks, events, study sessions, class meeting times, grades you type in, saved looks, background photos and feedback you send. These stay in your account.</li>
 </ul>
 
-<h2>What happens to it</h2>
+<h2>How Inklein uses it</h2>
 <ul>
-<li>It's stored in Inklein's database (hosted by Supabase) and shown only to you. Row-level security keeps every account's data separate.</li>
-<li>It's used only to show your work, grades and schedule, and to plan your week. It is never sold, never used for ads, and never shared with anyone else.</li>
-<li><b>Reading class documents:</b> when a class has a syllabus or course expectations document (found during sync, or uploaded by you), that document's text is sent to an automated document-reading service to find the grading policy and dated assignments. A document is only sent again if the teacher changed it, and classmates with an identical copy share one read. What was found in a course document is kept for up to 180 days; it holds nothing about any student. Email addresses and phone numbers are removed first. Your grades, name, notes and other files are never sent. The reading service is run by Google, with Anthropic, OpenAI or Groq as a backup when one is configured. Each provider's own terms apply to what it receives; on a free tier, the provider may use it to improve its products.</li>
+<li>Only to provide Inklein's features to you: your assignment list and calendar, your grade calculations, your weekly plan, and reading your class's course documents for grading policies and due dates.</li>
+<li>Your data is shown only to you. It is never sold, never used for advertising, and never used to build profiles of you.</li>
+<li>Inklein doesn't let people read your data. The only exceptions are if you ask for help with a specific problem and agree to it, if it's needed for security (for example, investigating abuse), or if the law requires it.</li>
+<li>Google user data is never transferred to anyone else except the service providers listed below, only as needed to run these features.</li>
+</ul>
+
+<h2>Service providers</h2>
+<ul>
+<li><b>Supabase</b> hosts Inklein's database and server functions.</li>
+<li><b>GitHub Pages</b> serves the Inklein website files. It receives no account data.</li>
+<li><b>Reading class documents:</b> when a class has a syllabus or course expectations document (found during sync, or uploaded by you), that document's text is sent to an automated document-reading service to find the grading policy and dated assignments. Email addresses and phone numbers are removed first. Your grades, name, notes and other files are never sent. A document is sent again only if the teacher changed it, and classmates with an identical copy share one read. The reading service is run by Google, with Anthropic, OpenAI or Groq as a backup when one is configured. Each provider's own terms apply to what it receives; on a free tier, the provider may use it to improve its products.</li>
+</ul>
+
+<h2>How it's stored and protected</h2>
+<ul>
+<li>Everything travels over encrypted connections (HTTPS) and is stored in Inklein's database, which is encrypted at rest.</li>
+<li>Row-level security keeps every account's data separate: an account can only ever read its own rows.</li>
+<li>Google access tokens are encrypted (AES-256-GCM) and kept only on Inklein's server. They never reach your browser.</li>
 <li>Inklein keeps a log of each document read (which service, how long it took, how big it was, whether it worked). The log never contains the document or anything about you.</li>
-<li>Admins of this Inklein site can see account emails, whether syncing works and document-reading totals, never anyone's grades, assignments or notes.</li>
+<li>Admins of Inklein can see account emails, sign-up and last-active dates, whether syncing works, error reports and feedback you send. They can't see anyone's grades, assignments or notes.</li>
 </ul>
 
-<h2>Google API data</h2>
-<p>Inklein's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-
-<h2>Your choices</h2>
+<h2>How long it's kept, and deleting it</h2>
 <ul>
-<li>Disconnect Classroom, Calendar or Docs any time in Inklein's Settings, or at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
-<li>Download everything Inklein has about you, or delete your account and all of its data, in Settings → Privacy. Deleting is immediate and permanent.</li>
+<li>Your data is kept while your account exists.</li>
+<li>Disconnecting a Google service stops all access to it right away. When nothing is left connected, Inklein revokes its Google access and deletes the stored token.</li>
+<li>Deleting your account (Settings → Privacy) immediately and permanently deletes your account and everything in it, and revokes Inklein's Google access.</li>
+<li>What was found in a course document is kept for up to 180 days so classmates can share it; it contains nothing about any student.</li>
+<li>Error and activity logs are kept for up to 90 days.</li>
+<li>You can also remove Inklein's access at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, or email <a href="mailto:support@inklein.app">support@inklein.app</a> to have your data deleted.</li>
 </ul>
+
+<h2>Google API Services User Data Policy</h2>
+<p>Inklein's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>Students and schools</h2>
+<p>Inklein is made for students. If you use a school Google account, your school's rules about outside apps apply, and your school's Google admin decides whether Inklein can be used with it.</p>
+
+<h2>Changes</h2>
+<p>If Inklein ever uses your data in a new way, this page will be updated first and you'll be asked in the app before it happens.</p>
 
 <h2>Contact</h2>
-<p>Questions: <a href="mailto:support@inklein.app">support@inklein.app</a></p>
+<p>Questions or requests: <a href="mailto:support@inklein.app">support@inklein.app</a></p>
 <p><a href="./">Back to Inklein</a> &middot; <a href="terms.html">Terms</a></p>
 </main></body></html>
