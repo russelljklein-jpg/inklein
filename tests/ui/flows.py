@@ -305,6 +305,23 @@ async def main():
       await expect(pg.locator('.std', has_text='Summative')).to_contain_text('Unidad 3: examen')
     await step('department standards: recommended popup, add scores, standards cards', dept_standards())
 
+    async def standards_periods():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(500)
+      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('.menu button', has_text="Change how it's graded").click()
+      m = pg.locator('.modal')
+      await m.locator('.pe select').select_option('semesters-quarters')
+      for q, w in (('1', '45'), ('2', '55')):
+        box = m.locator(f'input[aria-label="Quarter {q} weight percent"]'); await box.fill(w); await box.press('Tab')
+      for q, (a, z) in {'1': ('2026-09-09', '2026-11-06'), '2': ('2026-11-09', '2027-01-29'), '3': ('2027-02-01', '2027-04-09'), '4': ('2027-04-12', '2027-06-11')}.items():
+        await m.locator(f'input[aria-label="Quarter {q} starts"]').fill(a); await m.locator(f'input[aria-label="Quarter {q} ends"]').fill(z)
+      await expect(m.locator('.pe-row', has_text='Quarter 2').locator('input')).to_have_value('55')
+      await pg.get_by_role('button', name='Done').click(); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.gh-period')).to_have_text('Semester 1')     # graded on standards per quarter, Q1 45% + Q2 55%
+      await expect(pg.locator('.std')).to_have_count(4)
+    await step('standards class with semesters made of quarters (Q1 45%, Q2 55%)', standards_periods())
+
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)

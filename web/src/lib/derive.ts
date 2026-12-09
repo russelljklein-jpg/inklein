@@ -1,7 +1,7 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
-import { calculateTree, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
+import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { SKILL_SYSTEMS, skillGrade, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
 import { policySig } from '@core/coursedocs';
@@ -80,7 +80,8 @@ export interface CourseGrade {
   /** The whole year as one calculation, ignoring grading periods. */
   flat: Result;
   hasGrades: boolean;
-  skills?: { system: SkillSystem; result: SkillResult };
+  /** A department's standards: the result over every score, and per grading period (leaf key) when the class has periods. */
+  skills?: { system: SkillSystem; result: SkillResult; byLeaf?: Map<string, SkillResult> };
   /** The class's own grading periods (quarters in semesters…), when it has them. focus: the leaf `result` covers. */
   tree?: { def: PeriodTree; res: TreeResult; focus: string | null };
   /** The grade to show for the class: the tree's primary level when there is one, else `result`. label names it ("Semester 1"). */
@@ -117,10 +118,31 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
     const plain = (r: Result) => ({ percent: r.percent, letter: r.letter, gpa: r.gpa, label: null });
     if (p?.method === 'skills' && p.skill_system && SKILL_SYSTEMS[p.skill_system]) {
       const system = SKILL_SYSTEMS[p.skill_system];
-      const sk = skillGrade(system, skillScoresFor(c.id), engine.scale);
+      const scores = skillScoresFor(c.id);
+      const sk = skillGrade(system, scores, engine.scale);
       const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
       const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
-      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades: sk.standards.some(s => s.scores.length > 0), skills: { system, result: sk },
+      const hasGrades = sk.standards.some(s => s.scores.length > 0);
+      const tree = treeOf(p);
+      if (tree) {
+        // Grading periods in a standards class: each period is graded on the standards scored in it, then weighted.
+        const entries = scores.map(x => ({ ...x, title: x.title ?? '' }));
+        const pick = new Map(entries.filter(e => e.assignmentId && chosen.has(e.assignmentId)).map(e => [e.id, chosen.get(e.assignmentId!) ?? null]));
+        const res = calculateTreeWith(entries, () => true, es => {
+          const r = skillGrade(system, es, engine.scale);
+          return { percent: r.percent, letter: r.letter, result: null, explanation: r.explanation, graded: es.length, hasHypothetical: false };
+        }, engine, tree, school, day, pick);
+        const byLeaf = new Map(leaves(tree).map(l => [l.key, skillGrade(system, entries.filter(e => res.placements.get(e.id)?.key === l.key), engine.scale)]));
+        const ls = leaves(tree).map(l => findNode(res.year, l.key)).filter((n): n is NodeResult => !!n);
+        const focusNode = ls.find(l => l.current) ?? [...ls].reverse().find(l => l.percent != null) ?? ls[0] ?? null;
+        const pr = res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
+        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf },
+          tree: { def: tree, res, focus: focusNode?.key ?? null },
+          shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
+          simulate: () => ({ percent: pr.percent, letter: pr.letter }) });
+        continue;
+      }
+      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk },
         shown: plain(result), simulate: () => ({ percent: result.percent, letter: result.letter }) });
       continue;
     }

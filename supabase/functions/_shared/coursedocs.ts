@@ -439,7 +439,7 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     // part has dates (the school's grading periods, matched by name, or the document's).
     const had = cleanTree(pol.periods);
     let periods: PeriodTree | null = null;
-    if (g.periods && !g.system && (!had || had.from === 'document' || (!had.from && pol.source === 'document'))) {
+    if (g.periods && (!had || had.from === 'document' || (!had.from && pol.source === 'document'))) {
       const school = await tx`select name, starts_on::text, ends_on::text from grading_periods where user_id = ${userId}`;
       // Dates the student typed for a quarter carry over to the document's new version.
       const dated = new Map(leaves(had).filter(l => l.start || l.end).map(l => [l.key, l]));
@@ -452,7 +452,8 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     if (g.system) {
       // The department's standards: scores per standard, not categories. The categories stay, for sorting work.
       await tx`update grading_policies set method = 'skills', skill_system = ${g.system}, source = 'document', doc_id = ${pick.docId}, confidence = ${g.confidence},
-          document_url = ${doc.url}, notes = ${`Set up from "${doc.title ?? 'a course document'}": graded on the department's standards.`}, auto_sig = ${want}, updated_at = now()
+          document_url = ${doc.url}, notes = ${`Set up from "${doc.title ?? 'a course document'}": graded on the department's standards.`}, auto_sig = ${want},
+          ${periods ? tx`periods = ${tx.json(periods as never)},` : tx``} updated_at = now()
         where course_id = ${courseId}`;
       return 'changed';
     }

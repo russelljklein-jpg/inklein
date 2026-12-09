@@ -16,6 +16,7 @@ import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE,
 import { similarity } from '@core/work';
 import { SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
 import { googleFileOf, parseGrades, type Pasted } from '../lib/paste';
+import { publishedCsvOf } from '@core/paste';
 import { GradebookCheck } from './docs';
 import { CourseDocs, DocsLine } from './coursedocs';
 import { Icon } from '../ui/icons';
@@ -106,10 +107,10 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const fixMenu = (e: MouseEvent) => openMenu(e, [
     { heading: true, label: 'If something looks wrong' },
     { label: 'Change how it\'s graded', icon: 'scale', run: () => setPolicyOpen(true) },
-    ...(!g.skills ? [{ label: 'Course documents', icon: 'doc', run: () => setReading(true) }] : []),
+    { label: 'Course documents', icon: 'doc', run: () => setReading(true) },
     { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
     ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
-    ...(gb && googleFileOf(gb) ? [{ label: 'Check the teacher\'s gradebook now', icon: 'sync', run: () => setChecking(true) }] : []),
+    ...(gb && (googleFileOf(gb) || publishedCsvOf(gb)) ? [{ label: 'Check the teacher\'s gradebook now', icon: 'sync', run: () => setChecking(true) }] : []),
     { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null, gradebook_source: u ? 'student' : null, gradebook_title: null }); } },
     ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
@@ -128,7 +129,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
           {shown.percent != null && <span class="pc num" data-count>{pct(shown.percent, 2)}</span>}
           {g.tree && shown.label && <span class="gh-period">{shown.label}</span>}
         </div>
-        {g.skills ? <SkillsSummary sk={g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
+        {g.skills ? <SkillsSummary sk={(vk && vk !== 'all' && g.skills.byLeaf?.get(vk)) || g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
         {(g.tree ? g.flat : r).warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
         <DocsLine courseId={courseId} onOpen={() => setReading(true)} />
       </div>
@@ -524,7 +525,7 @@ function PolicyEditor({ courseId, onClose }: { courseId: string; onClose: () => 
             options={[['points', 'Add up points'], ['mean', 'Average the percents']]} />
         </div>}
       </>}
-      {method !== 'manual' && method !== 'skills' && <PeriodsEditor courseId={courseId} />}
+      {method !== 'manual' && <PeriodsEditor courseId={courseId} />}
       <ScaleEditor courseId={courseId} />
       {suggest && <DeptPrompt initial={suggest.key} onUse={async k => { setSuggest(null); await useDeptSystem(courseId, k); }}
         onSkip={() => { const t = suggest.then; setSuggest(null); if (t === 'standards') apply('standards'); }} skipLabel={suggest.then === 'standards' ? 'No, summative and formative' : 'Cancel'} />}
@@ -705,21 +706,30 @@ const shortDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('e
 /** Quarter and semester weighting: set up by a course document when it says, or by the student here. */
 function PeriodsEditor({ courseId }: { courseId: string }) {
   const p = policies.value.find(x => x.course_id === courseId);
-  const tree = cleanTree(p?.periods ?? null);
+  // Edits land here first and are saved in order, so quick changes (two dates in a row) never undo each other.
+  const [tree, setTree] = useState<PeriodTree | null>(() => cleanTree(p?.periods ?? null));
+  const latest = useRef(tree), queue = useRef<Promise<void>>(Promise.resolve());
   const school = schoolPeriods.value;
   const { shape, exam } = shapeOf(tree && tree.nodes.length ? tree : null);
-  const save = (t: PeriodTree | null, from: 'student' | 'document' = 'student') => savePolicy(courseId, { periods: t && t.nodes.length ? { ...t, from } : null });
+  const save = (t: PeriodTree | null, from: 'student' | 'document' = 'student', persist = true) => {
+    const next = t && t.nodes.length ? { ...t, from } : null;
+    latest.current = next; setTree(next);
+    if (persist) queue.current = queue.current.then(() => latest.current === next ? savePolicy(courseId, { periods: next }) : undefined);
+  };
   const fromDoc = docs.value.find(d => d.course_id === courseId && !d.ignored && d.grading?.periods?.length);
   const docTree: PeriodTree | null = fromDoc?.grading?.periods ? { preset: 'custom', primary: 'top', nodes: fromDoc.grading.periods, from: 'document' } : null;
   const usingDoc = !!docTree && !!tree && JSON.stringify(tree.nodes) === JSON.stringify(docTree.nodes);
   // A new shape keeps any dates already typed for the same quarter or semester.
   const carry = (t: PeriodTree): PeriodTree => {
-    const had = new Map(leaves(tree).filter(l => l.start || l.end).map(l => [l.key, l]));
+    const had = new Map(leaves(latest.current).filter(l => l.start || l.end).map(l => [l.key, l]));
     return { ...t, nodes: mapNodes(t.nodes, n => { const o = had.get(n.key); return o && !n.children?.length ? { ...n, start: o.start ?? null, end: o.end ?? null } : n; }) };
   };
   // Dates don't change what the document says, so a document's setup stays linked to it; weights make it the student's.
-  const edit = (key: string, patch: Partial<PeriodNode>) => tree && save({ ...tree, nodes: mapNodes(tree.nodes, n => (n.key === key ? { ...n, ...patch } : n)) },
-    'weight' in patch ? 'student' : tree.from ?? 'student');
+  const edit = (key: string, patch: Partial<PeriodNode>, persist = true) => {
+    const t = latest.current;
+    if (t) save({ ...t, nodes: mapNodes(t.nodes, n => (n.key === key ? { ...n, ...patch } : n)) }, 'weight' in patch ? 'student' : t.from ?? 'student', persist);
+  };
+  const weightOf = (v: string) => (v === '' ? null : Math.max(0, Math.min(100, Number(v))));
   const warnings = tree && tree.nodes.length ? treeWarnings(tree, school).filter(w => !w.includes('no dates yet')) : [];   // each row already says so
   const row = (n: PeriodNode, parent: string, depth: number): preact.JSX.Element => {
     const leaf = !n.children?.length;
@@ -729,7 +739,8 @@ function PeriodsEditor({ courseId }: { courseId: string }) {
         <div class="pe-row" style={{ '--d': depth }}>
           <span class="pe-name">{n.name}{leaf && !n.exam && <small class="faint">{span ? ` ${shortDay(span.start)} to ${shortDay(span.end)}` : ' no dates yet'}</small>}</span>
           <label class="pe-w"><input class="input num" type="number" min="0" max="100" step="any" value={n.weight ?? ''} placeholder="equal" aria-label={`${n.name} weight percent`}
-            onChange={e => { const v = (e.target as HTMLInputElement).value; edit(n.key, { weight: v === '' ? null : Math.max(0, Math.min(100, Number(v))) }); }} /><span class="faint">% of {parent}</span></label>
+            onInput={e => edit(n.key, { weight: weightOf((e.target as HTMLInputElement).value) }, false)}
+            onChange={e => edit(n.key, { weight: weightOf((e.target as HTMLInputElement).value) })} /><span class="faint">% of {parent}</span></label>
         </div>
         {leaf && !n.exam && !span && (
           <div class="pe-dates" style={{ '--d': depth }}>

@@ -287,25 +287,37 @@ export interface TreeResult {
  * with the class's own policy (categories, drops, missing-work rule) over just its work; parents combine children.
  */
 export function calculateTree(policy: Policy, items: Item[], tree: PeriodTree, school: SchoolPeriod[], today: string, chosen: Map<string, string | null> = new Map()): TreeResult {
+  return calculateTreeWith(items, it => it.state !== 'ungraded' || !!it.hypothetical, its => {
+    const result = calculate(policy, its);
+    const graded = result.items.filter(i => i.status === 'counted' && i.state === 'graded').length;
+    return { percent: result.percent, letter: result.letter, result, explanation: result.explanation, graded, hasHypothetical: result.hasHypothetical };
+  }, policy, tree, school, today, chosen);
+}
+
+/** One leaf's grade, however the class is graded (points and categories, or a department's standards). */
+export interface LeafGrade { percent: number | null; letter: string | null; result: Result | null; explanation: string[]; graded: number; hasHypothetical: boolean }
+
+/**
+ * The period tree for any kind of graded entry: each entry is placed in a leaf by date (or title, for exams),
+ * `gradeLeaf` grades a leaf from its entries, and parents combine their children by weight. `counts` says
+ * which unplaced entries are worth reporting. calculateTree is this with points; standards classes use scores.
+ */
+export function calculateTreeWith<T extends { id: string; title: string; date: string | null }>(entries: T[], counts: (e: T) => boolean, gradeLeaf: (es: T[]) => LeafGrade,
+  policy: Policy, tree: PeriodTree, school: SchoolPeriod[], today: string, chosen: Map<string, string | null> = new Map()): TreeResult {
   const placements = new Map<string, Placement>();
-  const byLeaf = new Map<string, Item[]>();
+  const byLeaf = new Map<string, T[]>();
   const unplaced: TreeResult['unplaced'] = [];
-  for (const it of items) {
+  for (const it of entries) {
     const p = place({ title: it.title, date: it.date }, chosen.get(it.id), tree, school);
     placements.set(it.id, p);
     if (p.key) { const list = byLeaf.get(p.key) ?? []; list.push(it); byLeaf.set(p.key, list); }
-    else if (it.state !== 'ungraded' || it.hypothetical) unplaced.push({ id: it.id, title: it.title, reason: p.reason ?? '' });
+    else if (counts(it)) unplaced.push({ id: it.id, title: it.title, reason: p.reason ?? '' });
   }
 
   const build = (n: PeriodNode): NodeResult => {
     const span = nodeSpan(n, school);
     const base = { key: n.key, name: n.name, weight: n.weight, share: null, span, current: !!span && today >= span.start && today <= span.end, upcoming: !!span && today < span.start, exam: !!n.exam };
-    if (!n.children?.length) {
-      const its = byLeaf.get(n.key) ?? [];
-      const result = calculate(policy, its);
-      const graded = result.items.filter(i => i.status === 'counted' && i.state === 'graded').length;
-      return { ...base, percent: result.percent, letter: result.letter, children: [], result, explanation: result.explanation, graded, hasHypothetical: result.hasHypothetical };
-    }
+    if (!n.children?.length) return { ...base, ...gradeLeaf(byLeaf.get(n.key) ?? []), children: [] };
     const kids = n.children.map(build);
     return { ...base, ...combine(kids, policy, n.name), children: kids, result: null };
   };

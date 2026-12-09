@@ -165,3 +165,24 @@ describe('semester and quarter weighting, set up by hand or by a document', () =
     expect(r.year.children[0].percent).toBeCloseTo(86, 5);   // 90 × 80% + 70 × 20%
   });
 });
+
+import { calculateTreeWith } from '../../supabase/functions/_shared/core/periods';
+import { SKILL_SYSTEMS, skillGrade } from '../../supabase/functions/_shared/core/skills';
+
+describe('grading periods in a standards-based class', () => {
+  it('grades each quarter on the standards scored in it, then weights them (Semester 1 = Q1 45%, Q2 55%)', () => {
+    const sys = SKILL_SYSTEMS.language;
+    const [a, b] = sys.standards;
+    const sc = (id: string, standard: string, level: string, date: string) => ({ id, standard, level, title: 'Assessment', date, assignmentId: null });
+    const scores = [sc('1', a, 'Meeting', '2026-10-01'), sc('2', b, 'Approaches', '2026-10-15'), sc('3', a, 'Exceeding', '2026-12-01'), sc('4', b, 'Exceeding', '2026-12-03')];
+    const tree = { preset: 'custom' as const, primary: 'top' as const, nodes: [{ key: 's1', name: 'Semester 1', weight: 50, children: [
+      { key: 'q1', name: 'Quarter 1', weight: 45, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 55, ref: 'Q2' }] },
+      { key: 's2', name: 'Semester 2', weight: 50, children: [{ key: 'q3', name: 'Quarter 3', weight: 50, ref: 'Q3' }, { key: 'q4', name: 'Quarter 4', weight: 50, ref: 'Q4' }] }] };
+    const school = [{ name: 'Q1', starts_on: '2026-09-09', ends_on: '2026-11-06' }, { name: 'Q2', starts_on: '2026-11-09', ends_on: '2027-01-29' }];
+    const r = calculateTreeWith(scores, () => true, es => { const x = skillGrade(sys, es, points.scale); return { percent: x.percent, letter: x.letter, result: null, explanation: x.explanation, graded: es.length, hasHypothetical: false }; },
+      points, tree, school, '2026-12-09');
+    const q1 = (90 + 80) / 2, q2 = 96;
+    expect(r.primary.key).toBe('s1');
+    expect(r.primary.percent).toBeCloseTo(q1 * 0.45 + q2 * 0.55, 6);
+  });
+});
