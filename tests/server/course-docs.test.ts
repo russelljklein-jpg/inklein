@@ -262,9 +262,11 @@ describe('System A keeps up too, but never over the student', () => {
     edit(EXP, t);
     await recheck();
     expect(await cats('hist')).toEqual([['Engagement', 25], ['Formative Assessments', 15], ['Source Papers / Final Assessment', 60]]);
+    expect((await doc(EXP)).used_for).not.toContain('grading');   // the setup is the student's now, not the document's
     // The student's pick beats that, as a last resort.
     expect(await useForGrading(sql, U, (await doc(EXP)).id)).toEqual({ applied: true });
     expect(await cats('hist')).toEqual([['Engagement', 10], ['Formative Assessments', 30], ['Source Papers / Final Assessment', 60]]);
+    expect((await doc(EXP)).used_for).toContain('grading');
   });
 
   it('sorts work into the document\'s categories, including work the student added', async () => {

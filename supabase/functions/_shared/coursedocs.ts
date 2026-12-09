@@ -376,20 +376,22 @@ const dayText = (day: string) => 'due ' + new Date(day + 'T12:00:00Z').toLocaleD
 export async function settleGrading(sql: Sql, userId: string, courseId: string, o: { prefer?: string } = {}): Promise<{ docId: string | null; changed: boolean }> {
   const docs = await sql`select id, title, url, rank_grading, posted_at, grading from class_docs where course_id = ${courseId} and user_id = ${userId} and not ignored and grading is not null`;
   const pick = pickGrading(docs.map(x => ({ docId: x.id, title: x.title ?? '', rank: x.id === o.prefer ? 10_000 : x.rank_grading, postedAt: x.posted_at ? new Date(x.posted_at).toISOString() : null, grading: x.grading as Grading })));
-  await sql`update class_docs set used_for = array_remove(used_for, 'grading') where course_id = ${courseId} and 'grading' = any(used_for) and id is distinct from ${pick?.docId ?? null}`;
-  if (!pick) return { docId: null, changed: false };
+  if (!pick) {
+    await sql`update class_docs set used_for = array_remove(used_for, 'grading') where course_id = ${courseId} and 'grading' = any(used_for)`;
+    return { docId: null, changed: false };
+  }
   const g = pick.grading!, doc = docs.find(x => x.id === pick.docId)!;
   const method = g.method === 'unknown' ? 'weighted' : g.method;
   const want = gradingSig(g);
-  const changed = await sql.begin(async tx => {
+  const state = await sql.begin(async tx => {
     let [pol] = await tx`select method, source, auto_sig, doc_id, periods from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
     if (!pol) [pol] = await tx`insert into grading_policies (course_id, user_id) values (${courseId}, ${userId}) on conflict (course_id) do update set user_id = excluded.user_id returning method, source, auto_sig, doc_id, periods`;
     const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
     const now = policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
     const inkleins = pol.auto_sig ? pol.auto_sig === now : false;
     const free = o.prefer != null || (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'document' || pol.source === 'extracted') && inkleins);
-    if (!free) return false;
-    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want) return false;   // already exactly this
+    if (!free) return 'blocked';
+    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want) return 'same';   // already exactly this
 
     // Categories: keep rows that match by name (so Classroom's category ids and sorted work stay put), add the rest, drop the others.
     const keep = new Set<string>();
@@ -435,8 +437,12 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
       and (category_id is null or category_source = 'auto' or category_id = any(${gone}))`;
     const cats = made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms }));
     for (const a of work) await tx`update assignments set category_id = ${guessCategory(a.title, cats)}, category_source = 'auto' where id = ${a.id}`;
-    return true;
-  }) as boolean;
+    return 'changed';
+  }) as 'changed' | 'same' | 'blocked';
+  // The student's own setup (or a template they picked) stands: no document is marked as setting the grading.
+  await sql`update class_docs set used_for = array_remove(used_for, 'grading') where course_id = ${courseId} and 'grading' = any(used_for) and (${state === 'blocked'} or id <> ${pick.docId})`;
+  if (state === 'blocked') return { docId: null, changed: false };
+  const changed = state === 'changed';
   await sql`update class_docs set used_for = array(select distinct unnest(used_for || array['grading'])) where id = ${pick.docId}`;
   if (changed) {
     const [c] = await sql`select name from courses where id = ${courseId}`;
