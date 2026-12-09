@@ -62,5 +62,6 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user.value && Date.now() - last > 120_000) { last = Date.now(); reload().then(() => autoSync('return')); } });
   setInterval(() => { if (document.visibilityState === 'visible' && user.value) { last = Date.now(); reload(); } }, 5 * 60_000);
   render(<App />, root);
+  document.getElementById('home-static')?.remove();   // the plain copy in index.html is only for readers without scripts
 }
 boot();

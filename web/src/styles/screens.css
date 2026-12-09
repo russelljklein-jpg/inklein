@@ -591,3 +591,29 @@ details.fine > summary::-webkit-details-marker { display: none; }
 details.fine > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(45deg); transition: transform .25s var(--ease); }
 details.fine[open] > summary::after { transform: rotate(225deg); }
 details.fine[open] > summary { margin-bottom: 8px; }
+
+/* Grading periods on a class page (folded away by default) */
+.big-grade .gh-period { align-self: center; font-size: var(--t-xs); font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-2); background: var(--sunk); padding: 4px 8px; border-radius: 999px; }
+.periods { margin-top: 12px; padding: 0; overflow: hidden; }
+.periods > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px; cursor: pointer; }
+.periods > summary::-webkit-details-marker { display: none; }
+.periods > summary svg { transition: transform .2s var(--ease); color: var(--ink-3); }
+.periods[open] > summary svg { transform: rotate(90deg); }
+.periods > :not(summary) { margin: 0 18px 14px; }
+.pb { display: grid; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.pb-row { display: grid; grid-template-columns: 1fr 64px 120px; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px 6px calc(12px + var(--d, 0) * 18px);
+  text-align: left; border-top: 1px solid var(--line); font-size: var(--t-sm); width: 100%; }
+.pb-row:first-child { border-top: 0; }
+.pb-row.year { background: var(--sunk); font-weight: 700; }
+.pb-row.leaf:hover { background: var(--surface-2); }
+.pb-row.leaf.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.pb-row.all { color: var(--ink-2); }
+.pb-name { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.pb-name i { font-style: normal; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 6px; border-radius: 999px; }
+.pb-now { background: var(--accent-soft); color: var(--accent-text); }
+.pb-soon { background: var(--sunk); color: var(--ink-3); }
+.pb-w { text-align: right; font-size: var(--t-xs); }
+.pb-g { text-align: right; }
+.pb-g b { margin-right: 4px; }
+.pb-math { display: grid; gap: 4px; }
+@media (max-width: 520px) { .pb-row { grid-template-columns: 1fr 48px 96px; } }

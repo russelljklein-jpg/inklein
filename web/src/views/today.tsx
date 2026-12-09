@@ -378,7 +378,7 @@ export function needLine(r: Row): string {
   const g = courseGrades.value.get(a.course_id);
   const letter = g?.result.letter, row = g?.engine.scale.find(s => s.letter === letter);
   if (!g || !letter || !row) return '';
-  const others = g.items.filter(i => i.id !== a.id);
+  const others = g.scope.filter(i => i.id !== a.id);
   const n = scoreNeeded(g.engine, others, row.min, { categoryId: a.category_id, possible: a.max_points, title: a.title });
   if (n.status === 'already') return `Your ${letter} is safe whatever you get on this.`;
   if (n.status === 'impossible') return `This alone can't hold your ${letter}.`;

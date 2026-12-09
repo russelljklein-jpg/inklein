@@ -1,6 +1,7 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
-import { calculate, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
+import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
+import { calculateTree, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { SKILL_SYSTEMS, skillGrade, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
 import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
@@ -69,7 +70,33 @@ export function itemsFor(courseId: string): Item[] {
 
 export const currentPeriod = computed<Period | null>(() => periods.value.find(p => p.starts_on <= today.value && p.ends_on >= today.value) ?? null);
 
-export interface CourseGrade { course: Course; policy: Policy | undefined; engine: EnginePolicy; items: Item[]; result: Result; hasGrades: boolean; skills?: { system: SkillSystem; result: SkillResult } }
+export interface CourseGrade {
+  course: Course; policy: Policy | undefined; engine: EnginePolicy; items: Item[];
+  /** What the class page breaks down: the current grading period's calculation (or the whole class). */
+  result: Result;
+  /** The items `result` covers (the current grading period's work in a class with periods). */
+  scope: Item[];
+  /** The whole year as one calculation, ignoring grading periods. */
+  flat: Result;
+  hasGrades: boolean;
+  skills?: { system: SkillSystem; result: SkillResult };
+  /** The class's own grading periods (quarters in semesters…), when it has them. focus: the leaf `result` covers. */
+  tree?: { def: PeriodTree; res: TreeResult; focus: string | null };
+  /** The grade to show for the class: the tree's primary level when there is one, else `result`. label names it ("Semester 1"). */
+  shown: { percent: number | null; letter: string | null; gpa: number | null; label: string | null };
+  /** The shown grade with some items swapped in (what-if). Same levels as `shown`. */
+  simulate: (items: Item[]) => { percent: number | null; letter: string | null };
+}
+
+/** The school's grading periods, as the period engine reads them. */
+export const schoolPeriods = computed<SchoolPeriod[]>(() => periods.value.map(p => ({ name: p.name, starts_on: p.starts_on, ends_on: p.ends_on })));
+/** A class's grading-period tree, if it has one with any periods in it. */
+export function treeOf(p: Policy | undefined): PeriodTree | null {
+  const t = cleanTree(p?.periods ?? null);
+  return t && t.nodes.length ? t : null;
+}
+/** Work placed in a grading period by hand: assignment id → leaf key. */
+export const chosenPeriods = computed(() => new Map(assignments.value.filter(a => a.period_key).map(a => [a.id, a.period_key ?? null])));
 
 /** Every class's grade, from the one engine. */
 /** Standard scores for one class, as the skills engine wants them. */
@@ -81,20 +108,40 @@ export function skillScoresFor(courseId: string): SkillScore[] {
 export const courseGrades = computed<Map<string, CourseGrade>>(() => {
   const out = new Map<string, CourseGrade>();
   const per = currentPeriod.value;
+  const school = schoolPeriods.value, day = today.value, chosen = chosenPeriods.value;
   for (const c of courses.value) {
     const p = policies.value.find(x => x.course_id === c.id);
     const engine = enginePolicy(p, c.id);
     const items = itemsFor(c.id);
+    const plain = (r: Result) => ({ percent: r.percent, letter: r.letter, gpa: r.gpa, label: null });
     if (p?.method === 'skills' && p.skill_system && SKILL_SYSTEMS[p.skill_system]) {
       const system = SKILL_SYSTEMS[p.skill_system];
       const sk = skillGrade(system, skillScoresFor(c.id), engine.scale);
       const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
       const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
-      out.set(c.id, { course: c, policy: p, engine: eng, items, result, hasGrades: sk.standards.some(s => s.scores.length > 0), skills: { system, result: sk } });
+      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades: sk.standards.some(s => s.scores.length > 0), skills: { system, result: sk },
+        shown: plain(result), simulate: () => ({ percent: result.percent, letter: result.letter }) });
       continue;
     }
-    const result = calculate(engine, items, per ? { period: { start: per.starts_on, end: per.ends_on } } : {});
-    out.set(c.id, { course: c, policy: p, engine, items, result, hasGrades: items.some(i => i.state === 'graded') });
+    const flat = calculate(engine, items);
+    const tree = engine.method === 'manual' ? null : treeOf(p);
+    if (tree) {
+      const res = calculateTree(engine, items, tree, school, day, chosen);
+      const ls = leaves(tree).map(l => findNode(res.year, l.key)).filter((n): n is NodeResult => !!n);
+      const focusNode = ls.find(l => l.current) ?? [...ls].reverse().find(l => l.percent != null) ?? ls[0] ?? null;
+      const result = focusNode?.result ?? flat;
+      const pr = res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
+      const scope = focusNode ? items.filter(i => res.placements.get(i.id)?.key === focusNode.key) : items;
+      out.set(c.id, { course: c, policy: p, engine, items, scope, result, flat, hasGrades: items.some(i => i.state === 'graded'),
+        tree: { def: tree, res, focus: focusNode?.key ?? null },
+        shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
+        simulate: its => { const r = calculateTree(engine, its, tree, school, day, chosen); const n = findNode(r.year, pr.key) ?? r.primary; return { percent: n.percent, letter: n.letter }; } });
+      continue;
+    }
+    const result = per ? calculate(engine, items, { period: { start: per.starts_on, end: per.ends_on } }) : flat;
+    out.set(c.id, { course: c, policy: p, engine, items, scope: items, result, flat, hasGrades: items.some(i => i.state === 'graded'),
+      shown: { ...plain(result), label: per ? per.name : null },
+      simulate: its => { const r = calculate(engine, its, per ? { period: { start: per.starts_on, end: per.ends_on } } : {}); return { percent: r.percent, letter: r.letter }; } });
   }
   return out;
 });
@@ -171,7 +218,7 @@ export const displayName = computed(() => profile.value?.display_name?.split(' '
 
 /** Unweighted GPA from each class's letter and its scale's grade points (A = 4.0 …). Null if no class has a letter. */
 export const gpa = computed<{ value: number; classes: number } | null>(() => {
-  const pts = visibleCourses.value.map(c => courseGrades.value.get(c.id)?.result.gpa).filter((x): x is number => x != null);
+  const pts = visibleCourses.value.map(c => courseGrades.value.get(c.id)?.shown.gpa).filter((x): x is number => x != null);
   return pts.length ? { value: Math.round((pts.reduce((a, b) => a + b, 0) / pts.length) * 100) / 100, classes: pts.length } : null;
 });
 

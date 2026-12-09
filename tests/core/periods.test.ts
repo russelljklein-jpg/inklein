@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { calculate, DEFAULT_SCALE, type Item, type Policy } from '../../supabase/functions/_shared/core/grades';
+import { calculateTree, cleanTree, findNode, place, presetTree, spanOf, treeWarnings, type PeriodTree, type SchoolPeriod } from '../../supabase/functions/_shared/core/periods';
+
+const SCHOOL: SchoolPeriod[] = [
+  { name: 'Q1', starts_on: '2026-09-08', ends_on: '2026-11-06' },
+  { name: 'Q2', starts_on: '2026-11-09', ends_on: '2027-01-22' },
+  { name: 'Q3', starts_on: '2027-01-25', ends_on: '2027-04-02' },
+  { name: 'Q4', starts_on: '2027-04-05', ends_on: '2027-06-11' },
+];
+const points: Policy = { method: 'points', categoryAverage: 'points', missingPolicy: 'exclude', scale: DEFAULT_SCALE, roundTo: null, categories: [] };
+const weighted: Policy = {
+  method: 'weighted', categoryAverage: 'points', missingPolicy: 'exclude', scale: DEFAULT_SCALE, roundTo: null,
+  categories: [{ id: 'T', name: 'Tests', weight: 60, dropLowest: 0, isExtraCredit: false }, { id: 'H', name: 'Homework', weight: 40, dropLowest: 0, isExtraCredit: false }],
+};
+const g = (id: string, date: string | null, earned: number, possible: number, categoryId: string | null = null, title = id): Item =>
+  ({ id, title, categoryId, date, state: 'graded', earned, possible });
+
+/** The example in the roadmap: S1 = Q1 45% + Q2 55%, S2 = Q3 45% + Q4 55%, year = S1 45% + S2 55%. */
+const roadmap = (): PeriodTree => ({ preset: 'custom', primary: 'top', nodes: [
+  { key: 's1', name: 'Semester 1', weight: 45, children: [{ key: 'q1', name: 'Quarter 1', weight: 45, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 55, ref: 'Q2' }] },
+  { key: 's2', name: 'Semester 2', weight: 55, children: [{ key: 'q3', name: 'Quarter 3', weight: 45, ref: 'Q3' }, { key: 'q4', name: 'Quarter 4', weight: 55, ref: 'Q4' }] },
+] });
+
+describe('placing work in grading periods', () => {
+  it('uses the school period dates, and a choice beats the date', () => {
+    const t = roadmap();
+    expect(spanOf(t.nodes[0].children![0], SCHOOL)).toEqual({ start: '2026-09-08', end: '2026-11-06' });
+    expect(place({ title: 'Lab', date: '2026-10-01T12:00:00Z' }, null, t, SCHOOL)).toMatchObject({ key: 'q1', how: 'date' });
+    expect(place({ title: 'Lab', date: '2026-11-09' }, null, t, SCHOOL)).toMatchObject({ key: 'q2', how: 'date' });
+    expect(place({ title: 'Lab', date: '2026-10-01' }, 'q3', t, SCHOOL)).toMatchObject({ key: 'q3', how: 'chosen' });
+  });
+  it('never guesses a period for work with no date or a date outside every period', () => {
+    const t = roadmap();
+    expect(place({ title: 'Essay', date: null }, null, t, SCHOOL)).toMatchObject({ key: null, how: 'none' });
+    expect(place({ title: 'Essay', date: '2026-07-01' }, null, t, SCHOOL)).toMatchObject({ key: null, how: 'none' });
+    expect(place({ title: 'Essay', date: '2026-07-01' }, 'nope', t, SCHOOL).key).toBe(null);   // a stale choice is ignored
+  });
+  it('sends a semester exam to the exam part, even when it lands a few days after the last quarter', () => {
+    const t: PeriodTree = { preset: 'custom', nodes: [{ key: 's1', name: 'Semester 1', weight: 50, children: [
+      { key: 'q1', name: 'Quarter 1', weight: 40, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 40, ref: 'Q2' }, { key: 's1x', name: 'Midterm exam', weight: 20, exam: true }] }] };
+    expect(place({ title: 'Semester 1 Final Exam', date: '2027-01-25' }, null, t, SCHOOL)).toMatchObject({ key: 's1x', how: 'exam' });
+    expect(place({ title: 'Unit 3 test', date: '2026-12-01' }, null, t, SCHOOL)).toMatchObject({ key: 'q2', how: 'date' });
+  });
+});
+
+describe('grades at every level', () => {
+  it('works the roadmap example by hand', () => {
+    // Q1 18/20 = 90%, Q2 95/100 = 95%, Q3 40/50 = 80%, Q4 nothing yet.
+    const items = [g('a', '2026-10-01', 18, 20), g('b', '2026-12-01', 95, 100), g('c', '2027-02-01', 40, 50)];
+    const r = calculateTree(points, items, roadmap(), SCHOOL, '2027-02-10');
+    const s1 = findNode(r.year, 's1')!, s2 = findNode(r.year, 's2')!;
+    expect(findNode(r.year, 'q1')!.percent).toBeCloseTo(90, 9);
+    expect(findNode(r.year, 'q2')!.percent).toBeCloseTo(95, 9);
+    // S1 = 90 × .45 + 95 × .55 = 40.5 + 52.25 = 92.75
+    expect(s1.percent).toBeCloseTo(92.75, 9);
+    // S2: Q4 has no grades, so Q3 is all of it for now: 80
+    expect(s2.percent).toBeCloseTo(80, 9);
+    expect(s2.explanation.join(' ')).toMatch(/Quarter 4 has no grades yet/);
+    // Year = 92.75 × .45 + 80 × .55 = 41.7375 + 44 = 85.7375
+    expect(r.year.percent).toBeCloseTo(85.7375, 9);
+    expect(r.year.letter).toBe('B');
+    expect(r.year.explanation[0]).toBe('The year = Semester 1 92.75% × 45% + Semester 2 80% × 55% = 85.74%.');
+    // Today (Feb 10) is in Semester 2: that's what the class shows first.
+    expect(r.primary.key).toBe('s2');
+  });
+  it('a quarter uses the class categories over just its own work', () => {
+    // Q1: tests 80/100 (80%), homework 10/10 (100%) → 80×.6 + 100×.4 = 88. Q2: test 90/100 only → tests carry it: 90.
+    const items = [g('t1', '2026-10-01', 80, 100, 'T'), g('h1', '2026-10-02', 10, 10, 'H'), g('t2', '2026-12-01', 90, 100, 'T')];
+    const r = calculateTree(weighted, items, roadmap(), SCHOOL, '2026-12-05');
+    expect(findNode(r.year, 'q1')!.percent).toBeCloseTo(88, 9);
+    expect(findNode(r.year, 'q2')!.percent).toBeCloseTo(90, 9);
+    expect(findNode(r.year, 's1')!.percent).toBeCloseTo(88 * 0.45 + 90 * 0.55, 9);   // 89.1
+    // The quarter's own result keeps the full category explanation.
+    expect(findNode(r.year, 'q1')!.result!.explanation.join(' ')).toMatch(/Homework/);
+    expect(findNode(r.year, 'q2')!.result!.explanation.join(' ')).toMatch(/100% of the categories that have grades so far/);
+  });
+  it('the year over quarters matches the flat calculation when every quarter weighs the same and holds the same points', () => {
+    const items = [g('a', '2026-10-01', 9, 10), g('b', '2026-12-01', 8, 10), g('c', '2027-02-01', 7, 10), g('d', '2027-05-01', 10, 10)];
+    const r = calculateTree(points, items, presetTree('quarters'), SCHOOL, '2027-06-01');
+    expect(r.year.percent).toBeCloseTo(calculate(points, items).percent!, 9);   // 85
+  });
+  it('unweighted parts share equally, and parts without a weight share what is left', () => {
+    const items = [g('a', '2026-10-01', 9, 10), g('b', '2026-12-01', 6, 10)];
+    const even: PeriodTree = { preset: 'custom', nodes: [{ key: 'q1', name: 'Quarter 1', weight: null, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: null, ref: 'Q2' }] };
+    expect(calculateTree(points, items, even, SCHOOL, '2026-12-05').year.percent).toBeCloseTo(75, 9);
+    const mixed: PeriodTree = { preset: 'custom', nodes: [{ key: 'q1', name: 'Quarter 1', weight: 70, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: null, ref: 'Q2' }] };
+    expect(calculateTree(points, items, mixed, SCHOOL, '2026-12-05').year.percent).toBeCloseTo(90 * 0.7 + 60 * 0.3, 9);
+  });
+  it('excused, missing and ungraded work follow the class policy inside each quarter', () => {
+    const items: Item[] = [g('a', '2026-10-01', 8, 10),
+      { id: 'm', title: 'Missing lab', categoryId: null, date: '2026-10-05', state: 'missing', earned: null, possible: 10 },
+      { id: 'x', title: 'Excused quiz', categoryId: null, date: '2026-10-06', state: 'exempt', earned: null, possible: 10 },
+      { id: 'u', title: 'Not graded yet', categoryId: null, date: '2026-10-07', state: 'ungraded', earned: null, possible: 10 }];
+    expect(findNode(calculateTree({ ...points, missingPolicy: 'exclude' }, items, roadmap(), SCHOOL, '2026-10-10').year, 'q1')!.percent).toBeCloseTo(80, 9);
+    expect(findNode(calculateTree({ ...points, missingPolicy: 'zero' }, items, roadmap(), SCHOOL, '2026-10-10').year, 'q1')!.percent).toBeCloseTo(40, 9);
+  });
+  it('lists graded work no period can take instead of counting it somewhere', () => {
+    const items = [g('a', '2026-10-01', 9, 10), g('late', '2026-07-15', 0, 10), g('nodate', null, 5, 10)];
+    const r = calculateTree(points, items, roadmap(), SCHOOL, '2026-10-10');
+    expect(r.unplaced.map(u => u.id).sort()).toEqual(['late', 'nodate']);
+    expect(r.year.percent).toBeCloseTo(90, 9);
+  });
+  it('a what-if score is marked as hypothetical all the way up', () => {
+    const items: Item[] = [g('a', '2026-10-01', 9, 10), { ...g('w', '2026-12-01', 10, 10), hypothetical: true }];
+    const r = calculateTree(points, items, roadmap(), SCHOOL, '2026-12-05');
+    expect(r.year.hasHypothetical).toBe(true);
+    expect(findNode(r.year, 'q1')!.hasHypothetical).toBe(false);
+  });
+  it('primary can be the current quarter or the year', () => {
+    const items = [g('a', '2026-10-01', 9, 10), g('b', '2026-12-01', 6, 10)];
+    expect(calculateTree(points, items, { ...roadmap(), primary: 'leaf' }, SCHOOL, '2026-12-05').primary.key).toBe('q2');
+    expect(calculateTree(points, items, { ...roadmap(), primary: 'year' }, SCHOOL, '2026-12-05').primary.key).toBe('year');
+  });
+});
+
+describe('stored trees', () => {
+  it('cleans what comes from the database and rejects junk', () => {
+    expect(cleanTree(null)).toBe(null);
+    const t = cleanTree({ preset: 'semesters-quarters', nodes: [{ key: 's1', name: 'Semester 1', weight: 150, children: [{ key: 'q1', name: 'Q1', weight: 50, start: '2026-09-01', end: 'bad' }, { key: 'q1', name: 'Dupe', weight: 50 }] }, { name: 'no key' }] })!;
+    expect(t.nodes).toHaveLength(1);
+    expect(t.nodes[0].weight).toBe(null);                // 150 isn't a percent
+    expect(t.nodes[0].children).toHaveLength(1);          // duplicate key dropped
+    expect(t.nodes[0].children![0].end).toBeUndefined();  // bad date dropped
+  });
+  it('warns about weights that don\'t add up, missing dates and overlaps', () => {
+    const t: PeriodTree = { preset: 'custom', nodes: [{ key: 'a', name: 'Quarter 1', weight: 40, start: '2026-09-01', end: '2026-11-10' }, { key: 'b', name: 'Quarter 2', weight: 40, start: '2026-11-01', end: '2027-01-20' }, { key: 'c', name: 'Quarter 3', weight: 10, ref: 'Q9' }] };
+    const w = treeWarnings(t, SCHOOL).join(' ');
+    expect(w).toMatch(/add up to 90%/);
+    expect(w).toMatch(/Quarter 3 has no dates/);
+    expect(w).toMatch(/Quarter 1 and Quarter 2 overlap/);
+  });
+});

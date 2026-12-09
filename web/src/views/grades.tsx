@@ -1,15 +1,17 @@
 /** Grades: the current grade up front, then exactly how it was calculated, then every item behind it. */
 import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
+import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, history, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
+import { findNode, type NodeResult } from '@core/periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
 import { SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
@@ -47,16 +49,16 @@ export function Grades({ courseId }: { courseId?: string }) {
             {rows.map(c => {
               const g = courseGrades.value.get(c.id)!;
               const tl = courseTimeline(c.id), recent = tl.filter(p => +new Date(p.at) > now.value - 7 * 864e5);
-              const delta = recent.length && tl.length > recent.length && g.result.percent != null ? g.result.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
-              const missing = g.result.items.filter(x => x.state === 'missing').length;
+              const delta = !g.tree && recent.length && tl.length > recent.length && g.shown.percent != null ? g.shown.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
+              const missing = g.flat.items.filter(x => x.state === 'missing').length;
               const su = setupOf(c.id);
               const work = assignments.value.some(a => a.course_id === c.id);
               return (
                 <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id) }}>
                   <span class="cr-name">{courseName(c)}{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
-                  <span class={'letter' + (g.result.letter ? '' : ' none')}>{g.result.letter ?? (g.result.percent != null ? pct(g.result.percent) : '–')}</span>
+                  <span class={'letter' + (g.shown.letter ? '' : ' none')}>{g.shown.letter ?? (g.shown.percent != null ? pct(g.shown.percent) : '–')}</span>
                   <Icon name="chevron" />
-                  <span class="cr-sub">{g.result.percent != null ? <span data-count>{pct(g.result.percent)}</span> : work ? 'Nothing graded yet' : 'No work yet'}
+                  <span class="cr-sub">{g.shown.percent != null ? <><span data-count>{pct(g.shown.percent)}</span>{g.tree && g.shown.label ? <span class="faint"> {g.shown.label}</span> : null}</> : work ? 'Nothing graded yet' : 'No work yet'}
                     {delta != null && Math.abs(delta) >= 0.1 ? <span class={'trend ' + (delta > 0 ? 'up' : 'down')}> {delta > 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)} this week</span> : null}</span>
                   <span class="cr-note">
                     {missing > 0 && <span class="bad">{missing} missing</span>}
@@ -98,11 +100,17 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const [pasting, setPasting] = useState(false);
   const [reading, setReading] = useState(false);
   const [checking, setChecking] = useState(false);
+  // Which grading period the breakdown below shows: the current one unless the student picks another ('all' = the whole year).
+  const [view, setView] = useState<string | null>(null);
   if (!c || !g) return <Empty title="Class not found" />;
-  const r = g.result;
+  const vk = g.tree ? view ?? g.tree.focus : null;
+  const vNode = g.tree && vk && vk !== 'all' ? findNode(g.tree.res.year, vk) : null;
+  const r = g.tree ? (vk === 'all' ? g.flat : vNode?.result ?? g.result) : g.result;
   const items = r.items;
   const aById = new Map(assignments.value.map(a => [a.id, a]));
-  const st = r.percent != null ? standing(r.percent, g.engine.scale) : null;
+  const shown = g.shown;
+  const st = shown.percent != null ? standing(shown.percent, g.engine.scale) : null;
+  const rst = r.percent != null ? standing(r.percent, g.engine.scale) : null;
   const gb = c.gradebook_url;
   const su = setupOf(courseId);
   const hasWork = assignments.value.some(a => a.course_id === courseId);
@@ -128,21 +136,24 @@ function ClassGrade({ courseId }: { courseId: string }) {
       </div>
 
       <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
-        <div class={'big-grade' + (r.percent == null ? ' none' : '')}>
-          <span class="letter">{r.letter ?? (r.percent == null ? 'No grade yet' : '–')}</span>
-          {r.percent != null && <span class="pc num" data-count>{pct(r.percent, 2)}</span>}
+        <div class={'big-grade' + (shown.percent == null ? ' none' : '')}>
+          <span class="letter">{shown.letter ?? (shown.percent == null ? 'No grade yet' : '–')}</span>
+          {shown.percent != null && <span class="pc num" data-count>{pct(shown.percent, 2)}</span>}
+          {g.tree && shown.label && <span class="gh-period">{shown.label}</span>}
         </div>
-        {g.skills ? <SkillsSummary sk={g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={r.percent!} />}
-        {r.warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
+        {g.skills ? <SkillsSummary sk={g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
+        {(g.tree ? g.flat : r).warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
         <SetupLine su={su} onUpload={() => setReading(true)} />
       </div>
 
+      {g.tree && <PeriodBreakdown g={g} view={vk} onView={setView} onEdit={() => setPolicyOpen(true)} />}
+
       {g.skills ? <SkillCards courseId={courseId} onAdd={() => setAdding(true)} />
         : g.engine.method === 'standards' ? <KindGroups r={r} color={courseColor(c.id)} />
-        : <Categories r={r} st={st} color={courseColor(c.id)} />}
+        : <Categories r={r} st={rst} color={courseColor(c.id)} title={g.tree ? (vk === 'all' ? 'Whole year' : vNode?.name) : undefined} />}
 
       {!g.skills && <section class="section">
-        <div class="section-head"><h2>Every grade</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
+        <div class="section-head"><h2>Every grade{g.tree && <span class="faint"> · {vk === 'all' ? 'whole year' : vNode?.name}</span>}</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
         {!items.length ? <Empty title={hasWork ? 'Nothing graded yet' : 'No work in Classroom yet'}>{hasWork ? 'Grades show up here as your teacher enters them in Classroom.' : 'Assignments show up here when your teacher posts them, or when Inklein finds them in the syllabus.'}</Empty> : (
           <div class="card" style={{ overflow: 'hidden' }}>
             <table class="tbl">
@@ -169,7 +180,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
         )}
       </section>}
 
-      {!g.skills && r.percent != null && <WhatIf courseId={courseId} />}
+      {!g.skills && shown.percent != null && <WhatIf courseId={courseId} />}
 
       {!g.skills && <details class="calc">
         <summary><Icon name="chevron" />Show the math</summary>
@@ -215,14 +226,50 @@ function Standing({ st, percent }: { st: St; percent: number }) {
   );
 }
 
+/**
+ * A class's grading periods, folded away until opened: the year, each semester and quarter with its grade and how
+ * much it counts. Picking a quarter shows its categories and grades below. Weights live in "Change how it's graded".
+ */
+function PeriodBreakdown({ g, view, onView, onEdit }: { g: CourseGrade; view: string | null; onView: (k: string) => void; onEdit: () => void }) {
+  const t = g.tree!;
+  const row = (n: NodeResult, depth: number): preact.JSX.Element => {
+    const leaf = !n.children.length, on = leaf && view === n.key;
+    const share = n.share != null ? `${fmt(n.share * 100, 1)}%` : n.weight != null ? `${fmt(n.weight)}%` : '';
+    const body = <>
+      <span class="pb-name">{n.name}{n.current && <i class="pb-now">Now</i>}{n.upcoming && <i class="pb-soon">Ahead</i>}</span>
+      <span class="pb-w faint" title={n.key === 'year' ? '' : 'Share of the level above it'}>{n.key === 'year' ? '' : share}</span>
+      <span class="pb-g num">{n.percent != null ? <><b>{n.letter ?? ''}</b> {pct(n.percent, 2)}</> : <span class="faint">No grades</span>}</span>
+    </>;
+    return <Fragment key={n.key}>
+      {leaf ? <button class={'pb-row leaf' + (on ? ' on' : '')} style={{ '--d': depth }} aria-pressed={on} onClick={() => onView(n.key)}>{body}</button>
+        : <div class={'pb-row' + (n.key === 'year' ? ' year' : '')} style={{ '--d': depth }}>{body}</div>}
+      {n.children.map(c => row(c, depth + 1))}
+    </Fragment>;
+  };
+  const explain = [t.res.year, ...t.res.year.children].flatMap(n => n.explanation.filter(x => x.includes('=') || x.includes('no grades yet') || x.includes('equally') || x.includes('left over')));
+  return (
+    <details class="card periods">
+      <summary><Icon name="chevron" /><span class="grow"><b>Grading periods</b><span class="small muted"> {t.res.year.percent != null ? `Year ${pct(t.res.year.percent, 2)}` : 'No grades yet'}</span></span></summary>
+      <div class="pb">
+        {row(t.res.year, 0)}
+        <button class={'pb-row leaf all' + (view === 'all' ? ' on' : '')} aria-pressed={view === 'all'} onClick={() => onView('all')}><span class="pb-name">Every grade this year, together</span><span /><span class="pb-g num">{g.flat.percent != null ? pct(g.flat.percent, 2) : ''}</span></button>
+      </div>
+      {explain.length > 0 && <div class="pb-math small muted">{explain.map((x, i) => <p key={i}>{x}</p>)}</div>}
+      {t.res.unplaced.length > 0 && <p class="small" style={{ color: 'var(--warn)' }}>{t.res.unplaced.length === 1 ? `"${t.res.unplaced[0].title}" isn't in any grading period.` : `${t.res.unplaced.length} graded items aren't in any grading period.`} Open {t.res.unplaced.length === 1 ? 'it' : 'one'} to choose a period.</p>}
+      {t.res.warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)' }}>{w}</p>)}
+      <button class="link small" onClick={onEdit}>Change grading periods or weights</button>
+    </details>
+  );
+}
+
 /** Each category as a bar (50–100%), with the class's cutoffs marked. */
-function Categories({ r, st, color }: { r: Result; st: St | null; color: string }) {
+function Categories({ r, st, color, title }: { r: Result; st: St | null; color: string; title?: string }) {
   const cats = r.categories.filter(c => c.id && (c.counted || c.weight));
   if (!cats.length || (r.method !== 'weighted' && r.method !== 'standards')) return null;
   const x = (v: number) => Math.max(0, Math.min(100, (v - 50) * 2));
   return (
     <section class="section">
-      <div class="section-head"><h2>{r.method === 'standards' ? 'Summative and formative' : 'Categories'}</h2></div>
+      <div class="section-head"><h2>{r.method === 'standards' ? 'Summative and formative' : 'Categories'}{title && <span class="faint"> · {title}</span>}</h2></div>
       <div class="cats card pad" style={{ '--c': color }}>
         {cats.map(c => (
           <div key={c.id} class="cat">
@@ -300,12 +347,17 @@ function WhatIf({ courseId }: { courseId: string }) {
   const made = mode === 'made';
   const it = made ? null : pending.find(p => p.id === pick) ?? null;
   const max = made ? poss : (it?.possible ?? 100);
+  // A made-up score is dated today, so in a class with grading periods it lands in the current one.
   const items: Item[] = score == null ? g.items
-    : made ? [...g.items, { id: 'x', title: 'Made-up', categoryId: (usesCats ? cat : null) || null, date: null, state: 'graded', earned: score, possible: poss, hypothetical: true }]
+    : made ? [...g.items, { id: 'x', title: 'Made-up', categoryId: (usesCats ? cat : null) || null, date: today.value, state: 'graded', earned: score, possible: poss, hypothetical: true }]
     : g.items.map(i => (i.id === pick ? { ...i, state: 'graded' as const, earned: score, hypothetical: true } : i));
-  const sim = score != null ? calculate(g.engine, items) : null;
-  const keep = g.result.letter ? g.engine.scale.find(s => s.letter === g.result.letter) : null;
-  const need = keep && (it || made) ? scoreNeeded(g.engine, it ? g.items.filter(x => x.id !== it.id) : g.items, keep.min, { categoryId: it ? it.categoryId : (usesCats ? cat : null) || null, possible: max }) : null;
+  const sim = score != null ? g.simulate(items) : null;
+  const base = g.shown;
+  // "What keeps your letter" is worked out where the work lands: the current grading period in a class that has them.
+  const keepLetter = g.tree ? g.result.letter : base.letter;
+  const keep = keepLetter ? g.engine.scale.find(s => s.letter === keepLetter) : null;
+  const where = g.tree && g.tree.focus ? findNode(g.tree.res.year, g.tree.focus)?.name : null;
+  const need = keep && (it || made) ? scoreNeeded(g.engine, it ? g.scope.filter(x => x.id !== it.id) : g.scope, keep.min, { categoryId: it ? it.categoryId : (usesCats ? cat : null) || null, possible: max }) : null;
   const set = (n: number | null) => setScore(n == null || Number.isNaN(n) ? null : Math.max(0, Math.min(max * 1.5, n)));
   const catName = (id: string) => cats.find(c => c.id === id)?.name ?? '';
 
@@ -335,10 +387,10 @@ function WhatIf({ courseId }: { courseId: string }) {
             <input class="input num wi-in" type="number" min={0} step="any" value={score ?? ''} placeholder="–" aria-label="Score" onInput={e => { const x = (e.target as HTMLInputElement).value; set(x === '' ? null : Number(x)); }} />
             <span class="faint num">/ {num(max)}</span></div>
           <input type="range" class={'range' + (score == null ? ' unset' : '')} min={0} max={max} step={max > 20 ? 1 : 0.5} value={score ?? max} aria-label="Slide a score" onInput={e => set(Number((e.target as HTMLInputElement).value))} />
-          {need && keep && <small class="faint">{need.status === 'already' ? `Your ${keep.letter} is safe whatever you get.` : need.status === 'impossible' ? `This alone can't hold your ${keep.letter}.` : `${fmt(need.earned)}/${num(max)} or better keeps your ${keep.letter}.`}</small>}
+          {need && keep && <small class="faint">{need.status === 'already' ? `Your ${keep.letter}${where ? ` in ${where}` : ''} is safe whatever you get.` : need.status === 'impossible' ? `This alone can't hold your ${keep.letter}${where ? ` in ${where}` : ''}.` : `${fmt(need.earned)}/${num(max)} or better keeps your ${keep.letter}${where ? ` in ${where}` : ''}.`}</small>}
         </div>
         <div class={'wi-result' + (sim ? ' on' : '')}>
-          {sim ? <>Grade would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{g.result.percent != null && sim.percent != null && <span class={sim.percent >= g.result.percent ? 'trend up' : 'trend down'}> {sim.percent >= g.result.percent ? '▲' : '▼'} {Math.abs(sim.percent - g.result.percent).toFixed(2)}</span>}</> : 'Slide or type a score to see the grade.'}
+          {sim ? <>{g.tree && base.label ? `${base.label} grade` : 'Grade'} would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{base.percent != null && sim.percent != null && <span class={sim.percent >= base.percent ? 'trend up' : 'trend down'}> {sim.percent >= base.percent ? '▲' : '▼'} {Math.abs(sim.percent - base.percent).toFixed(2)}</span>}</> : 'Slide or type a score to see the grade.'}
         </div>
       </div>
     </section>

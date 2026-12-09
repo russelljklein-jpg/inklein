@@ -53,6 +53,8 @@ export interface Policy {
   document_url: string | null; notes: string | null; updated_at: string;
   /** Department standards system, when method is 'skills'. */
   skill_system?: 'bio' | 'language' | null;
+  /** The class's own grading periods (core/periods.ts PeriodTree). Null: graded over the whole year. */
+  periods?: unknown;
 }
 
 export interface Category {
@@ -75,6 +77,8 @@ export interface Assignment {
   last_synced_at: string | null; source_updated_at: string | null;
   /** For work read from a document: where the deadline's time came from. 'unknown' means the date only, and the student is asked. */
   due_time_source?: 'doc' | 'class' | 'unknown' | 'student' | null; reviewed_at?: string | null;
+  /** The grading period (a leaf key in the class's tree) chosen for this work. Null: placed by its date. */
+  period_key?: string | null;
 }
 
 export interface Grade {

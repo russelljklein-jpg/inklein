@@ -1,0 +1,314 @@
+/**
+ * Grading periods inside a class: quarters inside semesters inside the year, each with an optional weight.
+ *
+ *   Year = Semester 1 × 45% + Semester 2 × 55%
+ *   Semester 1 = Quarter 1 × 45% + Quarter 2 × 55%   (an exam can be a third part)
+ *
+ * The tree is optional and per class: a class without one is graded over the whole year, exactly as before.
+ * Leaves (a quarter, an exam) hold work: by explicit choice first, then by date. A parent's grade is the weighted
+ * average of the children that have grades; a child with nothing graded yet is left out and the rest are scaled
+ * up, and the explanation says so. Pure: no I/O, no clock.
+ */
+import { calculate, fmt, letterFor, type Item, type Policy, type Result } from './grades.ts';
+
+export interface PeriodNode {
+  /** Stable within the class (q1, s1, s1x). Assignments point at a leaf by this key. */
+  key: string;
+  name: string;
+  /** Percent of the parent. Null: share equally with the other unweighted siblings. */
+  weight: number | null;
+  /** A school grading period (by name) whose dates this leaf uses, e.g. "Q1". */
+  ref?: string | null;
+  /** Dates of its own (YYYY-MM-DD), used when there's no school period to borrow from or to override it. */
+  start?: string | null;
+  end?: string | null;
+  /** An exam or other part with no dates of its own: work lands here only when chosen or clearly an exam. */
+  exam?: boolean;
+  children?: PeriodNode[];
+}
+
+export interface PeriodTree {
+  preset: PresetId;
+  nodes: PeriodNode[];
+  /** Which grade the class shows first: the current top-level period (a semester), the current leaf (a quarter) or the year. */
+  primary?: 'top' | 'leaf' | 'year';
+}
+
+export interface SchoolPeriod { name: string; starts_on: string; ends_on: string }
+
+export type PresetId = 'none' | 'quarters' | 'semesters' | 'semesters-quarters' | 'trimesters' | 'packer' | 'custom';
+
+/** Ready-made structures. Weights are equal unless the student changes them; dates come from the school calendar. */
+export const PRESETS: { id: PresetId; name: string; blurb: string; tree: () => PeriodNode[] }[] = [
+  { id: 'none', name: 'Whole year', blurb: 'One grade for the year. No grading periods.', tree: () => [] },
+  { id: 'semesters-quarters', name: 'Semesters with quarters', blurb: 'Two quarters make each semester; two semesters make the year.', tree: () => [
+    { key: 's1', name: 'Semester 1', weight: 50, children: [{ key: 'q1', name: 'Quarter 1', weight: 50, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 50, ref: 'Q2' }] },
+    { key: 's2', name: 'Semester 2', weight: 50, children: [{ key: 'q3', name: 'Quarter 3', weight: 50, ref: 'Q3' }, { key: 'q4', name: 'Quarter 4', weight: 50, ref: 'Q4' }] },
+  ] },
+  { id: 'quarters', name: 'Quarters', blurb: 'Four quarters make the year.', tree: () => ['1', '2', '3', '4'].map(n => ({ key: 'q' + n, name: 'Quarter ' + n, weight: 25, ref: 'Q' + n })) },
+  { id: 'semesters', name: 'Semesters', blurb: 'Two semesters make the year.', tree: () => ['1', '2'].map(n => ({ key: 's' + n, name: 'Semester ' + n, weight: 50, ref: 'S' + n })) },
+  { id: 'trimesters', name: 'Trimesters', blurb: 'Three trimesters make the year.', tree: () => ['1', '2', '3'].map(n => ({ key: 't' + n, name: 'Trimester ' + n, weight: null, ref: 'T' + n })) },
+  { id: 'packer', name: 'Packer', blurb: "Packer's quarters and semesters, with the school's dates filled in.", tree: () => [
+    { key: 's1', name: 'Semester 1', weight: 50, children: [{ key: 'q1', name: 'Quarter 1', weight: 50, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 50, ref: 'Q2' }] },
+    { key: 's2', name: 'Semester 2', weight: 50, children: [{ key: 'q3', name: 'Quarter 3', weight: 50, ref: 'Q3' }, { key: 'q4', name: 'Quarter 4', weight: 50, ref: 'Q4' }] },
+  ] },
+];
+
+export function presetTree(id: PresetId): PeriodTree { return { preset: id, nodes: PRESETS.find(p => p.id === id)?.tree() ?? [] }; }
+
+// ---------------------------------------------------------------------------
+// Shape checks
+// ---------------------------------------------------------------------------
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const KEY = /^[a-z0-9_-]{1,24}$/;
+
+/** Checks and tidies a stored tree. Returns null for anything that isn't a usable tree, so a bad row never breaks a grade. */
+export function cleanTree(raw: unknown): PeriodTree | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const keys = new Set<string>();
+  const node = (x: unknown, depth: number): PeriodNode | null => {
+    if (!x || typeof x !== 'object' || depth > 3) return null;
+    const o = x as Record<string, unknown>;
+    const key = typeof o.key === 'string' && KEY.test(o.key) && !keys.has(o.key) ? o.key : null;
+    const name = typeof o.name === 'string' ? o.name.trim().slice(0, 40) : '';
+    if (!key || !name) return null;
+    keys.add(key);
+    const w = typeof o.weight === 'number' && Number.isFinite(o.weight) && o.weight >= 0 && o.weight <= 100 ? o.weight : null;
+    const kids = Array.isArray(o.children) ? o.children.map(c => node(c, depth + 1)).filter((c): c is PeriodNode => !!c) : [];
+    const out: PeriodNode = { key, name, weight: w };
+    if (typeof o.ref === 'string' && o.ref.trim()) out.ref = o.ref.trim().slice(0, 40);
+    if (typeof o.start === 'string' && DATE.test(o.start)) out.start = o.start;
+    if (typeof o.end === 'string' && DATE.test(o.end)) out.end = o.end;
+    if (o.exam === true && !kids.length) out.exam = true;
+    if (kids.length) out.children = kids;
+    return out;
+  };
+  const nodes = Array.isArray(r.nodes) ? r.nodes.map(n => node(n, 1)).filter((n): n is PeriodNode => !!n) : [];
+  const preset = PRESETS.some(p => p.id === r.preset) ? r.preset as PresetId : 'custom';
+  const primary = r.primary === 'leaf' || r.primary === 'year' ? r.primary : 'top';
+  return { preset, nodes, primary };
+}
+
+/** Problems worth telling the student about: weights that don't add to 100, leaves without dates, overlapping dates. */
+export function treeWarnings(tree: PeriodTree, school: SchoolPeriod[]): string[] {
+  const out: string[] = [];
+  const check = (siblings: PeriodNode[], parent: string) => {
+    const set = siblings.filter(n => n.weight != null);
+    if (set.length && set.length === siblings.length) {
+      const total = set.reduce((a, n) => a + (n.weight ?? 0), 0);
+      if (Math.abs(total - 100) > 0.01) out.push(`The parts of ${parent} add up to ${fmt(total)}%, not 100%. Inklein scales them to 100%.`);
+    }
+    for (const n of siblings) if (n.children?.length) check(n.children, n.name);
+  };
+  check(tree.nodes, 'the year');
+  const spans = leaves(tree).map(l => ({ l, s: spanOf(l, school) })).filter(x => !x.l.exam);
+  for (const { l, s } of spans) if (!s) out.push(`${l.name} has no dates yet, so work can't be placed in it by date.`);
+  const dated = spans.filter(x => x.s).sort((a, b) => a.s!.start.localeCompare(b.s!.start));
+  for (let i = 1; i < dated.length; i++) if (dated[i].s!.start <= dated[i - 1].s!.end) out.push(`${dated[i - 1].l.name} and ${dated[i].l.name} overlap.`);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Dates and placing work
+// ---------------------------------------------------------------------------
+
+export function leaves(tree: PeriodTree | null): PeriodNode[] {
+  const out: PeriodNode[] = [];
+  const walk = (ns: PeriodNode[]) => { for (const n of ns) n.children?.length ? walk(n.children) : out.push(n); };
+  if (tree) walk(tree.nodes);
+  return out;
+}
+
+/** A leaf's dates: its own, else its school period's. Null when it has neither. */
+export function spanOf(n: PeriodNode, school: SchoolPeriod[]): { start: string; end: string } | null {
+  const ref = n.ref ? school.find(p => p.name.toLowerCase() === n.ref!.toLowerCase()) : null;
+  const start = n.start ?? ref?.starts_on ?? null, end = n.end ?? ref?.ends_on ?? null;
+  return start && end && end >= start ? { start, end } : null;
+}
+
+/** A parent's dates: from its first child's start to its last child's end. */
+export function nodeSpan(n: PeriodNode, school: SchoolPeriod[]): { start: string; end: string } | null {
+  if (!n.children?.length) return spanOf(n, school);
+  const s = n.children.map(c => nodeSpan(c, school)).filter((x): x is { start: string; end: string } => !!x);
+  if (!s.length) return null;
+  return { start: s.map(x => x.start).sort()[0], end: s.map(x => x.end).sort().reverse()[0] };
+}
+
+const EXAM = /\b(final|midterm|mid-term|semester|cumulative)\s+(exam|examination|assessment|test)\b|\bexam\b/i;
+
+export interface Placement { key: string | null; how: 'chosen' | 'date' | 'exam' | 'none'; reason: string | null }
+
+/**
+ * Which leaf an item belongs to. A choice the student (or a course document) made wins; then an exam leaf takes
+ * work that is clearly that exam and falls inside its parent's dates; then the date decides. No date, no guess.
+ */
+export function place(item: { title: string; date: string | null }, chosen: string | null | undefined, tree: PeriodTree, school: SchoolPeriod[]): Placement {
+  const ls = leaves(tree);
+  if (chosen && ls.some(l => l.key === chosen)) return { key: chosen, how: 'chosen', reason: null };
+  const day = item.date?.slice(0, 10) ?? null;
+  if (!day) return { key: null, how: 'none', reason: 'No due date, so it isn\'t in a grading period. Choose one for it.' };
+  // An exam part of a semester: "Semester 1 final exam" dated inside Semester 1.
+  if (EXAM.test(item.title)) {
+    const walk = (ns: PeriodNode[]): string | null => {
+      for (const n of ns) {
+        if (!n.children?.length) continue;
+        const exam = n.children.find(c => c.exam && !c.children?.length);
+        const span = nodeSpan(n, school);
+        if (exam && span && day >= span.start && day <= addDays(span.end, 14)) return exam.key;
+        const inner = walk(n.children); if (inner) return inner;
+      }
+      return null;
+    };
+    const k = walk(tree.nodes);
+    if (k) return { key: k, how: 'exam', reason: null };
+  }
+  for (const l of ls) {
+    if (l.exam) continue;
+    const s = spanOf(l, school);
+    if (s && day >= s.start && day <= s.end) return { key: l.key, how: 'date', reason: null };
+  }
+  return { key: null, how: 'none', reason: 'Its date is outside every grading period. Choose one for it, or check the period dates.' };
+}
+
+function addDays(d: string, n: number): string { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+
+// ---------------------------------------------------------------------------
+// Grades at every level
+// ---------------------------------------------------------------------------
+
+export interface NodeResult {
+  key: string;
+  name: string;
+  /** The weight as set (percent of the parent), or null when the siblings share equally. */
+  weight: number | null;
+  /** The share of its parent actually used (0-1), after leaving out parts with no grades. Null if left out. */
+  share: number | null;
+  percent: number | null;
+  letter: string | null;
+  span: { start: string; end: string } | null;
+  /** Today falls inside it. */
+  current: boolean;
+  /** Its dates are still ahead. */
+  upcoming: boolean;
+  exam: boolean;
+  children: NodeResult[];
+  /** The leaf's own calculation (categories, items); null for parents. */
+  result: Result | null;
+  explanation: string[];
+  graded: number;
+  hasHypothetical: boolean;
+}
+
+export interface TreeResult {
+  year: NodeResult;
+  /** The grade a class shows first, per the tree's `primary`. */
+  primary: NodeResult;
+  /** Where each item landed. */
+  placements: Map<string, Placement>;
+  /** Items no period could take (no date, or outside every period). */
+  unplaced: { id: string; title: string; reason: string }[];
+  warnings: string[];
+}
+
+/**
+ * Every level of a class's grade. `chosen` maps item id → leaf key for work placed by hand. Each leaf is graded
+ * with the class's own policy (categories, drops, missing-work rule) over just its work; parents combine children.
+ */
+export function calculateTree(policy: Policy, items: Item[], tree: PeriodTree, school: SchoolPeriod[], today: string, chosen: Map<string, string | null> = new Map()): TreeResult {
+  const placements = new Map<string, Placement>();
+  const byLeaf = new Map<string, Item[]>();
+  const unplaced: TreeResult['unplaced'] = [];
+  for (const it of items) {
+    const p = place({ title: it.title, date: it.date }, chosen.get(it.id), tree, school);
+    placements.set(it.id, p);
+    if (p.key) { const list = byLeaf.get(p.key) ?? []; list.push(it); byLeaf.set(p.key, list); }
+    else if (it.state !== 'ungraded' || it.hypothetical) unplaced.push({ id: it.id, title: it.title, reason: p.reason ?? '' });
+  }
+
+  const build = (n: PeriodNode): NodeResult => {
+    const span = nodeSpan(n, school);
+    const base = { key: n.key, name: n.name, weight: n.weight, share: null, span, current: !!span && today >= span.start && today <= span.end, upcoming: !!span && today < span.start, exam: !!n.exam };
+    if (!n.children?.length) {
+      const its = byLeaf.get(n.key) ?? [];
+      const result = calculate(policy, its);
+      const graded = result.items.filter(i => i.status === 'counted' && i.state === 'graded').length;
+      return { ...base, percent: result.percent, letter: result.letter, children: [], result, explanation: result.explanation, graded, hasHypothetical: result.hasHypothetical };
+    }
+    const kids = n.children.map(build);
+    return { ...base, ...combine(kids, policy, n.name), children: kids, result: null };
+  };
+
+  const kids = tree.nodes.map(build);
+  const year: NodeResult = { key: 'year', name: 'Year', weight: null, share: null, span: null, current: true, upcoming: false, exam: false, children: kids, result: null, ...combine(kids, policy, 'The year') };
+  const pickPrimary = (): NodeResult => {
+    const mode = tree.primary ?? 'top';
+    if (mode === 'year' || !kids.length) return year;
+    const top = kids.find(k => k.current) ?? [...kids].reverse().find(k => k.percent != null) ?? kids[0];
+    if (mode === 'top') return top;
+    let cur = top;
+    while (cur.children.length) cur = cur.children.find(k => k.current) ?? [...cur.children].reverse().find(k => k.percent != null) ?? cur.children[0];
+    return cur;
+  };
+  return { year, primary: pickPrimary(), placements, unplaced, warnings: treeWarnings(tree, school) };
+}
+
+/** A parent's grade from its children: weights as set, or equal shares, scaled over the children that have a grade. */
+function combine(kids: NodeResult[], policy: Policy, name: string): Pick<NodeResult, 'percent' | 'letter' | 'explanation' | 'graded' | 'hasHypothetical'> {
+  const withGrade = kids.filter(k => k.percent != null);
+  const explanation: string[] = [];
+  const graded = kids.reduce((a, k) => a + k.graded, 0);
+  const hasHypothetical = kids.some(k => k.hasHypothetical);
+  if (!withGrade.length) {
+    for (const k of kids) k.share = null;
+    return { percent: null, letter: null, explanation: [`${name} has no grades yet.`], graded, hasHypothetical };
+  }
+  // Weights as set; parts without one share what's left over (or share equally when none has a weight).
+  const allSet = kids.every(k => k.weight != null), noneSet = kids.every(k => k.weight == null);
+  const setTotal = kids.reduce((a, k) => a + (k.weight ?? 0), 0);
+  const unset = kids.filter(k => k.weight == null).length;
+  const eff = (k: NodeResult) => noneSet ? 1 : k.weight != null ? k.weight : Math.max(0, 100 - setTotal) / unset;
+  const total = withGrade.reduce((a, k) => a + eff(k), 0);
+  if (total <= 0) {
+    for (const k of kids) k.share = null;
+    return { percent: null, letter: null, explanation: [`Every part of ${name.toLowerCase()} has a weight of 0%.`], graded, hasHypothetical };
+  }
+  let pct = 0;
+  for (const k of kids) {
+    k.share = k.percent != null ? eff(k) / total : null;
+    if (k.percent != null) pct += k.percent * k.share!;
+  }
+  pct = Math.round(pct * 1e9) / 1e9;
+  const parts = withGrade.map(k => `${k.name} ${fmt(k.percent, 2)}% × ${fmt((k.share ?? 0) * 100, 2)}%`);
+  explanation.push(`${name} = ${parts.join(' + ')} = ${fmt(pct, 2)}%.`);
+  const missing = kids.filter(k => k.percent == null && eff(k) > 0);
+  if (missing.length) {
+    const names = missing.map(k => k.name);
+    explanation.push(`${names.join(' and ')} ${names.length === 1 ? 'has' : 'have'} no grades yet, so ${names.length === 1 ? 'it is' : 'they are'} left out and the rest ${withGrade.length === 1 ? 'counts' : 'count'} for all of ${name.toLowerCase()} for now.`);
+  }
+  if (noneSet && kids.length > 1) explanation.push('Its parts count equally.');
+  else if (!allSet) explanation.push(`Parts without a weight share the ${fmt(Math.max(0, 100 - setTotal))}% left over.`);
+  const row = letterFor(pct, policy.scale, policy.roundTo);
+  return { percent: pct, letter: row?.letter ?? null, explanation, graded, hasHypothetical };
+}
+
+/** Find a node by key anywhere in a result tree. */
+export function findNode(root: NodeResult, key: string): NodeResult | null {
+  if (root.key === key) return root;
+  for (const c of root.children) { const f = findNode(c, key); if (f) return f; }
+  return null;
+}
+
+/** The path of names to a leaf, for labels: "Semester 1 · Quarter 2". */
+export function pathTo(tree: PeriodTree, key: string): string[] {
+  const walk = (ns: PeriodNode[], trail: string[]): string[] | null => {
+    for (const n of ns) {
+      const t = [...trail, n.name];
+      if (n.key === key) return t;
+      if (n.children) { const r = walk(n.children, t); if (r) return r; }
+    }
+    return null;
+  };
+  return walk(tree.nodes, []) ?? [];
+}

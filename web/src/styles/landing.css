@@ -12,8 +12,7 @@
 .lp-signin { background: var(--ink); color: var(--bg); }
 .lp-signin:hover { background: color-mix(in oklab, var(--ink) 82%, var(--bg)); }
 
-.lp-hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: clamp(28px, 5vw, 72px); align-items: center;
-  max-width: 1180px; margin: 0 auto; padding: clamp(36px, 8vh, 96px) var(--page-x) clamp(40px, 8vh, 88px); }
+.lp-hero { max-width: 760px; margin: 0 auto; padding: clamp(40px, 10vh, 120px) var(--page-x) clamp(48px, 10vh, 110px); }
 .lp-hero-text { display: grid; gap: 22px; justify-items: start; }
 .lp-mark .ik-mark { height: 46px; width: auto; }
 .lp h1 { font: var(--display-weight) clamp(40px, 6.2vw, 74px)/.98 var(--font-display); letter-spacing: var(--display-tracking); max-width: 15ch; }
@@ -22,57 +21,19 @@
 .lp-google { padding: 0 26px; min-width: 240px; }
 .lp-demo { min-height: 50px; padding: 0 22px; font-size: var(--t-md); }
 
-.lp-preview { position: relative; display: grid; gap: 14px; padding: 18px; border-radius: calc(var(--r-lg) + 8px);
-  background: linear-gradient(150deg, color-mix(in oklab, var(--accent) 16%, var(--surface-2)), var(--surface-2) 60%);
-  box-shadow: inset 0 0 0 1px var(--line); }
-.lp-pv-card { background: var(--surface-solid, var(--surface)); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line); display: grid; gap: 10px; }
-.lp-pv-head { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--t-sm); }
-.lp-pv-head b { font: var(--display-weight) 20px/1 var(--font-display); letter-spacing: var(--display-tracking); }
-.lp-pv-head span { color: var(--ink-3); font-weight: 600; }
-.lp-pv-row { display: grid; grid-template-columns: 4px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-.lp-pv-row i { align-self: stretch; border-radius: 4px; }
-.lp-pv-t { display: grid; font-weight: 600; font-size: var(--t-sm); }
-.lp-pv-t small { color: var(--ink-3); font-weight: 500; font-size: var(--t-xs); }
-.lp-pv-d { font-size: var(--t-xs); color: var(--ink-2); font-weight: 600; }
-.lp-pv-num { font: var(--display-weight) 56px/1 var(--font-display); letter-spacing: var(--display-tracking); color: var(--accent-text); }
-.lp-pv-num small { font-size: .45em; margin-left: 2px; color: var(--ink-3); }
-.lp-pv-bars { display: flex; gap: 4px; font-size: 11px; font-weight: 650; }
-.lp-pv-bars span { padding: 6px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-pv-bars span + span { background: var(--sunk); color: var(--ink-2); }
+/* About: required by Google's verification (what Inklein does, how it uses Google data), kept quiet. */
+.lp-about { max-width: 760px; margin: 0 auto; padding: 28px var(--page-x) 40px; border-top: 1px solid var(--line); display: grid; gap: 12px;
+  color: var(--ink-2); font-size: var(--t-sm); line-height: 1.6; }
+.lp-about h2 { font-size: var(--t-md); font-weight: 700; color: var(--ink); }
+.lp-about h3 { font-size: var(--t-sm); font-weight: 700; color: var(--ink); margin-top: 8px; }
+.lp-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.lp-list b { color: var(--ink); font-weight: 650; }
+.lp-limited { font-size: var(--t-xs); color: var(--ink-3); }
 
-.lp-section { max-width: 1180px; margin: 0 auto; padding: clamp(36px, 7vh, 80px) var(--page-x); display: grid; gap: 22px; }
-.lp-h2 { font: var(--display-weight) clamp(30px, 3.6vw, 46px)/1.02 var(--font-display); letter-spacing: var(--display-tracking); }
-.lp-sub { color: var(--ink-2); max-width: 64ch; }
-.lp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.lp-card { background: var(--surface); border-radius: var(--r); padding: 20px; display: grid; gap: 8px; align-content: start; box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
-.lp-card h3 { font-size: var(--t-lg); font-weight: 700; letter-spacing: -.01em; }
-.lp-card p { color: var(--ink-2); font-size: var(--t-sm); line-height: 1.55; }
-.lp-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 4px; }
-
-.lp-data { border-top: 1px solid var(--line); }
-.lp-dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.lp-dl > div { background: var(--surface); border-radius: var(--r); padding: 18px 20px; box-shadow: inset 0 0 0 1px var(--line); }
-.lp-dl dt { font-weight: 700; margin-bottom: 6px; }
-.lp-dl dd { margin: 0; color: var(--ink-2); font-size: var(--t-sm); line-height: 1.55; }
-.lp-promises { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.lp-promises li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-2); }
-.lp-promises svg { color: var(--accent-text); margin-top: 2px; }
-.lp-limited { font-size: var(--t-sm); color: var(--ink-2); max-width: 80ch; padding: 14px 16px; border-radius: var(--r-sm); background: var(--sunk); }
-
-.lp-end { text-align: left; border-top: 1px solid var(--line); }
-.lp-foot { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; padding: 28px var(--page-x) max(28px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--t-sm); }
+.lp-foot { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; padding: 24px var(--page-x) max(24px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--t-xs); }
 .lp-foot a { color: var(--ink-2); }
 
-@media (max-width: 900px) {
-  .lp-hero { grid-template-columns: 1fr; }
-  .lp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 620px) {
-  .lp-nav a:not(:last-of-type) { display: none; }
-  .lp-grid, .lp-dl { grid-template-columns: 1fr; }
-  .lp-google { width: 100%; min-width: 0; }
-  .lp-cta { width: 100%; }
-  .lp-demo { width: 100%; }
-  .lp-preview { padding: 12px; }
+  .lp-google, .lp-demo, .lp-cta { width: 100%; min-width: 0; }
 }

@@ -51,7 +51,7 @@ export function Dashboard() {
     grades: () => (
       <section class="card widget">
         <div class="w-head"><h3>Grades</h3>{gpa.value && profile.value?.prefs?.showGpa !== false && <span class="small"><b>{gpa.value.value.toFixed(2)}</b> GPA</span>}</div>
-        {visibleCourses.value.map(c => { const g = courseGrades.value.get(c.id)!.result; return (
+        {visibleCourses.value.map(c => { const g = courseGrades.value.get(c.id)!.shown; return (
           <a key={c.id} class="w-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id) }}><span class="grow"><b>{courseName(c)}</b></span><span class="small muted">{g.percent != null ? g.percent.toFixed(1) + '%' : ''}</span><b class="w-letter">{g.letter ?? '–'}</b></a>); })}
       </section>
     ),
