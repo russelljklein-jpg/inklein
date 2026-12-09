@@ -644,3 +644,14 @@ details.fine[open] > summary { margin-bottom: 8px; }
 .pb-g b { margin-right: 4px; }
 .pb-math { display: grid; gap: 4px; }
 @media (max-width: 520px) { .pb-row { grid-template-columns: 1fr 48px 96px; } }
+
+/* Grading periods editor (class grading settings) */
+.pe-tree { display: grid; border-top: 1px solid var(--line); }
+.pe-row { display: flex; align-items: center; gap: 10px; padding: 8px 0 8px calc(var(--d, 0) * 18px); border-bottom: 1px solid var(--line); }
+.pe-name { flex: 1; min-width: 0; font-weight: 600; font-size: var(--t-sm); }
+.pe-name small { font-weight: 400; }
+.pe-w { display: flex; align-items: center; gap: 6px; flex: none; font-size: var(--t-xs); }
+.pe-w .input { width: 72px; height: 34px; text-align: right; }
+.pe-dates { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 8px calc(var(--d, 0) * 18px); border-bottom: 1px solid var(--line); }
+.pe-dates .input { width: auto; flex: 1 1 130px; height: 34px; max-width: 170px; }
+@media (max-width: 520px) { .pe-w span { display: none; } }

@@ -27,10 +27,10 @@ import { aiCapped, aiCount, askAI, docxText, GeminiBusy, GeminiRejected, pdfText
 import { googleFileOf } from './core/paste.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
-import { cleanTree, leaves, spanOf, type PeriodTree } from './core/periods.ts';
+import { cleanTree, leaves, spanOf, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
 import {
-  APPLY_AT, combineGrading, combineWork, gradingSig, localGrading, localWork, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
+  APPLY_AT, combineGrading, combineWork, deptSystemOf, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
   rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
 } from './core/coursedocs.ts';
 
@@ -247,12 +247,16 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const name = keepTitle(doc.title, w.name) ?? 'Course document';
   const yearStart = schoolYearOf(name, text);
   const unit = unitOfTitle(name);
-  const localG = text && wantGrading ? localGrading(text) : null;
+  const localG0 = text && wantGrading ? localGrading(text) : null;
+  const localP = text && wantGrading ? localPeriods(text) : null;
+  const localG = localG0 ? { ...localG0, periods: localP } : null;
+  // Quarter and semester weighting the reader couldn't follow is worth a read by the reading service.
+  const wantPeriods = !!text && wantGrading && !localP && mentionsPeriodWeights(text);
   const localW = text && wantWork ? localWork(text, day, yearStart, unit) : [];
 
   // The reading service, when Inklein's own readers can't settle it: grading it couldn't read exactly, or any dated work.
   let aiG: Grading | null = null, aiW: ReturnType<typeof normalizeWork> | null = null, aiOk = false, waiting = false;
-  const needAi = (wantGrading && !localG) || wantWork || (!text && !!w.pdf);
+  const needAi = (wantGrading && !localG) || wantPeriods || wantWork || (!text && !!w.pdf);
   if (needAi) {
     const [flags] = await sql`select value from app_settings where key = 'features'`;
     if (flags?.value?.syllabus_ai && !budget.aiDown && budget.ai > 0 && !(await aiCapped(sql, userId))) {
@@ -269,14 +273,17 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
       }
     } else if (flags?.value?.syllabus_ai) waiting = true;   // capped for today or the service is down: what Inklein's readers found is used now, the rest later
   }
-  const grading = combineGrading(aiG, localG);
+  let grading = combineGrading(aiG, localG);
+  // A department class (Biology, World Language) is graded on the department's standards, whatever its documents call the parts.
+  const system = deptSystemOf(grading, text, c.name);
+  if (system) grading = { ...(grading ?? { method: 'standards', categories: [], scale: null, missing: 'unknown', periods: null, notes: [], evidence: [] }), confidence: Math.max(grading?.confidence ?? 0, 0.9), system };
   const work = combineWork(aiOk ? aiW : null, localW);
   const role: DocRole = grading && work.length ? 'both' : grading ? 'grading' : work.length ? 'work' : 'none';
 
   await sql`update class_docs set status = ${waiting ? 'waiting' : 'read'}, role = ${role}, text_hash = ${waiting ? doc.text_hash : hash}, read_at = now(), checked_at = now(),
     attempts = ${waiting ? doc.attempts + 1 : 0}, last_error = ${waiting ? 'The reading service is busy; Inklein will try again.' : null},
     title = ${name}, url = coalesce(${w.url}, url), kind = ${doc.kind === 'other' && w.kind ? w.kind : doc.kind},
-    grading = ${grading ? sql.json(grading as never) : null}, grading_how = ${grading ? (grading === aiG ? 'ai' : 'reader') : null}, work_count = ${waiting && !work.length ? doc.work_count : work.length},
+    grading = ${grading ? sql.json(grading as never) : null}, grading_how = ${grading ? (aiG && grading.categories === aiG.categories ? 'ai' : 'reader') : null}, work_count = ${waiting && !work.length ? doc.work_count : work.length},
     next_check_at = now() + make_interval(mins => ${waiting ? backoffMinutes(doc.attempts + 1) : work.length ? CHECK_WORK_MIN : grading ? CHECK_GRADING_MIN : CHECK_OTHER_MIN})
     where id = ${doc.id}`;
 
@@ -384,18 +391,41 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     await sql`update class_docs set used_for = array_remove(used_for, 'grading') where course_id = ${courseId} and 'grading' = any(used_for)`;
     return { docId: null, changed: false };
   }
-  const g = pick.grading!, doc = docs.find(x => x.id === pick.docId)!;
+  const doc = docs.find(x => x.id === pick.docId)!;
+  const [course] = await sql`select name from courses where id = ${courseId}`;
+  // Read before department systems were recognised: worked out again from what was stored.
+  const g: Grading = pick.grading!.system !== undefined ? pick.grading! : { ...pick.grading!, system: deptSystemOf(pick.grading!, null, course?.name ?? '') };
   const method = g.method === 'unknown' ? 'weighted' : g.method;
   const want = gradingSig(g);
   const state = await sql.begin(async tx => {
-    let [pol] = await tx`select method, source, auto_sig, doc_id, periods from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
-    if (!pol) [pol] = await tx`insert into grading_policies (course_id, user_id) values (${courseId}, ${userId}) on conflict (course_id) do update set user_id = excluded.user_id returning method, source, auto_sig, doc_id, periods`;
+    let [pol] = await tx`select method, source, auto_sig, doc_id, periods, skill_system from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
+    if (!pol) [pol] = await tx`insert into grading_policies (course_id, user_id) values (${courseId}, ${userId}) on conflict (course_id) do update set user_id = excluded.user_id returning method, source, auto_sig, doc_id, periods, skill_system`;
     const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
-    const now = policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
+    const now = pol.method === 'skills' ? `skills:${pol.skill_system}` : policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
     const inkleins = pol.auto_sig ? pol.auto_sig === now : false;
     const free = o.prefer != null || (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'document' || pol.source === 'extracted') && inkleins);
     if (!free) return 'blocked';
-    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want) return 'same';   // already exactly this
+    // Grading periods, when the document describes them, the class's periods aren't the student's own, and every
+    // part has dates (the school's grading periods, matched by name, or the document's).
+    const had = cleanTree(pol.periods);
+    let periods: PeriodTree | null = null;
+    if (g.periods && !g.system && (!had || had.from === 'document' || (!had.from && pol.source === 'document'))) {
+      const school = await tx`select name, starts_on::text, ends_on::text from grading_periods where user_id = ${userId}`;
+      // Dates the student typed for a quarter carry over to the document's new version.
+      const dated = new Map(leaves(had).filter(l => l.start || l.end).map(l => [l.key, l]));
+      const carry = (ns: PeriodNode[]): PeriodNode[] => ns.map(n => n.children?.length ? { ...n, children: carry(n.children) } : dated.has(n.key) ? { ...n, start: dated.get(n.key)!.start, end: dated.get(n.key)!.end } : n);
+      const tree: PeriodTree = { preset: 'custom', primary: had?.primary ?? 'top', nodes: carry(g.periods), from: 'document' };
+      if (cleanTree(tree) && leaves(tree).every(l => l.exam || spanOf(l, school as never))) periods = tree;
+    }
+    const newPeriods = !!periods && JSON.stringify(periods.nodes) !== JSON.stringify(had?.nodes ?? null);
+    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want && !newPeriods) return 'same';   // already exactly this
+    if (g.system) {
+      // The department's standards: scores per standard, not categories. The categories stay, for sorting work.
+      await tx`update grading_policies set method = 'skills', skill_system = ${g.system}, source = 'document', doc_id = ${pick.docId}, confidence = ${g.confidence},
+          document_url = ${doc.url}, notes = ${`Set up from "${doc.title ?? 'a course document'}": graded on the department's standards.`}, auto_sig = ${want}, updated_at = now()
+        where course_id = ${courseId}`;
+      return 'changed';
+    }
 
     // Categories: keep rows that match by name (so Classroom's category ids and sorted work stay put), add the rest, drop the others.
     const keep = new Set<string>();
@@ -421,13 +451,6 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     const gone = cur.filter(x => !keep.has(x.id)).map(x => x.id as string);
     if (gone.length) await tx`delete from grading_categories where id = any(${gone})`;
     const scale = g.scale?.map(s => ({ ...s, gpa: DEFAULT_SCALE.find(x => x.letter === s.letter)?.gpa ?? null })) ?? null;
-    // Grading periods, when the document describes them and every part has dates (the school's or its own).
-    let periods: PeriodTree | null = null;
-    if (g.periods && (!pol.periods || pol.source === 'document')) {
-      const school = await tx`select name, starts_on::text, ends_on::text from grading_periods where user_id = ${userId}`;
-      const tree: PeriodTree = { preset: 'custom', primary: 'top', nodes: g.periods };
-      if (cleanTree(tree) && leaves(tree).every(l => l.exam || spanOf(l, school as never))) periods = tree;
-    }
     const notes = [`Set up from "${doc.title ?? 'a course document'}".`, ...g.notes].join('\n');
     await tx`update grading_policies set method = ${method}, source = 'document', doc_id = ${pick.docId}, confidence = ${g.confidence}, document_url = ${doc.url}, notes = ${notes},
         ${scale ? tx`scale = ${tx.json(scale as never)},` : tx``}
@@ -449,10 +472,10 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
   const changed = state === 'changed';
   await sql`update class_docs set used_for = array(select distinct unnest(used_for || array['grading'])) where id = ${pick.docId}`;
   if (changed) {
-    const [c] = await sql`select name from courses where id = ${courseId}`;
-    const parts = method === 'weighted' ? g.categories.filter(x => !x.extraCredit).map(x => `${x.name} ${x.weight}%`).join(', ') : method === 'points' ? 'total points' : g.categories.map(x => `${x.name} ×${x.multiplier ?? 1}`).join(', ');
+    const c = course;
+    const parts = g.system ? (g.system === 'bio' ? 'the Biology department\'s standards' : 'the World Language department\'s standards') : method === 'weighted' ? g.categories.filter(x => !x.extraCredit).map(x => `${x.name} ${x.weight}%`).join(', ') : method === 'points' ? 'total points' : g.categories.map(x => `${x.name} ×${x.multiplier ?? 1}`).join(', ');
     await notify(sql, userId, 'syllabus', `${c?.name ?? 'A class'} is set up`, `Graded the way "${doc.title ?? 'its course document'}" says: ${parts}.`, `/grades/${courseId}`, `grading:${courseId}:${want}`);
-    await sql`insert into app_events (user_id, name, props) values (${userId}, 'grading.auto', ${sql.json({ method, categories: g.categories.length, periods: !!g.periods } as never)})`;
+    await sql`insert into app_events (user_id, name, props) values (${userId}, 'grading.auto', ${sql.json({ method: g.system ? 'skills' : method, system: g.system ?? null, categories: g.categories.length, periods: !!g.periods } as never)})`;
   }
   return { docId: pick.docId, changed };
 }

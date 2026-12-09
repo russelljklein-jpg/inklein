@@ -165,13 +165,18 @@ export function setupOf(courseId: string): Setup {
   const g = courseGrades.value.get(courseId);
   const p = g?.policy;
   const mine = docs.value.filter(x => x.course_id === courseId && !x.ignored);
-  if (g?.skills) return { kind: 'standards', label: 'Standards-based', detail: `Scored on the ${g.skills.system.key === 'bio' ? 'Biology' : 'World Language'} department's standards.` };
+  if (g?.skills) {
+    const dept = g.skills.system.key === 'bio' ? 'Biology' : 'World Language';
+    const d = p?.source === 'document' ? mine.find(x => x.id === p.doc_id) ?? null : null;
+    if (d) return { kind: 'document', label: `${dept} department standards`, detail: `Set up from "${d.title ?? 'a course document'}": scored on the ${dept} department's standards, not points.`, doc: d };
+    return { kind: 'standards', label: 'Standards-based', detail: `Scored on the ${dept} department's standards.` };
+  }
   if (p?.method === 'manual') return { kind: 'manual', label: 'Grade you entered', detail: 'You typed in this grade, so Inklein shows it as it is.' };
   if (p && p.method !== 'unset') {
     // A setup Inklein made that the student has since changed is theirs: Inklein no longer touches it.
     const cats = categories.value.filter(c => c.course_id === courseId);
-    const changed = !!p.auto_sig && (p.source === 'document' || p.source === 'classroom' || p.source === 'extracted')
-      && policySig(p.method, cats.map(c => ({ weight: c.weight == null ? null : Number(c.weight), multiplier: Number(c.multiplier ?? 1), isExtraCredit: c.is_extra_credit }))) !== p.auto_sig;
+    const sig = p.method === 'skills' ? `skills:${p.skill_system}` : policySig(p.method, cats.map(c => ({ weight: c.weight == null ? null : Number(c.weight), multiplier: Number(c.multiplier ?? 1), isExtraCredit: c.is_extra_credit })));
+    const changed = !!p.auto_sig && (p.source === 'document' || p.source === 'classroom' || p.source === 'extracted') && sig !== p.auto_sig;
     if (changed) return { kind: 'yours', label: 'Set up by you', detail: 'You changed the grading Inklein set up, so it leaves it as you set it. Pick a course document to use it again.' };
     if (p.source === 'document' || p.source === 'extracted') {
       const d = mine.find(x => x.id === p.doc_id) ?? mine.find(x => x.used_for.includes('grading')) ?? null;

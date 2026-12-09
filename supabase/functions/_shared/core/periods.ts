@@ -32,6 +32,8 @@ export interface PeriodTree {
   nodes: PeriodNode[];
   /** Which grade the class shows first: the current top-level period (a semester), the current leaf (a quarter) or the year. */
   primary?: 'top' | 'leaf' | 'year';
+  /** Who made it: a course document (Inklein keeps it in step with the document) or the student (left alone). */
+  from?: 'document' | 'student';
 }
 
 export interface SchoolPeriod { name: string; starts_on: string; ends_on: string }
@@ -88,7 +90,8 @@ export function cleanTree(raw: unknown): PeriodTree | null {
   const nodes = Array.isArray(r.nodes) ? r.nodes.map(n => node(n, 1)).filter((n): n is PeriodNode => !!n) : [];
   const preset = PRESETS.some(p => p.id === r.preset) ? r.preset as PresetId : 'custom';
   const primary = r.primary === 'leaf' || r.primary === 'year' ? r.primary : 'top';
-  return { preset, nodes, primary };
+  const from = r.from === 'document' || r.from === 'student' ? r.from : undefined;
+  return { preset, nodes, primary, ...(from ? { from } : {}) };
 }
 
 /** Problems worth telling the student about: weights that don't add to 100, leaves without dates, overlapping dates. */
@@ -121,11 +124,78 @@ export function leaves(tree: PeriodTree | null): PeriodNode[] {
   return out;
 }
 
-/** A leaf's dates: its own, else its school period's. Null when it has neither. */
+/**
+ * A school period's name as a short key, so "Quarter 1", "Q1", "1st Quarter", "MP 1" and "Marking Period 1" all
+ * match, and "Semester 1", "S1", "Sem 1" and "Fall Semester" do too. Anything else: its name in lower case.
+ */
+export function refKey(name: string): string {
+  const t = name.toLowerCase().replace(/\s+/g, ' ').trim();
+  const ord = (x: string) => ({ first: '1', second: '2', third: '3', fourth: '4', '1st': '1', '2nd': '2', '3rd': '3', '4th': '4' } as Record<string, string>)[x] ?? x;
+  let m = /^(?:q|qtr|quarter|mp|marking period|term)\s*([1-4])$/.exec(t) ?? /^(first|second|third|fourth|1st|2nd|3rd|4th)\s+(?:quarter|marking period)$/.exec(t);
+  if (m) return 'q' + ord(m[1]);
+  m = /^(?:s|sem|semester)\s*([12])$/.exec(t) ?? /^(first|second|1st|2nd)\s+semester$/.exec(t);
+  if (m) return 's' + ord(m[1]);
+  if (/^(fall|autumn) semester$|^semester (fall|autumn)$/.test(t)) return 's1';
+  if (/^spring semester$|^semester spring$/.test(t)) return 's2';
+  m = /^(?:t|tri|trimester)\s*([1-3])$/.exec(t) ?? /^(first|second|third|1st|2nd|3rd)\s+trimester$/.exec(t);
+  if (m) return 't' + ord(m[1]);
+  return t;
+}
+
+/**
+ * A leaf's dates: its own, else its school period's (matched loosely by name). A semester the school doesn't list
+ * on its own spans its two quarters. Null when there's nothing to go on.
+ */
 export function spanOf(n: PeriodNode, school: SchoolPeriod[]): { start: string; end: string } | null {
-  const ref = n.ref ? school.find(p => p.name.toLowerCase() === n.ref!.toLowerCase()) : null;
-  const start = n.start ?? ref?.starts_on ?? null, end = n.end ?? ref?.ends_on ?? null;
+  const find = (k: string) => school.find(p => refKey(p.name) === k) ?? null;
+  let start = n.start ?? null, end = n.end ?? null;
+  if (n.ref && (!start || !end)) {
+    const k = refKey(n.ref);
+    let ref: { starts_on: string; ends_on: string } | null = find(k);
+    if (!ref && /^s[12]$/.test(k)) {
+      const [a, b] = k === 's1' ? [find('q1'), find('q2')] : [find('q3'), find('q4')];
+      if (a && b) ref = { starts_on: a.starts_on, ends_on: b.ends_on };
+    }
+    start = start ?? ref?.starts_on ?? null; end = end ?? ref?.ends_on ?? null;
+  }
   return start && end && end >= start ? { start, end } : null;
+}
+
+/**
+ * A ready-made structure, optionally with a final exam in each semester (worth `examWeight`% of it; the quarters
+ * share the rest). Used by the grading settings and kept here so the shapes match what documents produce.
+ */
+export function buildTree(shape: 'none' | 'quarters' | 'semesters' | 'semesters-quarters' | 'trimesters', o: { exam?: number | null; primary?: PeriodTree['primary'] } = {}): PeriodTree {
+  if (shape === 'none') return { preset: 'none', nodes: [] };
+  const exam = o.exam && o.exam > 0 && o.exam < 100 ? o.exam : null;
+  if (shape === 'semesters-quarters' || (shape === 'semesters' && exam)) {
+    const nodes: PeriodNode[] = ['1', '2'].map(n => {
+      const qs: PeriodNode[] = shape === 'semesters-quarters'
+        ? [n === '1' ? 1 : 3, n === '1' ? 2 : 4].map(q => ({ key: 'q' + q, name: 'Quarter ' + q, weight: exam ? (100 - exam) / 2 : 50, ref: 'Q' + q }))
+        : [{ key: 's' + n + 'w', name: 'Semester ' + n + ' work', weight: 100 - (exam ?? 0), ref: 'S' + n }];
+      if (exam) qs.push({ key: 's' + n + 'x', name: 'Semester ' + n + ' exam', weight: exam, exam: true });
+      return { key: 's' + n, name: 'Semester ' + n, weight: 50, children: qs };
+    });
+    return { preset: shape === 'semesters-quarters' && !exam ? 'semesters-quarters' : 'custom', nodes, primary: o.primary ?? 'top' };
+  }
+  return { ...presetTree(shape), primary: o.primary ?? (shape === 'quarters' ? 'leaf' : 'top') };
+}
+
+/** The structure a tree has, for the settings' picker: which shape, and the exam weight if each semester has one. */
+export function shapeOf(tree: PeriodTree | null): { shape: 'none' | 'quarters' | 'semesters' | 'semesters-quarters' | 'trimesters' | 'custom'; exam: number | null } {
+  if (!tree || !tree.nodes.length) return { shape: 'none', exam: null };
+  const ns = tree.nodes;
+  const examOf = (n: PeriodNode) => n.children?.find(c => c.exam)?.weight ?? null;
+  if (ns.length === 4 && ns.every(n => !n.children?.length && /^q|quarter/i.test(n.key + n.name))) return { shape: 'quarters', exam: null };
+  if (ns.length === 3 && ns.every(n => !n.children?.length)) return { shape: 'trimesters', exam: null };
+  if (ns.length === 2 && ns.every(n => !n.children?.length)) return { shape: 'semesters', exam: null };
+  if (ns.length === 2 && ns.every(n => n.children?.length)) {
+    const work = ns[0].children!.filter(c => !c.exam);
+    const ex = examOf(ns[0]);
+    if (work.length === 2) return { shape: 'semesters-quarters', exam: ex };
+    if (work.length === 1) return { shape: 'semesters', exam: ex };
+  }
+  return { shape: 'custom', exam: null };
 }
 
 /** A parent's dates: from its first child's start to its last child's end. */

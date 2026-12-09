@@ -35,12 +35,18 @@ const files: Record<string, FakeFile> = {
   'f-notes': { name: 'Unit 1 Notes', mimeType: DOC, text: 'Chapter 1 vocabulary: muckraker, trust, tenement.', modifiedTime: '2026-09-01T00:00:00Z' },
   'f-drv': { name: 'Driver Education Syllabus', mimeType: DOC, text: DRIVER_ED, modifiedTime: '2026-09-01T00:00:00Z' },
   'f-chem': { name: 'Chemistry Course Info.pdf', mimeType: 'application/pdf', modifiedTime: '2026-09-01T00:00:00Z' },
+  'f-apbio-00000000000000000': { name: 'AP Biology Course Expectations', mimeType: DOC, modifiedTime: '2026-09-01T00:00:00Z',
+    text: 'AP Biology Course Expectations\nAssessment\nSummative assessments (tests, lab reports) show what you have learned.\nFormative assessments (homework, quizzes) are practice: they are checked for completion.\nEach summative is scored 1-4 on the department standards.' },
+  'f-gov-0000000000000000000': { name: 'Government Course Expectations', mimeType: DOC, modifiedTime: '2026-09-01T00:00:00Z',
+    text: 'Government Course Expectations\nGrading\nTests 50%\nPapers 30%\nParticipation 20%\nSemester grade: Quarter 1 40%, Quarter 2 40%, Semester exam 20%.' },
   'f-added-0000000000000000000': { name: 'Unit 2 homework calendar', mimeType: DOC, text: 'Unit 2: The New Deal\nMon 2/8 Read Foner ch. 21 and take notes\nWed 2/10 Unit 2 quiz', modifiedTime: '2026-11-01T00:00:00Z' },
 };
 const mats: Record<string, unknown[]> = {
   hist: [{ title: 'Unit 1 Syllabus', materials: [{ driveFile: { driveFile: { id: UNIT, title: 'Untitled document', alternateLink: `https://docs.google.com/document/d/${UNIT}/edit` } } },
     { driveFile: { driveFile: { id: 'f-notes', title: 'Unit 1 Notes', alternateLink: 'https://docs.google.com/document/d/f-notes/edit' } } }] }],
   drv: [{ title: 'Start here', materials: [{ driveFile: { driveFile: { id: 'f-drv', title: 'Driver Education Syllabus' } } }] }],
+  apbio: [{ title: 'Course Expectations', materials: [{ driveFile: { driveFile: { id: 'f-apbio-00000000000000000', title: 'AP Biology Course Expectations', alternateLink: 'https://docs.google.com/document/d/f-apbio-00000000000000000/edit' } } }] }],
+  gov: [{ title: 'Course Expectations', materials: [{ driveFile: { driveFile: { id: 'f-gov-0000000000000000000', title: 'Government Course Expectations', alternateLink: 'https://docs.google.com/document/d/f-gov-0000000000000000000/edit' } } }] }],
   chem: [{ title: 'Course info', materials: [{ driveFile: { driveFile: { id: 'f-chem', title: 'Chemistry Course Info.pdf', alternateLink: 'https://drive.google.com/file/d/f-chem/view' } } }] }],
 };
 const anns: Record<string, unknown[]> = { hist: [{ text: 'Welcome back! Here are the course expectations.', materials: [{ link: { url: `https://docs.google.com/document/d/${EXP}/edit`, title: 'Course Expectations' } }] }] };
@@ -299,6 +305,48 @@ describe('the last-resort controls', () => {
     expect((await docWork('hist')).filter(([t]) => /Foner ch\. 21|Unit 2 quiz/i.test(t as string)).every(x => x[2] === 'removed')).toBe(true);
     await setIgnored(sql, U, d.id, false);
     expect((await docWork('hist')).filter(([t]) => /Foner ch\. 21|Unit 2 quiz/i.test(t as string)).every(x => x[2] === 'shown')).toBe(true);
+  });
+
+  it('a biology class described as summative and formative gets the Biology department\'s standards, from Classroom or its course expectations', async () => {
+    g.courses.push({ id: 'apbio', name: 'AP Biology', gradebookSettings: { calculationType: 'WEIGHTED_CATEGORIES', displaySetting: 'SHOW_OVERALL_GRADE',
+      gradeCategories: [{ id: 'c-sum', name: 'Summative', weight: 800000 }, { id: 'c-form', name: 'Formative', weight: 200000 }] } });
+    g.works.set('apbio', [work('apbio', 'b1', 'Cell membrane lab report', { maxPoints: 4 })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    expect(await policy('apbio')).toMatchObject({ method: 'skills', skill_system: 'bio', source: 'classroom' });
+    await findClassDocs(sql, U, g.deps(), { courseIds: [await cid('apbio')] });
+    await read();
+    expect(await policy('apbio')).toMatchObject({ method: 'skills', skill_system: 'bio', source: 'document', doc_id: (await doc('f-apbio-00000000000000000')).id });
+    expect((await doc('f-apbio-00000000000000000')).used_for).toContain('grading');
+    expect(await notes()).toContain('AP Biology is set up');
+  });
+
+  it('sets up semester and quarter weighting from the course expectations, and leaves weighting the student set alone', async () => {
+    await q`insert into grading_periods (user_id, name, starts_on, ends_on) values (${U}, 'Quarter 1', '2026-09-09', '2026-11-06'), (${U}, 'Quarter 2', '2026-11-09', '2027-01-29'),
+      (${U}, 'Quarter 3', '2027-02-01', '2027-04-09'), (${U}, 'Quarter 4', '2027-04-12', '2027-06-11')`;
+    g.courses.push({ id: 'gov', name: 'Government' });
+    g.works.set('gov', []);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    const govAnswer = (q1: number) => answer({ isGradingDocument: true, method: 'weighted', missing: 'unknown', items: [],
+      categories: [{ name: 'Tests', weight: 50 }, { name: 'Papers', weight: 30 }, { name: 'Participation', weight: 20 }],
+      gradingPeriods: [{ name: 'Quarter 1', weight: q1, partOf: 'Semester' }, { name: 'Quarter 2', weight: 80 - q1, partOf: 'Semester' }, { name: 'Semester exam', weight: 20, partOf: 'Semester' }] });
+    resetGeminiForTests();
+    byDoc['Government Course Expectations'] = [govAnswer(40)];
+    await findClassDocs(sql, U, g.deps(), { courseIds: [await cid('gov')] });
+    await read();
+    const tree = async () => (await policy('gov')).periods as { from: string; nodes: { name: string; children: { key: string; weight: number }[] }[] };
+    expect((await tree()).from).toBe('document');
+    expect((await tree()).nodes[0].children.map(c => [c.key, c.weight])).toEqual([['q1', 40], ['q2', 40], ['s1x', 20]]);
+    // The teacher changes the weights: Inklein follows.
+    edit('f-gov-0000000000000000000', files['f-gov-0000000000000000000'].text!.replace('Quarter 1 40%, Quarter 2 40%', 'Quarter 1 30%, Quarter 2 50%'));
+    byDoc['Government Course Expectations'] = [govAnswer(30)];
+    await recheck();
+    expect((await tree()).nodes[0].children.map(c => [c.key, c.weight])).toEqual([['q1', 30], ['q2', 50], ['s1x', 20]]);
+    // The student sets their own: a later edit leaves it alone.
+    await q`update grading_policies set periods = jsonb_set(periods, '{from}', '"student"') where course_id = ${await cid('gov')}`;
+    edit('f-gov-0000000000000000000', files['f-gov-0000000000000000000'].text + '\n');
+    byDoc['Government Course Expectations'] = [govAnswer(45)];
+    await recheck();
+    expect((await tree()).nodes[0].children.map(c => [c.key, c.weight])).toEqual([['q1', 30], ['q2', 50], ['s1x', 20]]);
   });
 
   it('reads the text out of an uploaded PDF, so its grade breakdown is found even while every AI is busy', async () => {

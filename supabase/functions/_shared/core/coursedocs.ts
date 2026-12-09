@@ -13,6 +13,7 @@
  */
 import { docTime } from './meetings.ts';
 import type { PeriodNode } from './periods.ts';
+import { SKILL_SYSTEMS, suggestSystem, type SystemKey } from './skills.ts';
 
 // ---------------------------------------------------------------------------
 // Which documents matter
@@ -125,6 +126,8 @@ export interface Grading {
   /** 0-1. At APPLY_AT or above it's a complete, consistent setup that can be used without asking. */
   confidence: number;
   evidence: string[];
+  /** A department's standards system (Bio, World Language) when the class is graded that way. */
+  system?: SystemKey | null;
 }
 
 /** Confidence needed to set up a class on its own: a complete, consistent policy. */
@@ -202,6 +205,7 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
     const tr = /\b(?:t|trimester)\s*([1-3])\b|\b([1-3])(?:st|nd|rd)\s+trimester\b/.exec(t);
     if (tr) return { kind: 't' as const, n: Number(tr[1] ?? tr[2]) };
     if (/\bexam|final|midterm|assessment\b/.test(t)) return { kind: 'x' as const, n: 0 };
+    if (/\b(course ?work|class ?work|semester work|term work|work|marking periods?|quarters? (average|grades?))\b/.test(t)) return { kind: 'w' as const, n: 0 };
     if (/^\s*(quarter|quarters|semester|semesters|trimester)s?\s*$/.test(t)) return { kind: 'generic' as const, n: 0 };
     return null;
   };
@@ -220,6 +224,7 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
       const p = part(r.name);
       if (p?.kind === 'q') { const qn = n === 1 ? (p.n <= 2 ? p.n : ++qi) : (p.n >= 3 ? p.n : p.n + 2); kids.push({ key: 'q' + qn, name: 'Quarter ' + qn, weight: r.weight, ref: 'Q' + qn }); }
       else if (p?.kind === 'x') kids.push({ key: `s${n}x`, name: r.name.slice(0, 40), weight: r.weight, exam: true });
+      else if (p?.kind === 'w' && !kids.some(k => k.key === `s${n}w`)) kids.push({ key: `s${n}w`, name: `Semester ${n} work`, weight: r.weight, ref: 'S' + n });
       else return null;
     }
     return kids;
@@ -236,7 +241,7 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
     const out: PeriodNode[] = [];
     for (const r of year) {
       const p = part(r.name);
-      if (!p || p.kind === 'generic') return null;
+      if (!p || p.kind === 'generic' || p.kind === 'w') return null;
       if (p.kind === 'x') out.push({ key: 'yx', name: r.name.slice(0, 40), weight: r.weight, exam: true });
       else out.push({ key: p.kind + p.n, name: { q: 'Quarter ', s: 'Semester ', t: 'Trimester ' }[p.kind] + p.n, weight: r.weight, ref: p.kind.toUpperCase() + p.n });
     }
@@ -244,6 +249,55 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
   }
   return null;
 }
+
+/** "Quarter 1 40%", "Q2: 40%", "Semester exam – 20%", "Fall semester 50%": one part of a period rule and its weight. */
+const PERIOD_PART = /\b(quarter\s*[1-4]|q[1-4]|(?:1st|2nd|3rd|4th|first|second|third|fourth)\s+(?:quarter|marking period)|marking\s+period\s*[1-4]|mp\s*[1-4]|semester\s*[12]|sem\s*[12]|s[12]|(?:1st|2nd|first|second|fall|spring)\s+semester|(?:semester|final|midterm|mid-term|cumulative)\s+(?:exam|examination|assessment)|final exam|midterm|semester work|course ?work|class ?work)\b[^%\d\n]{0,25}?(\d{1,3}(?:\.\d+)?)\s*%/gi;
+const SEM_RULE = /semester\s+(?:grades?|averages?|marks?)|each semester|per semester|of (?:the|each|a) semester|semesters? (?:is|are) (?:made|calculated|computed|weighted)/i;
+const YEAR_RULE = /\b(?:year|yearly|final|course|overall|annual)\s+(?:grades?|averages?|marks?)\b|\bthe year\b/i;
+
+/**
+ * Inklein's own reader for how grading periods combine, no AI: "Semester grade: Quarter 1 40%, Quarter 2 40%,
+ * Semester exam 20%", a heading with the parts listed under it, or "Year: Semester 1 50%, Semester 2 50%".
+ * Null unless the parts add up (normalizePeriods checks).
+ */
+export function localPeriods(text: string): PeriodNode[] | null {
+  const lines = text.replace(/\r/g, '').split('\n');
+  const rows: { name: string; weight: number; partOf: string | null }[] = [];
+  let ctx: 'sem' | 'year' | null = null, run: { name: string; weight: number }[] = [], runCtx: 'sem' | 'year' | null = null;
+  const kind = (ps: { name: string }[]) => {
+    const t = ps.map(p => p.name.toLowerCase()).join(' ');
+    if (/semester\s*[12]|sem\s*[12]|\bs[12]\b|(1st|2nd|first|second|fall|spring) semester/.test(t)) return 'year';
+    const qs = new Set((t.match(/[1-4]/g) ?? []));
+    return qs.size >= 3 ? 'year' : 'sem';
+  };
+  const flush = () => {
+    if (run.length >= 2) { const c = runCtx ?? kind(run); for (const r of run) rows.push({ ...r, partOf: c === 'sem' ? 'Semester' : null }); }
+    run = []; runCtx = null;
+  };
+  for (const line of lines) {
+    const pairs = [...line.matchAll(PERIOD_PART)].map(m => ({ name: m[1].replace(/\s+/g, ' '), weight: Number(m[2]) }));
+    const here: 'sem' | 'year' | null = SEM_RULE.test(line) ? 'sem' : YEAR_RULE.test(line) ? 'year' : null;
+    if (!pairs.length) {
+      if (line.trim()) { flush(); ctx = here; }
+      continue;
+    }
+    if (pairs.length >= 2) {
+      flush();
+      const c = here ?? ctx ?? kind(pairs);
+      for (const r of pairs) rows.push({ ...r, partOf: c === 'sem' ? 'Semester' : null });
+      ctx = null;
+      continue;
+    }
+    if (!run.length) runCtx = here ?? ctx;
+    run.push(pairs[0]);
+  }
+  flush();
+  if (!rows.length) return null;
+  return normalizePeriods(rows) ?? normalizePeriods(rows.filter(r => r.partOf)) ?? normalizePeriods(rows.filter(r => !r.partOf));
+}
+
+/** The document talks about weighting quarters or semesters (so it's worth asking the reading service when the reader can't follow it). */
+export const mentionsPeriodWeights = (text: string) => /\b(quarter|semester|marking period)s?\b[^\n]{0,80}?\d{1,3}\s*%/i.test(text);
 
 const LETTER = /^(?:[A-F][+-]?|E)$/i;
 const NOT_A_CATEGORY = /^(total|overall|grade|grades|final grade|course grade|your grade|the grade|late|penalty|deduction|attendance policy)\b/i;
@@ -359,8 +413,8 @@ export function localGrading(text: string): Grading | null {
 
 /** Inklein's reader answer and the AI's, combined: the AI wins when complete; otherwise the exact local breakdown. */
 export function combineGrading(ai: Grading | null, local: Grading | null): Grading | null {
-  if (ai && ai.confidence >= APPLY_AT) return ai;
-  if (local) return { ...local, scale: ai?.scale ?? local.scale, missing: ai && ai.missing !== 'unknown' ? ai.missing : local.missing, periods: ai?.periods ?? null };
+  if (ai && ai.confidence >= APPLY_AT) return ai.periods || !local?.periods ? ai : { ...ai, periods: local.periods };
+  if (local) return { ...local, scale: ai?.scale ?? local.scale, missing: ai && ai.missing !== 'unknown' ? ai.missing : local.missing, periods: ai?.periods ?? local.periods ?? null };
   return ai;
 }
 
@@ -374,6 +428,27 @@ export function pickGrading(cands: GradingCandidate[]): GradingCandidate | null 
   const usable = cands.filter(c => c.grading && c.grading.confidence >= APPLY_AT);
   usable.sort((a, b) => b.rank - a.rank || (b.postedAt ?? '').localeCompare(a.postedAt ?? '') || b.grading!.categories.length - a.grading!.categories.length);
   return usable[0] ?? null;
+}
+
+/**
+ * A department's standards system, when a class's documents say it's graded that way. In those departments
+ * course expectations describe summative and formative work, but the grade comes from the department's
+ * standards (formatives only matter when they're missing), so "Summative ×2, Formative ×1" would be wrong.
+ * Biology: the class is a biology class, or the document names the department's standards. World Language:
+ * any language class. Null for every other class.
+ */
+export function deptSystemOf(g: Grading | null, text: string | null, className: string): SystemKey | null {
+  const dept = suggestSystem(className);
+  if (!dept) return null;
+  const sys = SKILL_SYSTEMS[dept];
+  const named = text ? sys.standards.filter(n => new RegExp(`\\b${n.replace(/ /g, '\\s+')}\\b`, 'i').test(text)).length : 0;
+  if (named >= 3) return dept;
+  if (dept === 'bio' && !/\bbio|\banatomy/i.test(className)) return null;
+  if (!g) return text && /\bsummative\b/i.test(text) && /\bformative\b/i.test(text) ? dept : null;
+  const regular = g.categories.filter(c => !c.extraCredit);
+  const sf = regular.filter(c => /summative|formative/i.test(c.name)).length;
+  if (g.method === 'standards' || (sf >= 1 && sf >= regular.length - 1)) return dept;
+  return null;
 }
 
 /** Words that sort assignments into a category, when the document didn't give any. */
@@ -400,7 +475,7 @@ export function termsFor(name: string): string[] {
 export function policySig(method: string, cats: { weight: number | null; multiplier?: number | null; isExtraCredit?: boolean }[]): string {
   return method + ':' + cats.map(c => `${c.weight == null ? '-' : Math.round(Number(c.weight) * 100) / 100}x${c.multiplier ?? 1}${c.isExtraCredit ? 'e' : ''}`).sort().join(',');
 }
-export const gradingSig = (g: Grading) => policySig(g.method === 'unknown' ? 'weighted' : g.method, g.categories.map(c => ({ weight: g.method === 'weighted' ? c.weight : null, multiplier: c.multiplier ?? 1, isExtraCredit: c.extraCredit })));
+export const gradingSig = (g: Grading) => g.system ? `skills:${g.system}` : policySig(g.method === 'unknown' ? 'weighted' : g.method, g.categories.map(c => ({ weight: g.method === 'weighted' ? c.weight : null, multiplier: c.multiplier ?? 1, isExtraCredit: c.extraCredit })));
 
 // ---------------------------------------------------------------------------
 // System B: dated work

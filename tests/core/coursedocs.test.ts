@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineGrading, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, workKey,
+import { combineGrading, deptSystemOf, gradingSig, localPeriods, mentionsPeriodWeights, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, workKey,
   type ExistingWork, type Grading } from '../../supabase/functions/_shared/core/coursedocs';
 
 const fixture = (n: string) => readFileSync(new URL(`../server/fixtures/${n}`, import.meta.url), 'utf8');
@@ -20,6 +20,48 @@ describe('which documents matter', () => {
     expect(signals(fixture('at-nyc-course-expectations.txt')).grading).toBeGreaterThan(20);
     expect(signals(fixture('unit-1-syllabus.txt')).work).toBeGreaterThan(20);
     expect(signals('Welcome to class! Be kind.').work).toBe(0);
+  });
+});
+
+describe('grading periods, read without AI', () => {
+  const shape = (t: string) => localPeriods(t)?.map(n => [n.key, n.weight, n.children?.map(c => [c.key, c.weight]) ?? null]) ?? null;
+  it('a semester rule on one line', () => {
+    expect(shape('Grading\nTests 50%\nHomework 50%\nSemester grade: Quarter 1 40%, Quarter 2 40%, Semester exam 20%.')).toEqual([
+      ['s1', 50, [['q1', 40], ['q2', 40], ['s1x', 20]]], ['s2', 50, [['q3', 40], ['q4', 40], ['s2x', 20]]]]);
+  });
+  it('a heading with the parts under it, and the year split by semesters', () => {
+    expect(shape('How your semester grade is calculated\nQ1 – 45%\nQ2 – 45%\nFinal exam – 10%\n\nYear grade: Semester 1 40%, Semester 2 60%')).toEqual([
+      ['s1', 40, [['q1', 45], ['q2', 45], ['s1x', 10]]], ['s2', 60, [['q3', 45], ['q4', 45], ['s2x', 10]]]]);
+  });
+  it('four quarters and a final make the year', () => {
+    expect(shape('Final grade: Q1 20%, Q2 20%, Q3 20%, Q4 20%, Final exam 20%')).toEqual([['q1', 20, null], ['q2', 20, null], ['q3', 20, null], ['q4', 20, null], ['yx', 20, null]]);
+  });
+  it('leaves category lists and half rules alone', () => {
+    expect(localPeriods('Tests 40%\nQuizzes 20%\nHomework 20%\nFinal exam 20%')).toBeNull();
+    expect(localPeriods('Quarter 1 counts 40% of the semester.')).toBeNull();
+    expect(mentionsPeriodWeights('Quarter 1 counts 40% of the semester.')).toBe(true);
+    expect(mentionsPeriodWeights('Tests 50%, Homework 50%')).toBe(false);
+  });
+});
+
+describe('department standards', () => {
+  const sf = normalizeGrading({ isGradingDocument: true, method: 'standards', categories: [{ name: 'Summative assessments', multiplier: 2 }, { name: 'Formative assessments', multiplier: 1 }], items: [] })!;
+  const weightedSf = normalizeGrading({ isGradingDocument: true, method: 'weighted', categories: [{ name: 'Summative', weight: 80 }, { name: 'Formative', weight: 20 }], items: [] })!;
+  const tests = normalizeGrading({ isGradingDocument: true, method: 'weighted', categories: [{ name: 'Tests', weight: 60 }, { name: 'Labs', weight: 40 }], items: [] })!;
+  it('a biology class described as summative and formative is graded on the Biology department\'s standards', () => {
+    expect(deptSystemOf(sf, null, 'AP Biology')).toBe('bio');
+    expect(deptSystemOf(weightedSf, null, 'Biology 9')).toBe('bio');
+    expect(deptSystemOf(tests, null, 'Biology')).toBeNull();                 // real weights: a weighted class
+    expect(deptSystemOf(sf, null, 'Chemistry')).toBeNull();                  // only biology, unless the document names the standards
+    expect(deptSystemOf(null, 'We assess Collaboration, Problem Solving, Investigation and Data Analysis on a 1-4 scale.', 'Chemistry')).toBe('bio');
+    expect(deptSystemOf(sf, null, 'US History')).toBeNull();
+  });
+  it('a language class described as summative and formative uses the World Language system', () => {
+    expect(deptSystemOf(sf, null, 'Spanish III')).toBe('language');
+    expect(deptSystemOf(null, 'Listening, Speaking, Reading and Writing are each scored.', 'AT Spanish Literature')).toBe('language');
+  });
+  it('fingerprints a department setup by its system', () => {
+    expect(gradingSig({ ...sf, system: 'bio' })).toBe('skills:bio');
   });
 });
 

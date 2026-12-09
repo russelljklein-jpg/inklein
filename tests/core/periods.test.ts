@@ -131,3 +131,37 @@ describe('stored trees', () => {
     expect(w).toMatch(/Quarter 1 and Quarter 2 overlap/);
   });
 });
+
+import { buildTree, refKey, shapeOf, spanOf as spanOf2, calculateTree as calc2 } from '../../supabase/functions/_shared/core/periods';
+import { normalizePeriods } from '../../supabase/functions/_shared/core/coursedocs';
+
+describe('semester and quarter weighting, set up by hand or by a document', () => {
+  it('matches school periods by any common name', () => {
+    expect(['Q1', 'Quarter 1', '1st Quarter', 'MP 1', 'Marking Period 1', 'first quarter'].map(refKey)).toEqual(Array(6).fill('q1'));
+    expect(['S2', 'Semester 2', 'Sem 2', 'Spring Semester', '2nd semester'].map(refKey)).toEqual(Array(5).fill('s2'));
+    expect(refKey('Winter Break')).toBe('winter break');
+  });
+  it('a semester the school doesn\'t list spans its two quarters', () => {
+    const school = [{ name: 'Quarter 1', starts_on: '2026-09-09', ends_on: '2026-11-06' }, { name: 'Quarter 2', starts_on: '2026-11-09', ends_on: '2027-01-29' }];
+    expect(spanOf2({ key: 's1w', name: 'Semester 1 work', weight: 80, ref: 'S1' }, school)).toEqual({ start: '2026-09-09', end: '2027-01-29' });
+    expect(spanOf2({ key: 'q1', name: 'Quarter 1', weight: 50, ref: 'Q1' }, school)).toEqual({ start: '2026-09-09', end: '2026-11-06' });
+    expect(spanOf2({ key: 'q3', name: 'Quarter 3', weight: 50, ref: 'Q3', start: '2027-02-01', end: '2027-04-09' }, school)).toEqual({ start: '2027-02-01', end: '2027-04-09' });
+  });
+  it('builds the usual shapes, with an exam in each semester when asked, and recognises them again', () => {
+    const t = buildTree('semesters-quarters', { exam: 20 });
+    expect(t.nodes[0].children!.map(c => [c.key, c.weight, !!c.exam])).toEqual([['q1', 40, false], ['q2', 40, false], ['s1x', 20, true]]);
+    expect(shapeOf(t)).toEqual({ shape: 'semesters-quarters', exam: 20 });
+    expect(shapeOf(buildTree('semesters', { exam: 25 }))).toEqual({ shape: 'semesters', exam: 25 });
+    expect(shapeOf(buildTree('quarters'))).toEqual({ shape: 'quarters', exam: null });
+    expect(shapeOf(buildTree('semesters'))).toEqual({ shape: 'semesters', exam: null });
+    expect(shapeOf(null)).toEqual({ shape: 'none', exam: null });
+  });
+  it('a semester grade of 80% work and a 20% exam, from what a document says', () => {
+    const nodes = normalizePeriods([{ name: 'Semester work', weight: 80, partOf: 'Semester' }, { name: 'Final exam', weight: 20, partOf: 'Semester' }])!;
+    expect(nodes.map(n => n.children!.map(c => [c.key, c.weight, c.ref ?? null]))).toEqual([[['s1w', 80, 'S1'], ['s1x', 20, null]], [['s2w', 80, 'S2'], ['s2x', 20, null]]]);
+    const school = [{ name: 'Q1', starts_on: '2026-09-09', ends_on: '2026-11-06' }, { name: 'Q2', starts_on: '2026-11-09', ends_on: '2027-01-29' }];
+    const items = [g('a', '2026-10-01', 90, 100, null, 'Unit 1 test'), g('b', '2027-01-26', 70, 100, null, 'Semester 1 final exam')];
+    const r = calc2(points, items, { preset: 'custom', nodes }, school, '2027-01-28');
+    expect(r.year.children[0].percent).toBeCloseTo(86, 5);   // 90 × 80% + 70 × 20%
+  });
+});

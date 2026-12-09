@@ -4,14 +4,14 @@ import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
-import { assignments, backend, categories, history, profile, toast } from '../data/store';
+import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, schoolPeriods, setupOf, today, visibleCourses, gradeByAssignment, gpaYears, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
-import { findNode, type NodeResult } from '@core/periods';
+import { buildTree, cleanTree, findNode, leaves, shapeOf, spanOf, treeWarnings, type NodeResult, type PeriodNode, type PeriodTree } from '@core/periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
 import { SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
@@ -524,6 +524,7 @@ function PolicyEditor({ courseId, onClose }: { courseId: string; onClose: () => 
             options={[['points', 'Add up points'], ['mean', 'Average the percents']]} />
         </div>}
       </>}
+      {method !== 'manual' && method !== 'skills' && <PeriodsEditor courseId={courseId} />}
       <ScaleEditor courseId={courseId} />
       {suggest && <DeptPrompt initial={suggest.key} onUse={async k => { setSuggest(null); await useDeptSystem(courseId, k); }}
         onSkip={() => { const t = suggest.then; setSuggest(null); if (t === 'standards') apply('standards'); }} skipLabel={suggest.then === 'standards' ? 'No, summative and formative' : 'Cancel'} />}
@@ -692,6 +693,79 @@ function CategoryRow({ c, standards }: { c: Category; standards: boolean }) {
             onBlur={() => saveCategory({ ...c, match_terms: terms.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) })} /></label>
         <button class="btn small danger" style={{ justifySelf: 'start' }} onClick={async () => (await askConfirm(`Delete ${c.name}?`, { ok: 'Delete', danger: true })) && deleteCategory(c.id)}><Icon name="trash" />Delete</button>
       </div>}
+    </div>
+  );
+}
+
+type Shape = 'none' | 'quarters' | 'semesters' | 'semesters-quarters' | 'trimesters';
+const SHAPES: [Shape | 'custom', string][] = [['none', 'Whole year'], ['quarters', 'Quarters'], ['semesters', 'Semesters'], ['semesters-quarters', 'Semesters made of quarters'], ['trimesters', 'Trimesters'], ['custom', 'From the course document']];
+const mapNodes = (ns: PeriodNode[], f: (n: PeriodNode) => PeriodNode): PeriodNode[] => ns.map(n => f({ ...n, ...(n.children ? { children: mapNodes(n.children, f) } : {}) }));
+const shortDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+
+/** Quarter and semester weighting: set up by a course document when it says, or by the student here. */
+function PeriodsEditor({ courseId }: { courseId: string }) {
+  const p = policies.value.find(x => x.course_id === courseId);
+  const tree = cleanTree(p?.periods ?? null);
+  const school = schoolPeriods.value;
+  const { shape, exam } = shapeOf(tree && tree.nodes.length ? tree : null);
+  const save = (t: PeriodTree | null, from: 'student' | 'document' = 'student') => savePolicy(courseId, { periods: t && t.nodes.length ? { ...t, from } : null });
+  const fromDoc = docs.value.find(d => d.course_id === courseId && !d.ignored && d.grading?.periods?.length);
+  const docTree: PeriodTree | null = fromDoc?.grading?.periods ? { preset: 'custom', primary: 'top', nodes: fromDoc.grading.periods, from: 'document' } : null;
+  const usingDoc = !!docTree && !!tree && JSON.stringify(tree.nodes) === JSON.stringify(docTree.nodes);
+  // A new shape keeps any dates already typed for the same quarter or semester.
+  const carry = (t: PeriodTree): PeriodTree => {
+    const had = new Map(leaves(tree).filter(l => l.start || l.end).map(l => [l.key, l]));
+    return { ...t, nodes: mapNodes(t.nodes, n => { const o = had.get(n.key); return o && !n.children?.length ? { ...n, start: o.start ?? null, end: o.end ?? null } : n; }) };
+  };
+  // Dates don't change what the document says, so a document's setup stays linked to it; weights make it the student's.
+  const edit = (key: string, patch: Partial<PeriodNode>) => tree && save({ ...tree, nodes: mapNodes(tree.nodes, n => (n.key === key ? { ...n, ...patch } : n)) },
+    'weight' in patch ? 'student' : tree.from ?? 'student');
+  const warnings = tree && tree.nodes.length ? treeWarnings(tree, school).filter(w => !w.includes('no dates yet')) : [];   // each row already says so
+  const row = (n: PeriodNode, parent: string, depth: number): preact.JSX.Element => {
+    const leaf = !n.children?.length;
+    const span = leaf && !n.exam ? spanOf(n, school) : null;
+    return (
+      <Fragment key={n.key}>
+        <div class="pe-row" style={{ '--d': depth }}>
+          <span class="pe-name">{n.name}{leaf && !n.exam && <small class="faint">{span ? ` ${shortDay(span.start)} to ${shortDay(span.end)}` : ' no dates yet'}</small>}</span>
+          <label class="pe-w"><input class="input num" type="number" min="0" max="100" step="any" value={n.weight ?? ''} placeholder="equal" aria-label={`${n.name} weight percent`}
+            onChange={e => { const v = (e.target as HTMLInputElement).value; edit(n.key, { weight: v === '' ? null : Math.max(0, Math.min(100, Number(v))) }); }} /><span class="faint">% of {parent}</span></label>
+        </div>
+        {leaf && !n.exam && !span && (
+          <div class="pe-dates" style={{ '--d': depth }}>
+            <input class="input" type="date" aria-label={`${n.name} starts`} value={n.start ?? ''} onChange={e => edit(n.key, { start: (e.target as HTMLInputElement).value || null })} />
+            <span class="faint">to</span>
+            <input class="input" type="date" aria-label={`${n.name} ends`} value={n.end ?? ''} onChange={e => edit(n.key, { end: (e.target as HTMLInputElement).value || null })} />
+          </div>
+        )}
+        {n.children?.map(c => row(c, n.name, depth + 1))}
+      </Fragment>
+    );
+  };
+  return (
+    <div class="stack pe" style={{ gap: 8 }}>
+      <div class="row"><span class="label grow">Grading periods</span>
+        {tree?.from === 'document' && fromDoc && <span class="small faint">From {fromDoc.title}</span>}</div>
+      <select class="input" aria-label="Grading periods" value={tree && tree.nodes.length ? shape : 'none'} onChange={e => {
+        const v = (e.target as HTMLSelectElement).value as Shape | 'custom';
+        if (v === 'custom') { if (docTree) save(docTree, 'document'); return; }
+        save(carry(buildTree(v, { exam: v === 'semesters' || v === 'semesters-quarters' ? exam : null })));
+      }}>
+        {SHAPES.filter(([v]) => v !== 'custom' || docTree || shape === 'custom').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      {docTree && !usingDoc && <p class="small">"{fromDoc!.title}" describes grading periods. <button class="link" onClick={() => save(docTree, 'document')}>Use what it says</button></p>}
+      {(shape === 'semesters' || shape === 'semesters-quarters') && (
+        <div class="row small"><span class="grow">Each semester has a final exam</span><Switch label="Each semester has a final exam" on={exam != null} onChange={v => save(carry(buildTree(shape, { exam: v ? 20 : null, primary: tree?.primary })))} /></div>
+      )}
+      {tree && tree.nodes.length > 0 && <>
+        <div class="pe-tree">{tree.nodes.map(n => row(n, 'the year', 0))}</div>
+        {warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)' }}>{w}</p>)}
+        {!school.length && <p class="xs muted">Quarter and semester dates come from your school's grading periods in Settings, or set them here.</p>}
+        <div class="field"><span>Show first</span>
+          <Seg label="Show first" value={tree.primary ?? 'top'} onChange={v => save({ ...tree, primary: v })}
+            options={[['top', tree.nodes[0]?.children?.length ? 'This semester' : 'This period'], ...(tree.nodes.some(n => n.children?.length) ? [['leaf', 'This quarter'] as ['leaf', string]] : []), ['year', 'The year']]} />
+        </div>
+      </>}
     </div>
   );
 }

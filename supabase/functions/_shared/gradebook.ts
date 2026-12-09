@@ -13,7 +13,7 @@
  */
 import type { Sql } from './db.ts';
 import { guessCategory } from './core/grades.ts';
-import { policySig, termsFor } from './core/coursedocs.ts';
+import { deptSystemOf, policySig, termsFor } from './core/coursedocs.ts';
 
 export interface GGradeCategory { id: string; name: string; weight?: number; defaultGradeDenominator?: number }
 export interface GGradebook { calculationType?: string; displaySetting?: string; gradeCategories?: GGradeCategory[] }
@@ -47,12 +47,16 @@ export async function applyClassroomSetup(sql: Sql, userId: string, courseId: st
   const byId = async () => new Map((await sql`select id, source_id from grading_categories where course_id = ${courseId} and source_id is not null`)
     .map(r => [r.source_id as string, r.id as string]));
   if (!setup) return byId();
-  const want = sigOf(setup);
+  // Summative and formative categories in a department class (Biology, World Language): the department's standards.
+  const [course] = await sql`select name from courses where id = ${courseId}`;
+  const system = deptSystemOf({ method: setup.method, categories: setup.categories.map(c => ({ name: c.name, weight: c.weight, multiplier: null, dropLowest: 0, extraCredit: false, terms: [] })),
+    scale: null, missing: 'unknown', periods: null, notes: [], confidence: 1, evidence: [] }, null, course?.name ?? '');
+  const want = system ? `skills:${system}` : sigOf(setup);
   await sql.begin(async tx => {
-    const [pol] = await tx`select method, source, auto_sig from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
+    const [pol] = await tx`select method, source, auto_sig, skill_system from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
     if (!pol) return;
     const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
-    const now = policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
+    const now = pol.method === 'skills' ? `skills:${pol.skill_system}` : policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
     // Inklein's own setups: one it recorded, or (from before that was recorded) one a syllabus read set and nobody changed.
     const ours = pol.auto_sig ? pol.auto_sig === now : false;
     // A setup from a course document beats Classroom's (System A); Classroom's fills in only until a document has one.
@@ -78,7 +82,7 @@ export async function applyClassroomSetup(sql: Sql, userId: string, courseId: st
     }
     const gone = cur.filter(x => !keep.has(x.id)).map(x => x.id as string);
     if (gone.length) await tx`delete from grading_categories where id = any(${gone})`;
-    await tx`update grading_policies set method = ${setup.method}, source = 'classroom', confidence = 1, missing_policy = 'exclude', category_average = 'points',
+    await tx`update grading_policies set method = ${system ? 'skills' : setup.method}, skill_system = ${system ?? null}, source = 'classroom', confidence = 1, missing_policy = 'exclude', category_average = 'points',
         notes = ${'Set up from Google Classroom: the same categories and weights your teacher\'s gradebook uses.'}, auto_sig = ${want}, updated_at = now()
       where course_id = ${courseId}`;
     // Work that lost its category, or was only guessed into one, is guessed again against the new categories.

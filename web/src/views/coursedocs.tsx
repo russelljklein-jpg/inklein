@@ -43,6 +43,7 @@ const STATUS: Record<ClassDoc['status'], string> = {
 };
 
 function gradingSummary(g: Grading): string {
+  if (g.system) return g.system === 'bio' ? 'Biology department standards' : 'World Language department standards';
   if (g.method === 'points') return 'Total points';
   if (g.method === 'standards') return g.categories.map(c => `${c.name} ×${c.multiplier ?? 1}`).join(', ');
   return g.categories.filter(c => !c.extraCredit).map(c => `${c.name} ${c.weight ?? '?'}%`).join(', ');
