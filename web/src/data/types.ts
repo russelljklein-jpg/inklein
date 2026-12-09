@@ -116,14 +116,14 @@ export interface Notification { id: string; kind: string; title: string; body: s
 export interface ClassDoc {
   id: string; course_id: string; file_id: string; kind: 'doc' | 'sheet' | 'slides' | 'pdf' | 'word' | 'other';
   title: string | null; url: string | null; found_in: 'material' | 'announcement' | 'assignment' | 'student'; posted_at: string | null;
-  role: 'unknown' | 'grading' | 'work' | 'both' | 'none';
+  role: 'unknown' | 'grading' | 'work' | 'both' | 'none' | 'gradebook';
   status: 'new' | 'reading' | 'read' | 'waiting' | 'needs_copy' | 'no_access' | 'unreadable';
   checked_at: string | null; read_at: string | null; last_error: string | null; attempts: number;
   /** What it says about grading (core/coursedocs Grading). */
   grading: import('@core/coursedocs').Grading | null; grading_how: 'ai' | 'reader' | null;
   work_count: number; work_added: number;
   /** What Inklein actually took from it. */
-  used_for: ('grading' | 'work')[];
+  used_for: ('grading' | 'work' | 'gradebook')[];
   ignored: boolean;
 }
 

@@ -22,9 +22,9 @@ import { NotGoogleFile } from './gdocs.ts';
 import { HttpError } from './http.ts';
 import { notify } from './classroom.ts';
 import { deadlinesFor } from './classtimes.ts';
-import { adoptGradebook } from './sheets.ts';
+import { adoptGradebook, gradesInSheet, whoIs } from './sheets.ts';
 import { aiCapped, aiCount, askAI, docxText, GeminiBusy, GeminiRejected, pdfText, readFile } from './reader.ts';
-import { googleFileOf } from './core/paste.ts';
+import { googleFileOf, looksLikeGradebook, publishedCsvOf } from './core/paste.ts';
 import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
 import { cleanTree, leaves, spanOf, type PeriodNode, type PeriodTree } from './core/periods.ts';
@@ -199,7 +199,7 @@ export async function readClassDocs(sql: Sql, d: Deps, o: { until: number; userI
 }
 
 /** The words in a document, or why there aren't any. */
-async function wordsOf(sql: Sql, doc: DocRow, d: Deps): Promise<{ text: string | null; pdf?: Uint8Array; name: string; url: string | null; kind?: string } | { problem: 'needs_copy' | 'no_access' | 'unreadable' }> {
+async function wordsOf(sql: Sql, doc: DocRow, d: Deps): Promise<{ text: string | null; pdf?: Uint8Array; name: string; url: string | null; kind?: string; tabs?: { title: string; text: string }[] } | { problem: 'needs_copy' | 'no_access' | 'unreadable' }> {
   if (doc.file_id.startsWith('upload:')) {
     const [u] = await sql`select upload_text, upload_pdf, title from class_docs where id = ${doc.id}`;
     const pdf = u?.upload_pdf ? new Uint8Array(u.upload_pdf) : undefined;
@@ -209,7 +209,7 @@ async function wordsOf(sql: Sql, doc: DocRow, d: Deps): Promise<{ text: string |
   }
   try {
     const f = await readFile(doc.file_id, await accessToken(sql, doc.user_id, d), d, doc.url);
-    return { text: f.text ?? null, name: f.meta.name, url: f.meta.webViewLink ?? doc.url, kind: f.meta.mimeType.replace('google/', '') };
+    return { text: f.text ?? null, name: f.meta.name, url: f.meta.webViewLink ?? doc.url, kind: f.meta.mimeType.replace('google/', ''), tabs: f.tabs };
   } catch (e) {
     if (e instanceof NotGoogleFile) return { problem: 'needs_copy' };
     if (e instanceof GoogleError && e.kind !== 'auth' && (e.status === 403 || e.status === 404 || e.kind === 'permission')) return { problem: 'no_access' };
@@ -237,6 +237,13 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
     await sql`update class_docs set status = 'read', checked_at = now(), next_check_at = now() + make_interval(mins => ${mins}) where id = ${doc.id}`;
     if (graded) await settleGrading(sql, userId, c.id);   // cheap: follows a student's change to the setup, or a better document going away
     return { added: 0, outcome: { ...base, status: 'unchanged' } };
+  }
+
+  // A teacher's gradebook (a sheet of scores): read for the student's grades on every sync, never for work, and
+  // never sent to the reading service (it may hold other students' grades).
+  if ((w.kind ?? doc.kind) === 'sheet') {
+    const tabs = w.tabs?.length ? w.tabs : text ? [{ title: '', text }] : [];
+    if (tabs.some(t => looksLikeGradebook(t.text))) return { added: 0, outcome: await asGradebook(sql, doc, { id: c.id, name: c.name }, w.name, w.url, tabs, hash) };
   }
 
   // What the document is good for, from its words and its title.
@@ -293,6 +300,29 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const settled = await settleGrading(sql, userId, c.id);
   const usedForGrading = settled.docId === doc.id;
   return { added, outcome: { status: waiting ? 'waiting' : 'read', role, grading: !!grading && grading.confidence >= APPLY_AT, usedForGrading, work: work.length, added, waiting, message: null } };
+}
+
+/**
+ * A sheet of scores found among the class's documents: remembered as the class's gradebook (unless the student
+ * linked one, or a readable one is already linked), so its grades are filled in on every sync.
+ */
+async function asGradebook(sql: Sql, doc: DocRow, c: { id: string; name: string }, name: string, url: string | null, tabs: { title: string; text: string }[], hash: string): Promise<ReadOutcome> {
+  const link = url ?? doc.url ?? `https://docs.google.com/spreadsheets/d/${doc.file_id}/edit`;
+  let mine = 0, problem: string | null = null;
+  try { mine = gradesInSheet(tabs, await whoIs(sql, doc.user_id)).length; }
+  catch (e) { problem = (e as Error).message.slice(0, 300); }
+  await sql`update class_docs set status = 'read', role = 'gradebook', text_hash = ${hash}, read_at = now(), checked_at = now(), attempts = 0, last_error = ${problem},
+    title = ${name}, url = ${link}, grading = null, work_count = 0, used_for = ${mine ? ['gradebook'] : []}, next_check_at = now() + interval '1 day' where id = ${doc.id}`;
+  if (mine) {
+    const [cur] = await sql`select gradebook_url, gradebook_source from courses where id = ${c.id}`;
+    const readable = (u: string | null) => !!u && (!!googleFileOf(u) || !!publishedCsvOf(u));
+    if (!cur?.gradebook_url || (cur.gradebook_source === 'found' && !readable(cur.gradebook_url))) {
+      await sql`update courses set gradebook_url = ${link}, gradebook_source = 'found', gradebook_title = ${name.slice(0, 200)}, gradebook_checked_at = null where id = ${c.id}`;
+      await notify(sql, doc.user_id, 'gradebook', `Found the gradebook for ${c.name}`, `"${name}" has your grades. Inklein checks it on every sync and fills in grades Classroom doesn't have.`,
+        `/grades/${c.id}`, `gradebook:found:${c.id}:${link.slice(0, 200)}`);
+    }
+  }
+  return { status: 'read', role: 'gradebook', grading: false, usedForGrading: false, work: 0, added: 0, waiting: false, message: problem };
 }
 
 // ---------------------------------------------------------------------------

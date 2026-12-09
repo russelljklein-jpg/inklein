@@ -10,7 +10,7 @@
 import { gfetch, GoogleError, type Deps } from './google.ts';
 
 export type GKind = 'doc' | 'sheet' | 'slides';
-export interface GDoc { id: string; kind: GKind; name: string; rev: string; url: string; text: string }
+export interface GDoc { id: string; kind: GKind; name: string; rev: string; url: string; text: string; /** A Sheet's tabs, each as CSV. */ tabs?: { title: string; text: string }[] }
 
 const DOCS = 'https://docs.googleapis.com/v1/documents';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -56,17 +56,21 @@ async function readDocFile(id: string, token: string, d: Deps): Promise<GDoc> {
 }
 
 /** One tab (by gid) or every tab, each as CSV under its name. */
-async function readSheetFile(id: string, token: string, d: Deps, gid?: string | null): Promise<GDoc> {
+async function readSheetFile(id: string, token: string, d: Deps, gid?: string | null, prefer?: (tab: string) => boolean): Promise<GDoc> {
   const meta = await gfetch<{ properties: { title: string }; sheets?: { properties: { sheetId: number; title: string } }[] }>(`${SHEETS}/${encodeURIComponent(id)}?fields=properties.title,sheets.properties(sheetId,title)`, token, d);
   const tabs = (meta.sheets ?? []).map(s => s.properties);
-  const pick = gid != null && gid !== '' ? tabs.filter(t => String(t.sheetId) === String(gid)) : tabs.slice(0, 6);
-  const parts: string[] = [];
+  // A tab of the student's own (a teacher's sheet with a tab per student) is read on its own; otherwise the first six.
+  const own = prefer ? tabs.filter(t => prefer(t.title)) : [];
+  const pick = gid != null && gid !== '' ? tabs.filter(t => String(t.sheetId) === String(gid)) : own.length ? own.slice(0, 2) : tabs.slice(0, 6);
+  const parts: string[] = [], read: { title: string; text: string }[] = [];
   for (const t of pick.length ? pick : tabs.slice(0, 1)) {
     const v = await gfetch<{ values?: unknown[][] }>(`${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent(`'${t.title.replace(/'/g, "''")}'`)}?valueRenderOption=FORMATTED_VALUE`, token, d);
-    parts.push((pick.length > 1 ? `${t.title}\n` : '') + toCsv(v.values ?? []));
+    const csv = toCsv(v.values ?? []);
+    read.push({ title: t.title, text: csv });
+    parts.push((pick.length > 1 ? `${t.title}\n` : '') + csv);
   }
   const text = parts.join('\n\n');
-  return { id, kind: 'sheet', name: meta.properties.title, rev: await hash(text), url: `https://docs.google.com/spreadsheets/d/${id}/edit${gid ? `#gid=${gid}` : ''}`, text };
+  return { id, kind: 'sheet', name: meta.properties.title, rev: await hash(text), url: `https://docs.google.com/spreadsheets/d/${id}/edit${gid ? `#gid=${gid}` : ''}`, text, tabs: read };
 }
 
 type SlideText = { textElements?: TextRun[] };
@@ -86,9 +90,9 @@ const wrongKind = (e: unknown) => e instanceof GoogleError && (e.status === 400 
  * Read a Google file. With its kind (from the link Classroom gives) it's one call; without, Docs, then Sheets,
  * then Slides are tried. Throws NotGoogleFile for anything else (PDF, Word) and GoogleError for no access.
  */
-export async function readGoogle(id: string, kind: GKind | 'file' | null | undefined, token: string, d: Deps, gid?: string | null): Promise<GDoc> {
+export async function readGoogle(id: string, kind: GKind | 'file' | null | undefined, token: string, d: Deps, gid?: string | null, prefer?: (tab: string) => boolean): Promise<GDoc> {
   if (kind === 'doc') return readDocFile(id, token, d);
-  if (kind === 'sheet') return readSheetFile(id, token, d, gid);
+  if (kind === 'sheet') return readSheetFile(id, token, d, gid, prefer);
   if (kind === 'slides') return readSlidesFile(id, token, d);
   if (kind === 'file') throw new NotGoogleFile('This file is a PDF or another kind of file.');
   let last: unknown = null;

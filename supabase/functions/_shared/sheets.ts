@@ -9,12 +9,12 @@ import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from 
 import { aiCapped } from './reader.ts';
 import { redact } from './core/coursedocs.ts';
 import { HttpError } from './http.ts';
-import { googleFileOf, gradebookScore, parseGrades, parseSheet, SheetError, type Pasted } from './core/paste.ts';
+import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, publishedCsvOf, SheetError, whoForms, type Pasted, type Who } from './core/paste.ts';
 import { similarity } from './core/work.ts';
 import { notify } from './classroom.ts';
 
 async function course(sql: Sql, userId: string, courseId: string) {
-  const [c] = await sql`select id, name, source, source_id, gradebook_url from courses where id = ${courseId} and user_id = ${userId}`;
+  const [c] = await sql`select id, name, source, source_id, gradebook_url, gradebook_title, gradebook_source from courses where id = ${courseId} and user_id = ${userId}`;
   if (!c) throw new HttpError(404, 'Class not found.');
   return c;
 }
@@ -43,30 +43,73 @@ export async function adoptGradebook(sql: Sql, userId: string, c: { id: string; 
 
 export interface GradebookRow extends Pasted { match: { id: string; title: string } | null; current: { earned: number | null; possible: number | null } | null; change: 'new' | 'changed' | 'same' }
 
-/** Read the teacher's linked Google Sheet (or Doc) and line its rows up with this class's work. */
+/** "Unit 2 test" and "Unit 2 Test (ch. 4-5)" agree; "Essay 1" and "Essay 2" don't. */
+function numbersAgree(a: string, b: string): boolean {
+  const A = new Set((a.match(/\d+/g) ?? []).map(Number)), B = new Set((b.match(/\d+/g) ?? []).map(Number));
+  if (!A.size || !B.size) return true;
+  return [...A].every(n => B.has(n)) || [...B].every(n => A.has(n));
+}
+
+/** Who the student is, as a teacher's sheet would write them: their names in Inklein and Google, and their emails. */
+export async function whoIs(sql: Sql, userId: string): Promise<Who> {
+  const [p] = await sql`select p.display_name, p.email, u.raw_user_meta_data as meta, (select google_email from google_tokens where user_id = p.id) as google
+    from profiles p left join auth.users u on u.id = p.id where p.id = ${userId}`;
+  const meta = (p?.meta ?? {}) as Record<string, unknown>;
+  const names = [p?.display_name, meta.full_name, meta.name].filter((x): x is string => typeof x === 'string' && x.trim().length > 2);
+  const emails = [p?.email, p?.google].filter((x): x is string => typeof x === 'string' && x.includes('@'));
+  return { names: [...new Set(names)], emails: [...new Set(emails)] };
+}
+
+/** The student's grades in a sheet: each tab read on its own (their own tab first), and only their own row or column. */
+export function gradesInSheet(tabs: { title: string; text: string }[], who: Who): Pasted[] {
+  const out: Pasted[] = [];
+  let refused: SheetError | null = null;
+  for (const t of tabs) {
+    try { out.push(...parseSheet(t.text, who)); }
+    catch (e) { if (e instanceof SheetError) refused = e; else throw e; }
+  }
+  if (!out.length && refused) throw refused;
+  const seen = new Set<string>();
+  return out.filter(p => { const k = p.title.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** Read the teacher's linked Google Sheet (or Doc, or a sheet published to the web) and line its rows up with this class's work. */
 export async function readGradebook(sql: Sql, userId: string, courseId: string, d: Deps): Promise<{ rows: GradebookRow[]; title: string }> {
   const c = await course(sql, userId, courseId);
-  const f = googleFileOf(c.gradebook_url);
-  if (!f) throw new HttpError(422, 'Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
-  await needDrive(sql, userId);
-  const token = await accessToken(sql, userId, d);
-  let text: string, title = 'Teacher\'s gradebook';
-  try {
-    if (f.kind !== 'sheet' && f.kind !== 'doc') throw new HttpError(422, 'That link isn\'t a Google Sheet or Doc.');
-    const g = await readGoogle(f.id, f.kind, token, d, f.gid);
-    title = g.name; text = g.text;
-  } catch (e) {
-    if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Inklein can\'t open that sheet. Your teacher may not have shared it with your account.');
-    throw e;
+  const f = googleFileOf(c.gradebook_url), pub = publishedCsvOf(c.gradebook_url);
+  if (!f && !pub) throw new HttpError(422, 'Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
+  const who = await whoIs(sql, userId);
+  const forms = whoForms(who);
+  let text: string, tabs: { title: string; text: string }[] | undefined, title = c.gradebook_title ?? 'Teacher\'s gradebook', kind: 'sheet' | 'doc' = 'sheet';
+  if (pub) {
+    // Published to the web: anyone with the link can read it, no Google sign-in needed.
+    const r = await d.fetch(pub, { redirect: 'follow' });
+    if (!r.ok) throw new HttpError(404, 'Inklein can\'t open that published sheet. It may have been unpublished.');
+    text = await r.text();
+    if (/^\s*<(!doctype|html)/i.test(text)) throw new HttpError(404, 'Inklein can\'t open that published sheet. It may have been unpublished.');
+    tabs = [{ title, text }];
+  } else {
+    await needDrive(sql, userId);
+    const token = await accessToken(sql, userId, d);
+    try {
+      if (f!.kind !== 'sheet' && f!.kind !== 'doc') throw new HttpError(422, 'That link isn\'t a Google Sheet or Doc.');
+      const g = await readGoogle(f!.id, f!.kind, token, d, f!.gid, tab => forms.has(tab.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@.]+/g, ' ').trim()));
+      title = g.name; text = g.text; tabs = g.tabs; kind = f!.kind;
+    } catch (e) {
+      if (e instanceof GoogleError && (e.status === 404 || e.kind === 'permission')) throw new HttpError(404, 'Inklein can\'t open that sheet. Your teacher may not have shared it with your account.');
+      throw e;
+    }
   }
   let parsed: Pasted[];
-  try { parsed = f.kind === 'sheet' ? parseSheet(text) : parseGrades(text); }
+  try { parsed = kind === 'sheet' ? gradesInSheet(tabs ?? [{ title, text }], who) : parseGrades(text); }
   catch (e) { if (e instanceof SheetError) throw new HttpError(422, e.message); throw e; }
-  if (!parsed.length && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
+  // A Doc in a layout the reader can't follow goes to the reading service (never a Sheet: it may hold other students' grades).
+  if (!parsed.length && kind === 'doc' && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
   const work = await sql`select a.id, a.title, g.points_earned, g.points_possible from assignments a
     left join grades g on g.assignment_id = a.id where a.course_id = ${courseId} and a.user_id = ${userId} and not a.hidden`;
   const rows: GradebookRow[] = parsed.map(p => {
-    const best = work.map(w => ({ w, s: similarity(w.title, p.title) })).sort((a, b) => b.s - a.s)[0];
+    // Numbers must agree ("Essay 2" is never "Essay 1"); then the closest title.
+    const best = work.map(w => ({ w, s: numbersAgree(w.title, p.title) ? similarity(w.title, p.title) : 0 })).sort((a, b) => b.s - a.s)[0];
     const m = best && best.s >= 0.6 ? best.w : null;
     const cur = m ? { earned: m.points_earned == null ? null : Number(m.points_earned), possible: m.points_possible == null ? null : Number(m.points_possible) } : null;
     const change = !m || cur!.earned == null ? 'new' : cur!.earned === p.earned && (cur!.possible == null || cur!.possible === p.possible) ? 'same' : 'changed';

@@ -70,7 +70,7 @@ export function gradebookScore(title: string, url: string): number {
   const gradey = /\bgrade ?book\b|\bgrades\b|\bmy grades\b|\bscores?\b|\bmarks\b|\bgrade (sheet|tracker|report)\b|\bpoints? (tracker|sheet)\b|\bprogress report\b/.test(t);
   let s = 0;
   if (GRADEBOOK_HOSTS.test(host)) s += gradey ? 9 : 6;
-  else if (g?.kind === 'sheet') s += gradey ? 8 : 0;
+  else if (g?.kind === 'sheet' || publishedCsvOf(url)) s += gradey ? 8 : 0;
   else if (g) s += gradey ? 4 : 0;
   else s += gradey && /grade|gradebook|score|portal/.test(url.toLowerCase()) ? 6 : 0;
   return s;
@@ -100,6 +100,38 @@ export function parseCsv(text: string): string[][] {
 export class SheetError extends Error { constructor(message: string, public kind: 'multiple_students' | 'empty') { super(message); } }
 
 const GENERIC = /^(scores?|points?|pts|earned|out of|possible|max(imum)?|total|percent(age)?|%|grades?|marks?|assignments?|names?|students?|dates?|due|category|comments?|notes?)$/i;
+/** Columns that say who a row is, never an assignment. */
+const NAME_COL = /^(first|last|full|student|preferred)?\s*(names?|students?)$|^(e-?mail|email address|student id|id|id #|section|period|class|grade level|advisor)$/i;
+
+/**
+ * A teacher's gradebook, by what's in it: a row or column of scores per student, or assignments with scores. Only
+ * layouts with headers count, so a homework calendar or a list of dates isn't mistaken for one.
+ */
+export function looksLikeGradebook(csv: string): boolean {
+  const rows = parseCsv(csv).filter(r => r.some(c => c.trim()));
+  const hi = rows.findIndex(r => r.filter(c => c && !scoreCell(c)).length >= 2);
+  if (hi < 0) return false;
+  const header = rows[hi], below = rows.slice(hi + 1);
+  const scored = (r: string[], cols: number[]) => cols.filter(i => r[i] && scoreCell(r[i].trim())).length;
+  // Assignments across the top, a row of scores per student (with a name column) or just one row.
+  const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && scoreCell(r[i]))).map(c => c.i);
+  if (cols.length >= 3) {
+    const data = below.filter(r => scored(r, cols) >= Math.max(2, Math.ceil(cols.length / 2)));
+    if (data.length === 1 || (data.length >= 2 && header.some(h => NAME_COL.test(h.trim())))) return true;
+  }
+  // Assignments down the side with a score column.
+  const scoreCol = header.findIndex(h => /^(scores?|points?( earned)?|earned|grades?|marks?|%|percent(age)?)$/i.test(h.trim()));
+  const titleCol = header.findIndex(h => /^(assignments?|assessments?|tasks?|items?|titles?|work)$/i.test(h.trim()));
+  return scoreCol >= 0 && titleCol >= 0 && below.filter(r => r[titleCol]?.trim() && r[scoreCol] && scoreCell(r[scoreCol].trim())).length >= 2;
+}
+
+/** A Google Sheet published to the web ("…/spreadsheets/d/e/2PACX…/pubhtml"): its CSV address, readable without signing in. */
+export function publishedCsvOf(url: string | null | undefined): string | null {
+  const m = /docs\.google\.com\/spreadsheets\/d\/e\/([\w-]{20,})\/pub(?:html)?/.exec(url ?? '');
+  if (!m) return null;
+  const gid = /[#&?]gid=(\d+)/.exec(url!)?.[1];
+  return `https://docs.google.com/spreadsheets/d/e/${m[1]}/pub?output=csv${gid ? `&gid=${gid}` : ''}`;
+}
 const OUT_OF_ROW = /^(out of|possible|points possible|max(imum)?( points)?|worth|total points)$/i;
 
 /** A score cell as {earned, possible?}: "18", "18/20", "90%". */
@@ -111,24 +143,76 @@ function scoreCell(c: string): { earned: number; possible?: number } | null {
   return null;
 }
 
+/** Who the student is, to find their own row in a teacher's sheet: names as written in Google and Inklein, and emails. */
+export interface Who { names: string[]; emails: string[] }
+
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@.]+/g, ' ').trim();
+
+/** Every way a sheet might write the student: "Russell Klein", "Klein, Russell", "Klein Russell", the email, the email's name part. */
+export function whoForms(who: Who): Set<string> {
+  const out = new Set<string>();
+  for (const n of who.names) {
+    const parts = plain(n).split(' ').filter(x => x && !x.includes('@'));
+    if (parts.length < 2) continue;
+    const f = parts[0], l = parts[parts.length - 1];
+    out.add(`${f} ${l}`); out.add(`${l} ${f}`); out.add(parts.join(' '));
+  }
+  for (const e of who.emails) {
+    if (!e.includes('@')) continue;
+    out.add(plain(e));
+    const local = plain(e.split('@')[0]).replace(/\s+/g, '');
+    if (local.length >= 5) out.add(local);
+  }
+  return out;
+}
+
+/** A row is the student's when a cell (or a last-name cell next to a first-name cell) is one of their forms. */
+function rowIsMine(row: string[], forms: Set<string>): boolean {
+  const cells = row.map(plain);
+  if (cells.some(c => c && forms.has(c))) return true;
+  for (let i = 0; i + 1 < cells.length; i++) if (cells[i] && cells[i + 1] && (forms.has(`${cells[i]} ${cells[i + 1]}`) || forms.has(`${cells[i + 1]} ${cells[i]}`))) return true;
+  return false;
+}
+
 /**
- * Grades from a Google Sheet exported as CSV. Two layouts:
+ * Grades from a Google Sheet exported as CSV. Three layouts:
  *  - one row per assignment ("Quiz 3, 18, 20" or "Quiz 3, 18/20"), read like pasted text;
- *  - one column per assignment with a single row of your scores (and optionally an "Out of" row).
- * A sheet with more than one student's row of scores is refused: Inklein only reads your own grades.
+ *  - one column per assignment, a row of scores per student (and optionally an "Out of" row): the student's own
+ *    row, found by name or email (`who`), or the only row when there's one;
+ *  - one row per assignment, a column per student: the student's own column.
+ * Only the student's own scores ever leave this function. A class sheet where their row can't be found is refused.
  */
-export function parseSheet(csv: string): Pasted[] {
+export function parseSheet(csv: string, who?: Who | null): Pasted[] {
   const rows = parseCsv(csv);
   if (!rows.length) return [];
+  const forms = who ? whoForms(who) : new Set<string>();
   const hi = rows.findIndex(r => r.filter(c => c && !scoreCell(c)).length >= 2);
   if (hi >= 0) {
     const header = rows[hi];
     const below = rows.slice(hi + 1);
-    const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !scoreCell(h) && below.some(r => r[i] && scoreCell(r[i])));
+    // A column per student: the header names them, the first column names the work.
+    const mineCol = forms.size ? header.findIndex(h => h && forms.has(plain(h))) : -1;
+    if (mineCol > 0) {
+      const outCol = header.findIndex(h => OUT_OF_ROW.test(h.trim()) || /^(points|pts|max)$/i.test(h.trim()));
+      const out: Pasted[] = [];
+      for (const r of below) {
+        const title = (r[0] ?? '').trim(), s = scoreCell((r[mineCol] ?? '').trim());
+        if (!title || !s || GENERIC.test(title) || OUT_OF_ROW.test(title) || SUMMARY.test(title)) continue;
+        const poss = s.possible ?? (outCol >= 0 ? scoreCell(r[outCol] ?? '')?.earned : undefined) ?? 100;
+        if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
+        out.push({ title: title.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${title}: ${r[mineCol]}` });
+      }
+      return out;
+    }
+    const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && scoreCell(r[i])));
     if (cols.length >= 3) {
       const outOf = below.find(r => OUT_OF_ROW.test(r[0] ?? ''));
-      const data = below.filter(r => r !== outOf && cols.filter(c => r[c.i] && scoreCell(r[c.i])).length >= Math.max(2, Math.ceil(cols.length / 2)));
-      if (data.length > 1) throw new SheetError('This sheet has more than one student\'s grades. Inklein only reads a sheet with just yours.', 'multiple_students');
+      let data = below.filter(r => r !== outOf && cols.filter(c => r[c.i] && scoreCell(r[c.i])).length >= Math.max(2, Math.ceil(cols.length / 2)));
+      if (data.length > 1) {
+        const mine = forms.size ? data.filter(r => rowIsMine(r, forms)) : [];
+        if (mine.length !== 1) throw new SheetError(forms.size ? 'Inklein couldn\'t find your row in this sheet. It looks for your name or school email.' : 'This sheet has more than one student\'s grades. Inklein only reads a sheet with just yours.', 'multiple_students');
+        data = mine;
+      }
       if (!data.length) return [];
       const out: Pasted[] = [];
       for (const c of cols) {

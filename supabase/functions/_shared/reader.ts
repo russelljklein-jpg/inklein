@@ -37,9 +37,9 @@ export async function pdfText(bytes: Uint8Array): Promise<string | null> {
   } catch { return null; }
 }
 
-export async function readFile(fileId: string, token: string, d: Deps, url?: string | null): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
+export async function readFile(fileId: string, token: string, d: Deps, url?: string | null): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array; tabs?: { title: string; text: string }[] }> {
   const g = await readGoogle(fileId, kindOfUrl(url), token, d);
-  return { meta: { id: g.id, name: g.name, mimeType: 'google/' + g.kind, webViewLink: url ?? g.url, rev: g.rev }, text: g.text };
+  return { meta: { id: g.id, name: g.name, mimeType: 'google/' + g.kind, webViewLink: url ?? g.url, rev: g.rev }, text: g.text, tabs: g.tabs };
 }
 
 /** The text of a Word (.docx) file. Table rows stay on one line, cells separated by tabs. */

@@ -19,7 +19,7 @@ import { SKILL_SYSTEMS, suggestSystem, type SystemKey } from './skills.ts';
 // Which documents matter
 // ---------------------------------------------------------------------------
 
-export type DocRole = 'grading' | 'work' | 'both' | 'none' | 'unknown';
+export type DocRole = 'grading' | 'work' | 'both' | 'none' | 'unknown' | 'gradebook';
 
 const COMMON = new Set(['the', 'and', 'for', 'class', 'course', 'period', 'section', 'honors', 'advanced', 'intro', 'introduction', 'grade', 'block', 'with']);
 

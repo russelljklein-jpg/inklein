@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, fakeDocsApis, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
 import { checkGradebooks } from '../../supabase/functions/_shared/sheets';
-import { findClassDocs as discoverDocs } from '../../supabase/functions/_shared/coursedocs';
+import { findClassDocs as discoverDocs, readClassDocs } from '../../supabase/functions/_shared/coursedocs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
@@ -14,6 +14,10 @@ const q = sql as unknown as postgres.Sql;
 const U = '00000000-0000-0000-0000-0000000000d4';
 const SHEET = '1GradesSheetForBioPeriod3xxxxxx';
 let csv = 'Assignment,Score,Out of\nLab 1: Enzymes,18,20\nQuiz 2,9,10\nField trip form,1,1\n';
+// The whole class's chemistry grades in one sheet, posted with no title: found by what's in it, and only this student's row is read.
+const CLASS_SHEET = '1ChemClassSheetxxxxxxxxxxxxxxxx';
+const CLASS_CSV = 'Student,Email,Stoichiometry quiz,Titration lab,Unit 2 test\nOut of,,10,20,100\nJo Adams,jadams@school.edu,6,14,71\nSam Student,student4@school.edu,9,19,94\nMia Zhou,mzhou@school.edu,10,20,99\n';
+const PUBLISHED = 'Name,Essay 1,Essay 2,Reading quiz\nOut of,100,100,10\nSam Student,88,91,9\nJo Adams,70,75,6\n';
 
 const g = new FakeGoogle();
 const base = g.fetch;
@@ -22,9 +26,12 @@ g.fetch = async (input, init = {}) => {
   const url = new URL(String(input)), p = url.pathname;
   let m: RegExpExecArray | null;
   if ((m = /^\/v1\/courses\/([^/]+)\/courseWorkMaterials$/.exec(p))) return reply({ courseWorkMaterial: m[1] === 'bio'
-    ? [{ title: 'Class links', materials: [{ link: { url: `https://docs.google.com/spreadsheets/d/${SHEET}/edit#gid=0`, title: 'Period 3 Grades' } }, { link: { url: 'https://docs.google.com/spreadsheets/d/1RubricSheetxxxxxxxxxxxxxxxx/edit', title: 'Lab rubric' } }] }] : [] });
+    ? [{ title: 'Class links', materials: [{ link: { url: `https://docs.google.com/spreadsheets/d/${SHEET}/edit#gid=0`, title: 'Period 3 Grades' } }, { link: { url: 'https://docs.google.com/spreadsheets/d/1RubricSheetxxxxxxxxxxxxxxxx/edit', title: 'Lab rubric' } }] }]
+    : m[1] === 'chem' ? [{ title: 'Week 3', materials: [{ driveFile: { driveFile: { id: CLASS_SHEET, title: 'Untitled spreadsheet', alternateLink: `https://docs.google.com/spreadsheets/d/${CLASS_SHEET}/edit` } } }] }] : [] });
+  if (url.host === 'docs.google.com' && p.startsWith('/spreadsheets/d/e/')) return new Response(PUBLISHED, { status: 200, headers: { 'content-type': 'text/csv' } });
   if ((m = /^\/v1\/courses\/([^/]+)\/announcements$/.exec(p))) return reply({ announcements: m[1] === 'eng' ? [{ text: 'Grades are posted on Veracross: https://portals.veracross.com/school/student' }] : [] });
-  const api = fakeDocsApis({ [SHEET]: { name: 'Period 3 Grades', mimeType: 'application/vnd.google-apps.spreadsheet', text: csv, modifiedTime: '1' } }, input);
+  const api = fakeDocsApis({ [SHEET]: { name: 'Period 3 Grades', mimeType: 'application/vnd.google-apps.spreadsheet', text: csv, modifiedTime: '1' },
+    [CLASS_SHEET]: { name: 'Untitled spreadsheet', mimeType: 'application/vnd.google-apps.spreadsheet', text: CLASS_CSV, modifiedTime: '1' } }, input);
   if (api) return api;
   return base(input, init);
 };
@@ -36,7 +43,9 @@ beforeAll(async () => {
   await q`insert into auth.users (id, email) values (${U}, 'student4@school.edu')`;
   await q`insert into google_tokens (user_id, refresh_token_enc) values (${U}, ${await seal('rt-4')})`;
   await q`insert into integrations (user_id, service, status) values (${U}, 'classroom', 'connected'), (${U}, 'drive', 'connected')`;
-  g.courses = [{ id: 'bio', name: 'Biology' }, { id: 'eng', name: 'English 10' }];
+  await q`update profiles set display_name = 'Sam Student' where id = ${U}`;
+  g.courses = [{ id: 'bio', name: 'Biology' }, { id: 'eng', name: 'English 10' }, { id: 'chem', name: 'Chemistry' }];
+  g.works.set('chem', [work('chem', 'c1', 'Stoichiometry quiz', { maxPoints: 10 }), work('chem', 'c2', 'Titration lab', { maxPoints: 20 }), work('chem', 'c3', 'Unit 2 test', { maxPoints: 100 })]);
   g.works.set('bio', [work('bio', 'b1', 'Lab 1: Enzymes', { maxPoints: 20 }), work('bio', 'b2', 'Quiz 2', { maxPoints: 10 })]);
   g.works.set('eng', [work('eng', 'e1', 'Essay 1', { maxPoints: 100 })]);
 });
@@ -73,5 +82,25 @@ describe('teacher gradebooks', () => {
     g.subs.set('bio', [{ id: 's2', courseWorkId: 'b2', state: 'RETURNED', assignedGrade: 10 }] as never);
     await syncClassroom(sql, U, 'scheduled', g.deps());
     expect(await grade('Quiz 2')).toMatchObject({ e: 10, p: 10 });
+  });
+
+  it('finds a whole-class grade sheet by what is in it, and fills in only this student\'s own grades', async () => {
+    await readClassDocs(sql, g.deps(), { until: Date.now() + 60_000, userId: U });
+    const [chem] = await q`select gradebook_url, gradebook_source from courses where id = ${await cid('chem')}`;
+    expect(chem).toEqual({ gradebook_url: `https://docs.google.com/spreadsheets/d/${CLASS_SHEET}/edit`, gradebook_source: 'found' });
+    expect((await q`select role, used_for from class_docs where file_id = ${CLASS_SHEET}`)[0]).toEqual({ role: 'gradebook', used_for: ['gradebook'] });
+    await q`update courses set gradebook_checked_at = null where user_id = ${U}`;
+    await checkGradebooks(sql, U, g.deps());
+    expect(await grade('Stoichiometry quiz')).toEqual({ e: 9, p: 10, source: 'gradebook' });
+    expect(await grade('Titration lab')).toEqual({ e: 19, p: 20, source: 'gradebook' });
+    expect(await grade('Unit 2 test')).toEqual({ e: 94, p: 100, source: 'gradebook' });
+    expect((await q`select count(*)::int as n from ai_calls where user_id = ${U}`)[0].n).toBe(0);   // nobody's grades went to an AI
+  });
+
+  it('reads a sheet the teacher published to the web', async () => {
+    await q`update courses set gradebook_url = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSpublishedxxxxxxxxxxxxxxxx/pubhtml', gradebook_source = 'student', gradebook_checked_at = null
+      where id = ${await cid('eng')}`;
+    await checkGradebooks(sql, U, g.deps());
+    expect(await grade('Essay 1')).toEqual({ e: 88, p: 100, source: 'gradebook' });
   });
 });

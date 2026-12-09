@@ -63,3 +63,33 @@ describe('finding the teacher\'s gradebook', () => {
     expect(gradebookScore('Lab data', 'https://docs.google.com/spreadsheets/d/1Kx7SpanishIIGradesExample000000000/edit')).toBeLessThan(6);
   });
 });
+
+import { looksLikeGradebook, publishedCsvOf, whoForms } from '../../supabase/functions/_shared/core/paste';
+
+describe('teacher gradebooks with the whole class', () => {
+  const me = { names: ['Russell Klein'], emails: ['rklein@packer.edu'] };
+  it('reads only your row, found by your name however it is written', () => {
+    const sheet = 'Last,First,Quiz 1,Quiz 2,Lab 1\nOut of,,10,10,20\nAdams,Jo,7,8,15\nKlein,Russell,9,10,18\nZhou,Mia,10,9,19\n';
+    expect(parseSheet(sheet, me).map(p => [p.title, p.earned, p.possible])).toEqual([['Quiz 1', 9, 10], ['Quiz 2', 10, 10], ['Lab 1', 18, 20]]);
+    expect(parseSheet('Student,Quiz 1,Quiz 2,Lab 1\nKlein, Russell,9,10,18\nAdams, Jo,7,8,15\n'.replace('Klein, Russell', '"Klein, Russell"').replace('Adams, Jo', '"Adams, Jo"'), me)[0]).toMatchObject({ title: 'Quiz 1', earned: 9 });
+    expect(parseSheet('Email,Quiz 1,Quiz 2,Lab 1\njadams@packer.edu,7,8,15\nrklein@packer.edu,9,10,18\n', me)[2]).toMatchObject({ title: 'Lab 1', earned: 18, possible: 100 });
+  });
+  it('reads your column when each student has a column', () => {
+    expect(parseSheet('Assignment,Out of,Jo Adams,Russell Klein\nQuiz 1,10,7,9\nLab 1,20,15,18\nAverage,,80%,90%\n', me).map(p => [p.title, p.earned, p.possible])).toEqual([['Quiz 1', 9, 10], ['Lab 1', 18, 20]]);
+  });
+  it('refuses a class sheet without your row, and never hands back anyone else\'s', () => {
+    expect(() => parseSheet('Name,Quiz 1,Quiz 2,Lab 1\nJo Adams,7,8,15\nMia Zhou,10,9,19\n', me)).toThrow(SheetError);
+    expect(() => parseSheet('Name,Quiz 1,Quiz 2,Lab 1\nRussell Klein,7,8,15\nRussell Klein,10,9,19\n', me)).toThrow(SheetError);
+  });
+  it('knows a gradebook from a homework calendar', () => {
+    expect(looksLikeGradebook('Name,Quiz 1,Quiz 2,Lab 1\nJo Adams,7,8,15\nMia Zhou,10,9,19\n')).toBe(true);
+    expect(looksLikeGradebook('Assignment,Score,Out of\nLab 1,18,20\nQuiz 2,9,10\n')).toBe(true);
+    expect(looksLikeGradebook('Date,In class,Homework\nMon 1/11,Intro,Read ch. 18\nWed 1/13,Riis,Annotate\n')).toBe(false);
+    expect(looksLikeGradebook('Unit,Topic,Days\n1,Cells,10\n2,Genetics,12\n3,Evolution,9\n')).toBe(false);
+  });
+  it('names you every common way, and finds a published sheet\'s CSV', () => {
+    expect([...whoForms(me)]).toEqual(expect.arrayContaining(['russell klein', 'klein russell', 'rklein@packer.edu', 'rklein']));
+    expect(publishedCsvOf('https://docs.google.com/spreadsheets/d/e/2PACX-1vQabcdefghijklmnopqrstuvwxyz/pubhtml?gid=123')).toBe('https://docs.google.com/spreadsheets/d/e/2PACX-1vQabcdefghijklmnopqrstuvwxyz/pub?output=csv&gid=123');
+    expect(publishedCsvOf('https://docs.google.com/spreadsheets/d/1abc/edit')).toBeNull();
+  });
+});
