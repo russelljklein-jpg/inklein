@@ -316,7 +316,7 @@ async def main():
         box = m.locator(f'input[aria-label="Quarter {q} weight percent"]'); await box.fill(w); await box.press('Tab')
       for q, (a, z) in {'1': ('2026-09-09', '2026-11-06'), '2': ('2026-11-09', '2027-01-29'), '3': ('2027-02-01', '2027-04-09'), '4': ('2027-04-12', '2027-06-11')}.items():
         await m.locator(f'input[aria-label="Quarter {q} starts"]').fill(a); await m.locator(f'input[aria-label="Quarter {q} ends"]').fill(z)
-      await expect(m.locator('.pe-row', has_text='Quarter 2').locator('input')).to_have_value('55')
+      await expect(m.locator('input[aria-label="Quarter 2 weight percent"]')).to_have_value('55')
       await pg.get_by_role('button', name='Done').click(); await pg.wait_for_timeout(400)
       await expect(pg.locator('.gh-period')).to_have_text('Semester 1')     # graded on standards per quarter, Q1 45% + Q2 55%
       await expect(pg.locator('.std')).to_have_count(4)
@@ -335,6 +335,32 @@ async def main():
       await w.get_by_role('button', name='Clear').click()
       await expect(w.locator('.wi-result')).to_contain_text('Nothing here is saved')
     await step('what-if in a standards class: made-up scores, real grade untouched', standards_whatif())
+
+    async def school_periods():
+      await pg.goto(BASE + '#/settings/classes'); await pg.wait_for_timeout(600)
+      card = pg.locator('.card', has=pg.locator('h3', has_text='Grading periods'))
+      await card.locator('select[aria-label="Grading periods"]').select_option('semesters-quarters')
+      box = card.locator('input[aria-label="Quarter 1 weight percent"]'); await box.fill('40'); await box.press('Tab')
+      box = card.locator('input[aria-label="Quarter 2 weight percent"]'); await box.fill('60'); await box.press('Tab')
+      for q, (a, z) in {'1': ('2026-09-09', '2026-11-06'), '2': ('2026-11-09', '2027-01-29'), '3': ('2027-02-01', '2027-04-09'), '4': ('2027-04-12', '2027-06-11')}.items():
+        await card.locator(f'input[aria-label="Quarter {q} starts"]').fill(a); await card.locator(f'input[aria-label="Quarter {q} ends"]').fill(z)
+      await card.locator('.pe-title').first.fill('Fall semester'); await card.locator('.pe-title').first.press('Tab')
+      await pg.wait_for_timeout(2500)
+      await expect(card.locator('.row', has_text='Quarter 1')).to_have_count(0)      # dates went into the school's list once, not as "other dates"
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(600)
+      await expect(pg.locator('.class-row', has_text='US History')).to_contain_text('Fall semester')   # every class uses the school's periods
+      await expect(pg.locator('.class-row', has_text='Chemistry')).to_contain_text('Semester 1')       # ...except one with its own
+      await pg.locator('.class-row', has_text='US History').click(); await pg.wait_for_timeout(500)
+      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('.menu button', has_text="Change how it's graded").click()
+      m = pg.locator('.modal')
+      await expect(m.locator('select[aria-label="Grading periods"]')).to_have_value('school')
+      await m.get_by_role('button', name='Change them for this class only').click()
+      await m.locator('select[aria-label="Grading periods"]').select_option('none')
+      await pg.get_by_role('button', name='Done').click(); await pg.wait_for_timeout(1500)
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(600)
+      await expect(pg.locator('.class-row', has_text='US History')).not_to_contain_text('Fall semester')   # this class opted out
+    await step('school-wide grading periods in Settings; a class can opt out', school_periods())
 
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

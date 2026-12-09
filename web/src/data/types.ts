@@ -22,6 +22,8 @@ export interface Prefs {
   /** Agreed to the terms (version). */
   agreed?: { version: number; at: string };
   showGpa?: boolean;
+  /** The school's grading periods (a period tree), used by every class without its own. */
+  periods?: unknown;
   /** Past years' GPA, for the cumulative figure. Current year is computed live. */
   gpaHistory?: { label: string; gpa: number }[];
   dashboard?: { on?: boolean; widgets?: string[] };

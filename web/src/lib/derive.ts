@@ -92,10 +92,21 @@ export interface CourseGrade {
 
 /** The school's grading periods, as the period engine reads them. */
 export const schoolPeriods = computed<SchoolPeriod[]>(() => periods.value.map(p => ({ name: p.name, starts_on: p.starts_on, ends_on: p.ends_on })));
-/** A class's grading-period tree, if it has one with any periods in it. */
-export function treeOf(p: Policy | undefined): PeriodTree | null {
-  const t = cleanTree(p?.periods ?? null);
+/** The school's grading periods, set once in Settings: every class uses them unless it has its own. */
+export const schoolTree = computed<PeriodTree | null>(() => {
+  const t = cleanTree(profile.value?.prefs?.periods ?? null);
   return t && t.nodes.length ? t : null;
+});
+/**
+ * A class's grading-period tree: its own when it has one (from its course document or set for it; an empty one
+ * means "whole year" even though the school has periods), otherwise the school's. Null for a whole-year class.
+ */
+export function treeOf(p: Policy | undefined): PeriodTree | null {
+  if (p?.periods != null) {
+    const t = cleanTree(p.periods);
+    return t && t.nodes.length ? t : null;
+  }
+  return schoolTree.value;
 }
 /** Work placed in a grading period by hand: assignment id → leaf key. */
 export const chosenPeriods = computed(() => new Map(assignments.value.filter(a => a.period_key).map(a => [a.id, a.period_key ?? null])));

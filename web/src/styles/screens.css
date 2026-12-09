@@ -655,3 +655,11 @@ details.fine[open] > summary { margin-bottom: 8px; }
 .pe-dates { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 8px calc(var(--d, 0) * 18px); border-bottom: 1px solid var(--line); }
 .pe-dates .input { width: auto; flex: 1 1 130px; height: 34px; max-width: 170px; }
 @media (max-width: 520px) { .pe-w span { display: none; } }
+.pe-name { display: flex; flex-direction: column; gap: 1px; }
+.pe-title { font: inherit; font-weight: 600; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px 6px; margin-left: -7px; width: 100%; max-width: 260px; }
+.pe-title:hover { border-color: var(--line); }
+.pe-title:focus { outline: none; border-color: var(--accent); background: var(--surface); }
+.pe-row .iconbtn { flex: none; width: 28px; height: 28px; }
+.pe-add { display: flex; gap: 14px; flex-wrap: wrap; padding: 4px 0 8px calc(var(--d, 0) * 18px); }
+.pe-add .link { display: inline-flex; align-items: center; gap: 4px; }
+.pe-add svg { width: 12px; height: 12px; }

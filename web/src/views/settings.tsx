@@ -4,9 +4,11 @@ import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
 import { useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
-import { backend, calendars, courses, now, periods, photos, profile, runs, toast } from '../data/store';
+import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
-import { courseColor, courseName, courseShort, visibleCourses } from '../lib/derive';
+import { courseColor, courseName, courseShort, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
+import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
+import { PeriodTreeEditor, schoolRowFor, useTreeDraft } from './periods';
 import { DEFAULT_LOOK, look, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
 import { Hero } from '../ui/bits';
 import { ago, mins } from '../lib/format';
@@ -210,18 +212,53 @@ function ColorPick({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
+/**
+ * The school's grading periods, once for every class: the shape (quarters, semesters…), each period's dates and
+ * weight, exams. A class with its own periods (from its course document, or set for it) keeps them.
+ */
 function Periods() {
+  const { tree, latest, put } = useTreeDraft(schoolTree.value, t => updatePrefs({ periods: t }));
+  const rows = periods.value;
+  // A period's dates also go in the school's list of periods, which course documents' periods are matched against.
+  // One at a time, against the list as it is then, so quick edits never add the same period twice.
+  const mq = useRef<Promise<void>>(Promise.resolve());
+  const mirror = (t: PeriodTree | null) => {
+    mq.current = mq.current.then(async () => {
+      for (const l of leaves(t)) {
+        if (l.exam || !l.start || !l.end || l.end < l.start) continue;
+        const r = schoolRowFor(l, periods.value);
+        if (!r) await savePeriod({ name: l.name, starts_on: l.start, ends_on: l.end });
+        else if (r.starts_on !== l.start || r.ends_on !== l.end) await savePeriod({ id: r.id, starts_on: l.start, ends_on: l.end });
+      }
+    });
+  };
+  const used = new Set(leaves(tree).map(l => schoolRowFor(l, rows)?.id).filter(Boolean));
+  const others = rows.filter(r => !used.has(r.id));
+  const own = courses.value.filter(c => !c.archived && policies.value.find(p => p.course_id === c.id)?.periods != null).length;
+  const quarters = !tree && ['q1', 'q2', 'q3', 'q4'].every(k => rows.some(r => refKey(r.name) === k));
   const [name, setName] = useState(''), [s, setS] = useState(''), [e, setE] = useState('');
   return (
     <div class="card pad stack">
-      <div><h3>Grading periods</h3><p class="small muted">Optional. Grades count only work from the current period.</p></div>
-      {periods.value.map(p => <div key={p.id} class="row small"><b class="grow">{p.name}</b><span class="muted">{p.starts_on} to {p.ends_on}</span><button class="iconbtn" aria-label={`Delete ${p.name}`} onClick={() => deletePeriod(p.id)}><Icon name="trash" /></button></div>)}
-      <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
-        <label class="field grow"><span>Name</span><input class="input" value={name} placeholder="Semester 1" onInput={x => setName((x.target as HTMLInputElement).value)} /></label>
-        <label class="field"><span>Starts</span><input class="input" type="date" value={s} onInput={x => setS((x.target as HTMLInputElement).value)} /></label>
-        <label class="field"><span>Ends</span><input class="input" type="date" value={e} onInput={x => setE((x.target as HTMLInputElement).value)} /></label>
-        <button class="btn" disabled={!name || !s || !e || e < s} onClick={() => { savePeriod({ name, starts_on: s, ends_on: e }); setName(''); setS(''); setE(''); }}>Add</button>
-      </div>
+      <div><h3>Grading periods</h3>
+        <p class="small muted">How your school splits the year. Every class uses this{own ? `, except ${own} with ${own === 1 ? 'its' : 'their'} own (from a course document or set in the class)` : ''}.</p></div>
+      {quarters && <p class="small">Your school's quarter dates are already here. Pick "Semesters made of quarters" or "Quarters" to weight them.</p>}
+      <PeriodTreeEditor tree={tree} current={() => latest.current} school={schoolPeriods.value} onChange={(t, o) => {
+        const next = t && t.nodes.length ? cleanTree({ ...t, from: 'student' }) : null;
+        put(next, o.save);
+        if (o.save && (o.kind === 'dates' || o.kind === 'shape')) mirror(next);
+      }} />
+      {others.length > 0 && <div class="stack" style={{ gap: 4 }}>
+        <span class="label">Other dates</span>
+        {others.map(p => <div key={p.id} class="row small"><b class="grow">{p.name}</b><span class="muted">{p.starts_on} to {p.ends_on}</span><button class="iconbtn" aria-label={`Delete ${p.name}`} onClick={() => deletePeriod(p.id)}><Icon name="trash" /></button></div>)}
+      </div>}
+      <details class="small"><summary class="link">Add other dates</summary>
+        <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end', marginTop: 8 }}>
+          <label class="field grow"><span>Name</span><input class="input" value={name} placeholder="Exam week" onInput={x => setName((x.target as HTMLInputElement).value)} /></label>
+          <label class="field"><span>Starts</span><input class="input" type="date" value={s} onInput={x => setS((x.target as HTMLInputElement).value)} /></label>
+          <label class="field"><span>Ends</span><input class="input" type="date" value={e} onInput={x => setE((x.target as HTMLInputElement).value)} /></label>
+          <button class="btn" disabled={!name || !s || !e || e < s} onClick={() => { savePeriod({ name, starts_on: s, ends_on: e }); setName(''); setS(''); setE(''); }}>Add</button>
+        </div>
+      </details>
     </div>
   );
 }
