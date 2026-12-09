@@ -50,9 +50,9 @@ function gradingSummary(g: Grading): string {
 
 /** What Inklein took from a document, in a few words. */
 function usedText(d: ClassDoc): string {
-  if (d.ignored) return 'Not used (you turned it off)';
+  if (d.ignored) return d.status === 'needs_copy' ? 'Your uploaded copy is used instead' : 'Not used (you turned it off)';
   const parts = [d.used_for.includes('grading') ? 'Sets the grading' : d.grading && d.grading.confidence >= 0.8 ? 'Has a grading breakdown' : '',
-    d.work_added ? `${d.work_added} assignment${d.work_added === 1 ? '' : 's'}` : d.work_count ? `${d.work_count} dated item${d.work_count === 1 ? '' : 's'} (already in your list)` : ''].filter(Boolean);
+    d.work_added ? `${d.work_added} assignment${d.work_added === 1 ? '' : 's'}` : d.work_count ? `${d.work_count} dated item${d.work_count === 1 ? '' : 's'}, none to add (already past or in Classroom)` : ''].filter(Boolean);
   if (parts.length) return parts.join(' · ');
   if (d.status === 'read') return 'Nothing about grading or due dates';
   return '';

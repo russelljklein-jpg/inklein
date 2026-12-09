@@ -143,6 +143,9 @@ async function findInClass(sql: Sql, userId: string, c: { id: string; name: stri
       returning (xmax = 0) as inserted`;
     if (r?.inserted) n++;
   }
+  // A PDF or Word file the student already uploaded a copy of (same name) is covered by that copy.
+  await sql`update class_docs d set ignored = true where d.course_id = ${c.id} and d.status = 'needs_copy' and not d.ignored
+    and exists (select 1 from class_docs u where u.course_id = d.course_id and starts_with(u.file_id, 'upload:') and not u.ignored and lower(u.title) = lower(d.title))`;
   return n;
 }
 
@@ -229,9 +232,10 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const text = w.text?.trim() ?? null;
   const hash = await sha(text ?? `pdf:${w.pdf?.length ?? 0}`);
   if (!force && doc.status !== 'new' && doc.status !== 'waiting' && hash === doc.text_hash) {
-    const [{ used }] = await sql`select used_for as used from class_docs where id = ${doc.id}`;
+    const [{ used, graded }] = await sql`select used_for as used, grading is not null as graded from class_docs where id = ${doc.id}`;
     const mins = used.includes('work') ? CHECK_WORK_MIN : used.includes('grading') ? CHECK_GRADING_MIN : CHECK_OTHER_MIN;
     await sql`update class_docs set status = 'read', checked_at = now(), next_check_at = now() + make_interval(mins => ${mins}) where id = ${doc.id}`;
+    if (graded) await settleGrading(sql, userId, c.id);   // cheap: follows a student's change to the setup, or a better document going away
     return { added: 0, outcome: { ...base, status: 'unchanged' } };
   }
 
