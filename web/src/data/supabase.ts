@@ -133,6 +133,12 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       if (error) throw new BackendError(friendly(error), error.code);
       return data;
     },
+    async insertMany(table, rows) {
+      if (!rows.length) return [];
+      const { data, error } = await sb.from(table).insert(rows.map(r => ({ ...r, user_id: uid }))).select();
+      if (error) throw new BackendError(friendly(error), error.code);
+      return data as never;
+    },
     async update(table, match, patch) {
       let q = sb.from(table).update(patch as never);
       for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
@@ -148,6 +154,13 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
     async remove(table: Table, match) {
       let q = sb.from(table).delete();
       for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
+      const { error } = await q;
+      if (error) throw new BackendError(friendly(error), error.code);
+    },
+    async removeWhere(table: Table, match, extra) {
+      let q = sb.from(table).delete();
+      for (const [k, v] of Object.entries(match)) q = q.eq(k, v);
+      if (extra?.gte) q = q.gte(extra.gte[0], extra.gte[1]);
       const { error } = await q;
       if (error) throw new BackendError(friendly(error), error.code);
     },

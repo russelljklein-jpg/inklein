@@ -92,6 +92,13 @@ html[data-look="bold"] .cal { border-radius: var(--r-sm); box-shadow: none; }
 .ev.dragging { z-index: 6; box-shadow: 0 10px 24px rgba(0, 0, 0, .22); opacity: .95; }
 .ev.dragging::after { content: attr(data-time); position: absolute; left: 4px; bottom: 3px; font-size: 10.5px; font-weight: 700; }
 .ev.suggest { background: color-mix(in oklab, var(--surface-solid, var(--surface)) 80%, transparent); border: 1.5px dashed var(--c); color: var(--ink); }
+/* The day-of-week picker in the recurring-event form (views/calendar.tsx NewBlock). */
+.daybtn { width: 34px; height: 34px; border-radius: 50%; font-size: 13px; font-weight: 700; color: var(--ink-2);
+  box-shadow: inset 0 0 0 1.5px var(--line-2); transition: background .2s, color .2s, box-shadow .2s; }
+.daybtn:hover { box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.daybtn.on { background: var(--accent); color: var(--on-accent, #fff); box-shadow: none; }
+html[data-look="bold"] .daybtn, html[data-look="data"] .daybtn { border-radius: 6px; }
+
 /* The live preview while dragging out a new event on the calendar grid (views/calendar.tsx WeekGrid). */
 .ev.creating { background: color-mix(in oklab, var(--accent) 16%, var(--surface-solid, var(--surface))); border: 1.5px dashed var(--accent); color: var(--ink); pointer-events: none; z-index: 5; animation: none; }
 .ev.creating small { display: block; opacity: .75; }

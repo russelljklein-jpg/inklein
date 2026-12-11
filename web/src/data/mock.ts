@@ -50,6 +50,15 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       list(table).push(r);
       return structuredClone(r) as T;
     },
+    async insertMany<T>(table: Table, rows: Partial<T>[]) {
+      await delay();
+      const out = rows.map(row => {
+        const r = { id: id(), user_id: U, created_at: iso(Date.now()), updated_at: iso(Date.now()), ...row } as Record<string, unknown>;
+        list(table).push(r);
+        return r;
+      });
+      return structuredClone(out) as T[];
+    },
     async update<T>(table: Table, match: Record<string, string>, patch: Partial<T>) {
       await delay();
       if (table === 'profiles') { Object.assign(snap.profile, patch); try { localStorage.setItem('inklein.mock.prefs', JSON.stringify(snap.profile.prefs)); } catch { /* fine */ } return structuredClone(snap.profile) as T; }
@@ -72,6 +81,12 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       const l = list(table), i = l.findIndex(r => matches(r, match));
       if (i >= 0) l.splice(i, 1);
       if (table === 'assignments') snap.grades = snap.grades.filter(g => g.assignment_id !== match.id);
+    },
+    async removeWhere(table: Table, match: Record<string, string>, extra?: { gte?: [string, string] }) {
+      await delay();
+      const l = list(table);
+      const keep = l.filter(r => !(matches(r, match) && (!extra?.gte || (r[extra.gte[0]] as string) >= extra.gte[1])));
+      l.length = 0; l.push(...keep);
     },
     async fn<T>(name: string, path: string, body?: unknown, _method?: 'GET' | 'POST', send?: { onSent?: () => void }): Promise<T> {
       await delay();
@@ -249,7 +264,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       { calendar_id: 'primary', event_id: 'e3', title: 'Soccer practice', starts_at: at(3, 16, 45), ends_at: at(3, 18, 30), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
     ];
     const essay = s.assignments.find(a => a.title.startsWith('Essay'))!;
-    s.sessions = [{ id: id(), user_id: uid, assignment_id: essay.id, title: null, starts_at: at(2, 19, 0), ends_at: at(2, 20, 30), source: 'student', gcal_event_id: null, gcal_synced_at: null, created_at: iso(now), updated_at: iso(now) }];
+    s.sessions = [{ id: id(), user_id: uid, assignment_id: essay.id, title: null, starts_at: at(2, 19, 0), ends_at: at(2, 20, 30), source: 'student', gcal_event_id: null, gcal_synced_at: null, created_at: iso(now), updated_at: iso(now), recurrence_id: null, recurrence_rule: null }];
     s.runs = [{ id: id(), service: 'classroom', trigger: 'scheduled', status: 'ok', started_at: iso(now - 26 * 6e4), finished_at: iso(now - 25 * 6e4), stats: { created: 1 }, error: null }];
     const t4 = s.assignments.find(a => a.title === 'Unit 3 Test')!;
     s.notifications = [

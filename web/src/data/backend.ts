@@ -15,8 +15,12 @@ export interface Backend {
   signOut(): Promise<void>;
   load(): Promise<Snapshot>;
   insert<T>(table: Table, row: Partial<T>): Promise<T>;
+  /** Many rows in one round trip, e.g. every occurrence of a new recurring event. */
+  insertMany<T>(table: Table, rows: Partial<T>[]): Promise<T[]>;
   update<T>(table: Table, match: Record<string, string>, patch: Partial<T>): Promise<T>;
   remove(table: Table, match: Record<string, string>): Promise<void>;
+  /** Every row matching, e.g. every remaining occurrence of a recurring event's series. */
+  removeWhere(table: Table, match: Record<string, string>, extra?: { gte?: [string, string] }): Promise<void>;
   /** One row, only the columns asked for. */
   getOne<T>(table: Table, id: string, columns: string): Promise<T | null>;
   /** Call an edge function: fn('sync', '', {...}) → POST /functions/v1/sync */
