@@ -22,6 +22,11 @@ export interface Backend {
   /** Call an edge function: fn('sync', '', {...}) → POST /functions/v1/sync */
   fn<T = unknown>(name: string, path: string, body?: unknown, method?: 'GET' | 'POST', opts?: { onSent?: () => void }): Promise<T>;
   track(name: string, props?: Record<string, unknown>): void;
+  /**
+   * Hear about changes the server makes for the signed-in student (a background sync, a course document read, a
+   * gradebook filled in). Calls back with the table that changed; returns a function that stops listening.
+   */
+  live?(onChange: (table: string) => void): () => void;
   reportError(message: string, context?: Record<string, unknown>): void;
 }
 

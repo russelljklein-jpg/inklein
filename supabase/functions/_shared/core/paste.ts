@@ -137,9 +137,11 @@ export function looksLikeGradebook(csv: string): boolean {
   const hi = rows.findIndex(r => r.filter(c => c && !scoreCell(c)).length >= 2);
   if (hi < 0) return false;
   const header = rows[hi], below = rows.slice(hi + 1);
-  const scored = (r: string[], cols: number[]) => cols.filter(i => r[i] && scoreCell(r[i].trim())).length;
+  // A Bio gradebook writes levels as codes (ME, EE): those are scores too.
+  const isScore = (c: string) => !!(scoreCell(c) ?? scoreCell(c, { codes: 'bio' }));
+  const scored = (r: string[], cols: number[]) => cols.filter(i => r[i] && isScore(r[i].trim())).length;
   // Assignments across the top, a row of scores per student (with a name column) or just one row.
-  const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && scoreCell(r[i]))).map(c => c.i);
+  const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && isScore(r[i]))).map(c => c.i);
   if (cols.length >= 3) {
     const data = below.filter(r => scored(r, cols) >= Math.max(2, Math.ceil(cols.length / 2)));
     if (data.length === 1 || (data.length >= 2 && header.some(h => NAME_COL.test(h.trim())))) return true;
@@ -147,7 +149,7 @@ export function looksLikeGradebook(csv: string): boolean {
   // Assignments down the side with a score column.
   const scoreCol = header.findIndex(h => /^(scores?|points?( earned)?|earned|grades?|marks?|%|percent(age)?)$/i.test(h.trim()));
   const titleCol = header.findIndex(h => /^(assignments?|assessments?|tasks?|items?|titles?|work)$/i.test(h.trim()));
-  return scoreCol >= 0 && titleCol >= 0 && below.filter(r => r[titleCol]?.trim() && r[scoreCol] && scoreCell(r[scoreCol].trim())).length >= 2;
+  return scoreCol >= 0 && titleCol >= 0 && below.filter(r => r[titleCol]?.trim() && r[scoreCol] && isScore(r[scoreCol].trim())).length >= 2;
 }
 
 /** A Google Sheet published to the web ("…/spreadsheets/d/e/2PACX…/pubhtml"): its CSV address, readable without signing in. */
@@ -159,9 +161,14 @@ export function publishedCsvOf(url: string | null | undefined): string | null {
 }
 const OUT_OF_ROW = /^(out of|possible|points possible|max(imum)?( points)?|worth|total points)$/i;
 
-/** A score cell as {earned, possible?}: "18", "18/20", "90%". */
-function scoreCell(c: string): { earned: number; possible?: number } | null {
+/** How to read a class's sheet: what a bare score is out of (4 in a Bio standards class), and Bio's level codes. */
+export interface SheetScale { outOf?: number; codes?: 'bio' }
+const BIO_LEVEL: Record<string, number> = { ee: 4, me: 3, ae: 2, ds: 1 };
+
+/** A score cell as {earned, possible?}: "18", "18/20", "90%", and in a Bio class "ME" or "EE (4)" (out of 4). */
+function scoreCell(c: string, scale?: SheetScale): { earned: number; possible?: number } | null {
   let m: RegExpMatchArray | null;
+  if (scale?.codes === 'bio' && (m = c.trim().toLowerCase().match(/^(ee|me|ae|ds)\b\s*(\(?[1-4]\)?)?$/))) return { earned: BIO_LEVEL[m[1]], possible: 4 };
   if ((m = c.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/))) return { earned: +m[1], possible: +m[2] };
   if ((m = c.match(/^(\d+(?:\.\d+)?)\s*%$/))) return { earned: +m[1], possible: 100 };
   if ((m = c.match(/^\d+(?:\.\d+)?$/))) return { earned: +c };
@@ -207,8 +214,9 @@ function rowIsMine(row: string[], forms: Set<string>): boolean {
  *  - one row per assignment, a column per student: the student's own column.
  * Only the student's own scores ever leave this function. A class sheet where their row can't be found is refused.
  */
-export function parseSheet(csv: string, who?: Who | null, today = new Date().toISOString().slice(0, 10)): Pasted[] {
+export function parseSheet(csv: string, who?: Who | null, today = new Date().toISOString().slice(0, 10), scale: SheetScale = {}): Pasted[] {
   const rows = parseCsv(csv);
+  const def = scale.outOf ?? 100, cell = (c: string) => scoreCell(c, scale);
   if (!rows.length) return [];
   const forms = who ? whoForms(who) : new Set<string>();
   const hi = rows.findIndex(r => r.filter(c => c && !scoreCell(c)).length >= 2);
@@ -224,9 +232,9 @@ export function parseSheet(csv: string, who?: Who | null, today = new Date().toI
       const possCol = col(/^(out of|possible|points possible|max( points)?|total( points)?|worth)$/i);
       const out: Pasted[] = [];
       for (const r of below) {
-        const title = (r[titleCol] ?? '').trim(), s = scoreCell((r[scoreCol] ?? '').trim());
+        const title = (r[titleCol] ?? '').trim(), s = cell((r[scoreCol] ?? '').trim());
         if (!title || !s || GENERIC.test(title) || OUT_OF_ROW.test(title) || SUMMARY.test(title)) continue;
-        const poss = s.possible ?? (possCol >= 0 ? scoreCell(r[possCol] ?? '')?.earned : undefined) ?? 100;
+        const poss = s.possible ?? (possCol >= 0 ? scoreCell(r[possCol] ?? '')?.earned : undefined) ?? def;
         if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
         out.push({ title: title.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${title}: ${r[scoreCol]}`,
           category: catCol >= 0 ? (r[catCol] ?? '').trim() || null : null, date: dateCol >= 0 ? dayOfCell(r[dateCol], today) : null });
@@ -239,19 +247,19 @@ export function parseSheet(csv: string, who?: Who | null, today = new Date().toI
       const outCol = header.findIndex(h => OUT_OF_ROW.test(h.trim()) || /^(points|pts|max)$/i.test(h.trim()));
       const out: Pasted[] = [];
       for (const r of below) {
-        const title = (r[0] ?? '').trim(), s = scoreCell((r[mineCol] ?? '').trim());
+        const title = (r[0] ?? '').trim(), s = cell((r[mineCol] ?? '').trim());
         if (!title || !s || GENERIC.test(title) || OUT_OF_ROW.test(title) || SUMMARY.test(title)) continue;
-        const poss = s.possible ?? (outCol >= 0 ? scoreCell(r[outCol] ?? '')?.earned : undefined) ?? 100;
+        const poss = s.possible ?? (outCol >= 0 ? scoreCell(r[outCol] ?? '')?.earned : undefined) ?? def;
         if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
         out.push({ title: title.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${title}: ${r[mineCol]}`,
           category: catCol >= 0 && catCol !== mineCol ? (r[catCol] ?? '').trim() || null : null, date: dateCol >= 0 && dateCol !== mineCol ? dayOfCell(r[dateCol], today) : null });
       }
       return out;
     }
-    const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && scoreCell(r[i])));
+    const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && cell(r[i])));
     if (cols.length >= 3) {
       const outOf = below.find(r => OUT_OF_ROW.test(r[0] ?? ''));
-      let data = below.filter(r => r !== outOf && cols.filter(c => r[c.i] && scoreCell(r[c.i])).length >= Math.max(2, Math.ceil(cols.length / 2)));
+      let data = below.filter(r => r !== outOf && cols.filter(c => r[c.i] && cell(r[c.i])).length >= Math.max(2, Math.ceil(cols.length / 2)));
       if (data.length > 1) {
         const mine = forms.size ? data.filter(r => rowIsMine(r, forms)) : [];
         if (mine.length !== 1) throw new SheetError(forms.size ? 'Inklein couldn\'t find your row in this sheet. It looks for your name or school email.' : 'This sheet has more than one student\'s grades. Inklein only reads a sheet with just yours.', 'multiple_students');
@@ -263,9 +271,9 @@ export function parseSheet(csv: string, who?: Who | null, today = new Date().toI
       const dateRow = rows.find(r => DATE_HEAD.test((r[0] ?? '').trim()) || DATE_HEAD.test((r[1] ?? '').trim()));
       const out: Pasted[] = [];
       for (const c of cols) {
-        const s = scoreCell(data[0][c.i] ?? '');
+        const s = cell(data[0][c.i] ?? '');
         if (!s) continue;
-        const poss = s.possible ?? (outOf ? scoreCell(outOf[c.i] ?? '')?.earned : undefined) ?? 100;
+        const poss = s.possible ?? (outOf ? scoreCell(outOf[c.i] ?? '')?.earned : undefined) ?? def;
         if (!(poss > 0) || s.earned < 0 || s.earned > poss * 1.5) continue;
         out.push({ title: c.h.replace(/\s+/g, ' '), earned: s.earned, possible: poss, line: `${c.h}: ${data[0][c.i]}`,
           category: catRow ? (catRow[c.i] ?? '').trim() || null : null, date: dateRow ? dayOfCell(dateRow[c.i], today) : null });

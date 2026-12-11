@@ -22,11 +22,11 @@ import { NotGoogleFile } from './gdocs.ts';
 import { HttpError } from './http.ts';
 import { notify } from './classroom.ts';
 import { deadlinesFor } from './classtimes.ts';
-import { adoptGradebook, gradesInSheet, whoIs } from './sheets.ts';
+import { adoptGradebook, gradesInSheet, scaleOf, whoIs } from './sheets.ts';
 import { aiCapped, aiCount, askAI, docxText, GeminiBusy, GeminiRejected, pdfText, readFile } from './reader.ts';
 import { googleFileOf, looksLikeGradebook, publishedCsvOf } from './core/paste.ts';
 import { suggestSystem } from './core/skills.ts';
-import { DEFAULT_SCALE, guessCategory } from './core/grades.ts';
+import { DEFAULT_SCALE, categoryExamples, guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
 import { cleanTree, leaves, spanOf, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
@@ -317,7 +317,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
 async function asGradebook(sql: Sql, doc: DocRow, c: { id: string; name: string }, name: string, url: string | null, tabs: { title: string; text: string }[], hash: string): Promise<ReadOutcome> {
   const link = url ?? doc.url ?? `https://docs.google.com/spreadsheets/d/${doc.file_id}/edit`;
   let mine = 0, problem: string | null = null;
-  try { mine = gradesInSheet(tabs, await whoIs(sql, doc.user_id)).length; }
+  try { mine = gradesInSheet(tabs, await whoIs(sql, doc.user_id), await scaleOf(sql, c.id)).length; }
   catch (e) { problem = (e as Error).message.slice(0, 300); }
   await sql`update class_docs set status = 'read', role = 'gradebook', text_hash = ${hash}, read_at = now(), checked_at = now(), attempts = 0, last_error = ${problem},
     title = ${name}, url = ${link}, grading = null, work_count = 0, used_for = ${mine ? ['gradebook'] : []}, next_check_at = now() + interval '1 day' where id = ${doc.id}`;
@@ -352,6 +352,7 @@ async function applyWork(sql: Sql, userId: string, course: { id: string; name: s
   const plan = planWork(doc.file_id, found, existing, classroom, day, doc.work_count);
   const from = `From "${doc.title ?? 'a course document'}".`;
   const cats = await sql`select id, name, weight, match_terms, is_extra_credit from grading_categories where course_id = ${course.id}`;
+  const examples = categoryExamples(await sql`select title, category_id, category_source from assignments where course_id = ${course.id} and user_id = ${userId} and category_id is not null` as never);
 
   // New work, timed by the document or by class times.
   const times = await deadlinesFor(sql, userId, course.id, plan.create.map(x => ({ due: x.due, time: x.time })));
@@ -360,7 +361,7 @@ async function applyWork(sql: Sql, userId: string, course: { id: string; name: s
     const dl = times[i];
     const k = guessKind(x.title).kind;
     const kind = k === 'assignment' && x.kind === 'assessment' ? 'test' : k;
-    const catId = guessCategory(x.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })));
+    const catId = guessCategory(x.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { examples });
     const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
     const diff = guessDifficulty({ kind });
     const [row] = await sql`insert into assignments (user_id, course_id, source, source_id, doc_id, title, description, unit, link, kind, due_date, due_at, due_time_source,
@@ -505,7 +506,8 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     const work = await tx`select id, title, max_points, work_type from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
       and (category_id is null or category_source = 'auto' or category_id = any(${gone}))`;
     const cats = made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms, extraCredit: m.is_extra_credit }));
-    for (const a of work) await tx`update assignments set category_id = ${guessCategory(a.title, cats, { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type })}, category_source = 'auto' where id = ${a.id}`;
+    const examples = categoryExamples(await tx`select title, category_id, category_source from assignments where course_id = ${courseId} and user_id = ${userId} and category_id is not null and not (category_id = any(${gone}))` as never);
+    for (const a of work) await tx`update assignments set category_id = ${guessCategory(a.title, cats, { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type, examples })}, category_source = 'auto' where id = ${a.id}`;
     return 'changed';
   }) as 'changed' | 'same' | 'blocked';
   // The student's own setup (or a template they picked) stands: no document is marked as setting the grading.
@@ -610,6 +612,20 @@ export async function useForGrading(sql: Sql, userId: string, docId: string): Pr
   return { applied: r.docId === docId };
 }
 
+/**
+ * Every sync looks at all of a student's course documents again: each one is due a check now (one checked in the
+ * last minute aside), so an edit to the syllabus or the course expectations shows up on the next sync rather than
+ * hours later. Checking an unchanged document is cheap (its words are compared, nothing is sent to the reading
+ * service). Uploads can't change, and documents the student set aside stay aside. Returns how many are due.
+ */
+export async function recheckDocs(sql: Sql, userId: string): Promise<number> {
+  const r = await sql`update class_docs set next_check_at = now()
+    where user_id = ${userId} and not ignored and not starts_with(file_id, 'upload:') and kind in ('doc', 'sheet', 'slides', 'other')
+      and status in ('read', 'no_access', 'unreadable', 'waiting') and next_check_at > now()
+      and (checked_at is null or checked_at < now() - interval '1 minute')`;
+  return r.count;
+}
+
 /** Everything the class page shows about its documents is read straight from class_docs by the app; this says what's still going on. */
 export async function docsBusy(sql: Sql, userId: string): Promise<{ reading: number; waiting: number }> {
   const [r] = await sql`select count(*) filter (where status in ('new', 'reading'))::int as reading, count(*) filter (where status = 'waiting')::int as waiting
@@ -655,12 +671,17 @@ export async function settleDepartments(sql: Sql, userId: string): Promise<numbe
 export async function sortUncategorized(sql: Sql, userId: string): Promise<number> {
   const cats = await sql`select id, course_id, name, match_terms, is_extra_credit from grading_categories where user_id = ${userId}`;
   if (!cats.length) return 0;
+  const courses = [...new Set(cats.map(c => c.course_id as string))];
   const work = await sql`select id, course_id, title, category_id, max_points, work_type from assignments where user_id = ${userId} and not hidden
-    and (category_source = 'auto' or (category_id is null and category_source is null)) and course_id = any(${[...new Set(cats.map(c => c.course_id as string))]})`;
+    and (category_source = 'auto' or category_id is null) and category_source is distinct from 'student' and category_source is distinct from 'classroom' and course_id = any(${courses})`;
+  if (!work.length) return 0;
+  // Work the teacher (in Classroom) or the student sorted: new work like it goes in the same category.
+  const sorted = await sql`select title, course_id, category_id, category_source from assignments where user_id = ${userId} and category_id is not null
+    and category_source in ('classroom', 'student') and course_id = any(${courses})`;
   let n = 0;
   for (const a of work) {
     const cid = guessCategory(a.title, cats.filter(c => c.course_id === a.course_id).map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })),
-      { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type });
+      { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type, examples: categoryExamples(sorted as never, a.course_id) });
     if (cid && cid !== a.category_id) { await sql`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id} and category_source is distinct from 'student'`; n++; }
   }
   return n;

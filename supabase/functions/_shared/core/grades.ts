@@ -579,8 +579,9 @@ const hasPhrase = (t: string, p: string) => new RegExp(`\\b${p.replace(/[.*+?^${
  *  4. for a title that says nothing, its points (Classroom's max points): big ones into the major/summative category.
  * Extra-credit categories only take work that says so. Null when nothing points anywhere.
  */
-export function guessCategory(title: string, categories: { id: string; matchTerms?: string[]; name: string; extraCredit?: boolean }[], hint: { maxPoints?: number | null; workType?: string | null } = {}): string | null {
+export function guessCategory(title: string, categories: { id: string; matchTerms?: string[]; name: string; extraCredit?: boolean }[], hint: { maxPoints?: number | null; workType?: string | null; examples?: CategoryExample[] } = {}): string | null {
   if (!categories.length) return null;
+  const sib = siblingCategory(title, hint.examples ?? [], new Set(categories.map(c => c.id)));
   const t = plainText(title);
   const kinds = new Set(WORK_KINDS.filter(([, re]) => re.test(t)).map(([k]) => k));
   const drop = (...ks: WorkKind[]) => ks.forEach(k => kinds.delete(k));
@@ -612,5 +613,47 @@ export function guessCategory(title: string, categories: { id: string; matchTerm
     if (bonus && ec) s = Math.max(s, 3);
     if (s > (best?.s ?? 0)) best = { id: c.id, s };
   }
+  // The teacher's (or student's) own sorting of work like this one ("Memo #2" is in Formative, so "Memo #3" is too)
+  // beats a guess from the kind of work, but not a title that names a category outright.
+  if (sib && sib.s > (best?.s ?? 0)) return sib.id;
   return best && best.s >= .4 ? best.id : null;
+}
+
+/** Work already in a category because the teacher (Classroom) or the student put it there. */
+export interface CategoryExample { title: string; categoryId: string }
+/** Examples from a class's work: only categories someone chose, never Inklein's own guesses. */
+export const categoryExamples = (work: { title: string; category_id: string | null; category_source?: string | null; course_id?: string | null }[], courseId?: string | null): CategoryExample[] =>
+  work.filter(w => w.category_id && (w.category_source === 'classroom' || w.category_source === 'student') && (courseId === undefined || w.course_id === courseId))
+    .map(w => ({ title: w.title, categoryId: w.category_id! }));
+
+const STEM_SKIP = new Set(['due', 'the', 'a', 'an', 'of', 'for', 'to', 'and', 'on', 'in', 'at', 'by', 'with', 'my', 'your', 'no', 'number', 'part', 'pt', 'new', 'final', 'draft', 'rough', 'turn', 'submit', 'here', 'copy',
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'mon', 'tue', 'tues', 'wed', 'thu', 'thur', 'thurs', 'fri', 'sat', 'sun',
+  'i', 'ii', 'iii', 'iv', 'v', 'vi', 'a', 'b', 'c']);
+/** The words that say what a piece of work is, without its number, date or filler: "HW Due 10/28: Mini-Memo #2" → hw, mini, memo. */
+const stemOf = (title: string) => new Set(plainText(title).trim().split(' ').filter(w => w && !/\d/.test(w) && !STEM_SKIP.has(w)).map(singular));
+/**
+ * The category of the closest work someone already sorted: the same words apart from numbers and dates ("Memo #2" and
+ * "Memo #3") count fully, mostly the same words partly. Scored so an exact match outranks a guess from the kind of
+ * work and the category's match words, and a looser one outranks the kind alone.
+ */
+function siblingCategory(title: string, examples: CategoryExample[], allowed: Set<string>): { id: string; s: number } | null {
+  const me = stemOf(title);
+  if (!me.size || !examples.length) return null;
+  const votes = new Map<string, { s: number; n: number }>();
+  for (const e of examples) {
+    if (!allowed.has(e.categoryId)) continue;
+    const them = stemOf(e.title);
+    if (!them.size) continue;
+    let both = 0; for (const w of me) if (them.has(w)) both++;
+    const sim = both / (me.size + them.size - both);
+    if (sim < .6) continue;
+    const v = votes.get(e.categoryId) ?? { s: 0, n: 0 };
+    votes.set(e.categoryId, { s: Math.max(v.s, sim), n: v.n + (sim === 1 ? 1 : 0) });
+  }
+  const top = [...votes].sort((a, b) => b[1].s - a[1].s || b[1].n - a[1].n)[0];
+  if (!top) return null;
+  // Work sorted two ways by its teacher (some memos in one category, some in another) says nothing for sure.
+  const rivals = [...votes].filter(([id, v]) => id !== top[0] && v.s === top[1].s);
+  if (rivals.length) return null;
+  return { id: top[0], s: 2.5 * top[1].s };
 }

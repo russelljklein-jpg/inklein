@@ -124,10 +124,10 @@ export function Admin() {
         </div>
         <div class="card pad stack">
           <h3>Background sync</h3>
-          <div class="set-row"><span class="grow">Paused<br /><small class="faint">Stops scheduled syncs for everyone. Manual sync still works.</small></span><Switch label="Pause sync" on={!!sy.paused} onChange={v => setSetting('sync', { ...sy, interval_minutes: sy.interval_minutes ?? 60, paused: v })} /></div>
+          <div class="set-row"><span class="grow">Paused<br /><small class="faint">Stops scheduled syncs for everyone. Manual sync still works.</small></span><Switch label="Pause sync" on={!!sy.paused} onChange={v => setSetting('sync', { ...sy, interval_minutes: sy.interval_minutes ?? 10, paused: v })} /></div>
           <label class="set-row"><span class="grow">Sync each account about every</span>
-            <select class="input" style={{ width: 130 }} value={String(sy.interval_minutes ?? 60)} onChange={e => setSetting('sync', { ...sy, interval_minutes: Number((e.target as HTMLSelectElement).value) })}>
-              {[30, 60, 120, 240, 720].map(m => <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>)}
+            <select class="input" style={{ width: 130 }} value={String(sy.interval_minutes ?? 10)} onChange={e => setSetting('sync', { ...sy, interval_minutes: Number((e.target as HTMLSelectElement).value) })}>
+              {[5, 10, 15, 30, 60, 120, 240, 720].map(m => <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>)}
             </select></label>
         </div>
         <div class="card pad stack">

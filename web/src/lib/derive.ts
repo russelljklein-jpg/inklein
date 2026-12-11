@@ -2,7 +2,7 @@
 import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
 import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
-import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
+import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
 import { policySig } from '@core/coursedocs';
 import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
@@ -81,7 +81,9 @@ export interface CourseGrade {
   flat: Result;
   hasGrades: boolean;
   /** A department's standards: the result over every score, and per grading period (leaf key) when the class has periods. */
-  skills?: { system: SkillSystem; result: SkillResult; byLeaf?: Map<string, SkillResult>; unsorted: { a: Assignment; level: string }[] };
+  skills?: { system: SkillSystem; result: SkillResult; byLeaf?: Map<string, SkillResult>; unsorted: { a: Assignment; level: string }[];
+    /** Work not graded yet, under each standard it will count for (its numbers or name say), and work nothing places. */
+    upcoming: Map<string, Assignment[]>; unplaced: Assignment[] };
   /** The class's own grading periods (quarters in semesters…), when it has them. focus: the leaf `result` covers. */
   tree?: { def: PeriodTree; res: TreeResult; focus: string | null };
   /** The grade to show for the class: the tree's primary level when there is one, else `result`. label names it ("Semester 1"). */
@@ -120,26 +122,70 @@ export function skillScoresFor(courseId: string): SkillScore[] {
 
 /**
  * A standards class's scores: the student's own, plus every grade scored on the department's scale (Bio work
- * graded out of 4 in Classroom or the teacher's gradebook), counted under the standard its category or title points
- * to. A score the student entered for that assignment wins. Grades whose standard nothing points to are returned
- * as `unsorted`, for the student to place once.
+ * graded out of 4 in Classroom or the teacher's gradebook; World Language work out of 100), counted under every
+ * standard its numbers, category or title point to ("Microscope lab [3.4, 4.3]" counts for Investigation and Data
+ * Analysis). A score the student entered for that assignment wins. Grades whose standard nothing points to are
+ * returned as `unsorted`, for the student to place once. Work not graded yet comes back under the standards it will
+ * count for (`upcoming`), so each standard lists its work before there are scores.
  */
-export function skillsOf(courseId: string, system: SkillSystem): { scores: SkillScore[]; unsorted: { a: Assignment; level: string }[] } {
+export function skillsOf(courseId: string, system: SkillSystem): { scores: SkillScore[]; unsorted: { a: Assignment; level: string }[]; upcoming: Map<string, Assignment[]>; unplaced: Assignment[] } {
   const own = skillScoresFor(courseId).map(x => ({ ...x, from: 'student' as const }));
   const entered = new Set(own.map(x => x.assignmentId).filter(Boolean));
   const gm = gradeByAssignment.value, cats = new Map(categories.value.filter(c => c.course_id === courseId).map(c => [c.id, c.name]));
   const scores: SkillScore[] = [...own], unsorted: { a: Assignment; level: string }[] = [];
+  const upcoming = new Map<string, Assignment[]>(system.standards.map(s => [s, []])), unplaced: Assignment[] = [];
   for (const a of assignments.value) {
     if (a.course_id !== courseId || a.hidden || !a.counts_for_grade || entered.has(a.id)) continue;
+    const sts = standardsFor(system, { title: a.title, category: a.category_id ? cats.get(a.category_id) ?? null : null });
     const g = gm.get(a.id);
-    if (!g || g.state !== 'graded') continue;
+    if (!g || g.state !== 'graded') {
+      if (g?.state === 'exempt') continue;
+      if (sts.length) for (const st of sts) upcoming.get(st)!.push(a); else unplaced.push(a);
+      continue;
+    }
     const level = levelFromPoints(system, g.points_earned == null ? null : Number(g.points_earned), g.points_possible == null ? (a.max_points == null ? null : Number(a.max_points)) : Number(g.points_possible));
     if (!level) continue;
-    const standard = standardFor(system, { title: a.title, category: a.category_id ? cats.get(a.category_id) ?? null : null });
-    if (!standard) { unsorted.push({ a, level }); continue; }
-    scores.push({ id: 'g-' + a.id, standard, level, title: a.title, date: dueDayOf(a) ?? g.graded_at?.slice(0, 10) ?? null, assignmentId: a.id, from: 'grade' });
+    if (!sts.length) { unsorted.push({ a, level }); continue; }
+    const date = dueDayOf(a) ?? g.graded_at?.slice(0, 10) ?? null;
+    sts.forEach((standard, i) => scores.push({ id: 'g-' + a.id + (i ? ':' + standard : ''), standard, level, title: a.title, date, assignmentId: a.id, from: 'grade' }));
   }
-  return { scores, unsorted };
+  const byDue = (x: Assignment, y: Assignment) => (dueDayOf(x) ?? '9').localeCompare(dueDayOf(y) ?? '9');
+  for (const list of upcoming.values()) list.sort(byDue);
+  unplaced.sort(byDue);
+  return { scores, unsorted, upcoming, unplaced };
+}
+
+/**
+ * What a score in this class is usually out of: 4 in a Bio standards class, 100 in a World Language one, otherwise
+ * the points most of its work is worth (when most of it agrees). Null when nothing says.
+ */
+export function outOfFor(courseId: string | null | undefined): number | null {
+  if (!courseId) return null;
+  const p = policies.value.find(x => x.course_id === courseId);
+  if (p?.method === 'skills') return p.skill_system === 'bio' ? 4 : 100;
+  const count = new Map<number, number>();
+  let total = 0;
+  for (const a of assignments.value) if (a.course_id === courseId && !a.hidden && a.max_points && a.max_points > 0) { count.set(Number(a.max_points), (count.get(Number(a.max_points)) ?? 0) + 1); total++; }
+  const top = [...count].sort((x, y) => y[1] - x[1])[0];
+  return top && total >= 3 && top[1] / total >= 0.6 ? top[0] : null;
+}
+
+/**
+ * How a department-standards class counts one assignment: the system, the standards it scores (from its numbers,
+ * category or name) and, once graded on the scale, its level. Null outside standards classes.
+ */
+export function skillInfo(a: Assignment): { system: SkillSystem; standards: string[]; level: string | null; outOf: number } | null {
+  if (!a.course_id) return null;
+  const p = policies.value.find(x => x.course_id === a.course_id);
+  if (p?.method !== 'skills' || !p.skill_system || !SKILL_SYSTEMS[p.skill_system]) return null;
+  const system = SKILL_SYSTEMS[p.skill_system];
+  const cat = a.category_id ? categories.value.find(c => c.id === a.category_id)?.name ?? null : null;
+  const own = skillScores.value.filter(x => x.assignment_id === a.id);
+  const standards = own.length ? system.standards.filter(s => own.some(x => x.standard === s)) : standardsFor(system, { title: a.title, category: cat });
+  const g = gradeByAssignment.value.get(a.id);
+  const outOf = system.rule === 'bio' ? 4 : 100;
+  const level = own[0]?.level ?? (g?.state === 'graded' ? levelFromPoints(system, g.points_earned == null ? null : Number(g.points_earned), g.points_possible == null ? (a.max_points == null ? null : Number(a.max_points)) : Number(g.points_possible)) : null);
+  return { system, standards, level, outOf };
 }
 
 /** A standards class with grading periods: each period graded on the standards scored in it, then weighted. */
@@ -182,7 +228,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
     const plain = (r: Result) => ({ percent: r.percent, letter: r.letter, gpa: r.gpa, label: null });
     if (p?.method === 'skills' && p.skill_system && SKILL_SYSTEMS[p.skill_system]) {
       const system = SKILL_SYSTEMS[p.skill_system];
-      const { scores, unsorted } = skillsOf(c.id, system);
+      const { scores, unsorted, upcoming, unplaced } = skillsOf(c.id, system);
       const sk = skillGrade(system, scores, engine.scale);
       const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
       const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
@@ -191,13 +237,13 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
       if (tree) {
         const t = skillsTree(system, scores, engine, tree, school, day, chosen);
         const pr = t.res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
-        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf: t.byLeaf, unsorted },
+        out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf: t.byLeaf, unsorted, upcoming, unplaced },
           tree: { def: tree, res: t.res, focus: t.focus },
           shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
           simulate: () => ({ percent: pr.percent, letter: pr.letter }) });
         continue;
       }
-      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, unsorted },
+      out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, unsorted, upcoming, unplaced },
         shown: plain(result), simulate: () => ({ percent: result.percent, letter: result.letter }) });
       continue;
     }

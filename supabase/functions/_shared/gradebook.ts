@@ -12,7 +12,7 @@
  * all until the teacher enters a grade.
  */
 import type { Sql } from './db.ts';
-import { guessCategory } from './core/grades.ts';
+import { categoryExamples, guessCategory } from './core/grades.ts';
 import { deptSystemOf, policySig, termsFor } from './core/coursedocs.ts';
 
 export interface GGradeCategory { id: string; name: string; weight?: number; defaultGradeDenominator?: number }
@@ -93,8 +93,9 @@ export async function applyClassroomSetup(sql: Sql, userId: string, courseId: st
     const cats = await tx`select id, name, match_terms, is_extra_credit from grading_categories where course_id = ${courseId}`;
     const work = await tx`select id, title, max_points, work_type from assignments where course_id = ${courseId} and user_id = ${userId} and counts_for_grade
       and source <> 'classroom' and (category_id is null or category_source = 'auto')`;
+    const examples = categoryExamples(await tx`select title, category_id, category_source from assignments where course_id = ${courseId} and user_id = ${userId} and category_id is not null` as never);
     for (const a of work) {
-      const cid = guessCategory(a.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type });
+      const cid = guessCategory(a.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: a.max_points == null ? null : Number(a.max_points), workType: a.work_type, examples });
       if (cid) await tx`update assignments set category_id = ${cid}, category_source = 'auto' where id = ${a.id}`;
     }
   });

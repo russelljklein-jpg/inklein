@@ -1,4 +1,5 @@
-// POST /sync        {services?: ['classroom','calendar']}  sync now for the signed-in student
+// POST /sync        {services?: ['classroom','calendar'], auto?}  sync now for the signed-in student (the app also calls
+//                   this by itself: when it opens, comes back online or into view, and every couple of minutes while open)
 // POST /sync/tick   scheduled background sync (called by pg_cron). Safe to call by anyone:
 //                   it only syncs accounts that are due, so extra calls do no harm.
 import { serve, requireUser, json, body } from '../_shared/http.ts';
@@ -7,7 +8,7 @@ import { syncClassroom } from '../_shared/classroom.ts';
 import { refreshCalendar } from '../_shared/calendar.ts';
 import { connect, logError } from '../_shared/db.ts';
 import { checkGradebooks } from '../_shared/sheets.ts';
-import { docsBusy, findClassDocs, readClassDocs, settleDepartments, sortUncategorized } from '../_shared/coursedocs.ts';
+import { docsBusy, findClassDocs, readClassDocs, recheckDocs, settleDepartments, sortUncategorized } from '../_shared/coursedocs.ts';
 import { background } from '../_shared/env.ts';
 import { refreshClassTimes } from '../_shared/classtimes.ts';
 
@@ -19,7 +20,7 @@ serve('sync', async (req, sql, path) => {
     const started = Date.now();
     const [cfg] = await sql`select value from app_settings where key = 'sync'`;
     if (cfg?.value?.paused) return json({ paused: true });
-    const minutes = Number(cfg?.value?.interval_minutes ?? 60);
+    const minutes = Number(cfg?.value?.interval_minutes ?? 10);
     await sql`delete from oauth_states where expires_at < now()`;
     await sql`delete from ai_answer_cache where created_at < now() - interval '180 days'`.catch(() => {});
     // Retention, as the privacy policy says: activity and error logs for 90 days, finished sync records for 90 days.
@@ -39,6 +40,8 @@ serve('sync', async (req, sql, path) => {
           await findClassDocs(sql, r.user_id, d);
           await settleDepartments(sql, r.user_id).catch(() => 0);
           await sortUncategorized(sql, r.user_id).catch(() => 0);
+          // Every sync looks at all the student's course documents again; they're read below with the time left.
+          await recheckDocs(sql, r.user_id).catch(() => 0);
         }
         else {
           const [a, b] = windowOf(); await refreshCalendar(sql, r.user_id, d, a, b); done.push({ user: r.user_id, service: 'calendar', status: 'ok' });
@@ -69,33 +72,42 @@ serve('sync', async (req, sql, path) => {
     return json({ ran: done.length, due: due.length, sheets, docs });
   }
   const user = await requireUser(req, sql);
-  // auto: the app opened or came back and its data was stale. Same work, but document checks follow their usual schedule.
+  // auto: the app opened, came back, or is open and keeping itself fresh. Same work either way.
   const b = await body<{ services?: string[]; auto?: boolean }>(req);
   const want = b.services?.length ? b.services : ['classroom', 'calendar'];
   const conns = await sql`select service from integrations where user_id = ${user.id} and status in ('connected', 'failing')`;
   const has = new Set(conns.map(c => c.service));
   const out: Record<string, unknown> = {};
-  if (want.includes('classroom') && has.has('classroom')) out.classroom = await syncClassroom(sql, user.id, 'manual', d);
-  if (want.includes('calendar') && has.has('calendar')) {
-    const [a, z] = windowOf();
-    out.calendar = await refreshCalendar(sql, user.id, d, a, z).then(r => ({ status: 'ok', ...r }), e => ({ status: 'error', error: (e as Error).message }));
-    out.classTimes = await refreshClassTimes(sql, user.id).catch(() => null);
-  }
-  await sql`insert into app_events (user_id, name) values (${user.id}, ${b.auto ? 'sync.auto' : 'sync.manual'})`;
-  // Course documents: look for new ones now, then read new and edited ones in the background so the sync answers right away.
-  if (has.has('classroom')) await findClassDocs(sql, user.id, d);
+  // Classroom and Calendar at the same time: the answer comes as soon as the slower one is done.
+  const [a, z] = windowOf();
+  await Promise.all([
+    want.includes('classroom') && has.has('classroom') ? syncClassroom(sql, user.id, 'manual', d).then(r => { out.classroom = r; }) : null,
+    want.includes('calendar') && has.has('calendar') ? (async () => {
+      out.calendar = await refreshCalendar(sql, user.id, d, a, z).then(r => ({ status: 'ok', ...r }), e => ({ status: 'error', error: (e as Error).message }));
+      out.classTimes = await refreshClassTimes(sql, user.id).catch(() => null);
+    })() : null,
+  ]);
+  await sql`insert into app_events (user_id, name) values (${user.id}, ${b.auto ? 'sync.auto' : 'sync.manual'})`.catch(() => {});
   await settleDepartments(sql, user.id).catch(() => 0);
   await sortUncategorized(sql, user.id).catch(() => 0);
+  // Course documents and gradebooks: every one is looked at again on every sync. That runs in the background so this
+  // answers right away; the app hears about anything it changes as it lands.
+  await recheckDocs(sql, user.id).catch(() => 0);
   out.docs = await docsBusy(sql, user.id).catch(() => ({ reading: 0, waiting: 0 }));
   if (has.has('drive') || has.has('classroom')) {
     const until = Date.now() + 140_000, uid = user.id;
     background((async () => {
       const s = connect();
-      try { await readClassDocs(s, d, { until, userId: uid }); }
-      catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
-      // A gradebook found just now (or due a check) is read straight away, so its grades and work show up on this sync.
-      try { await checkGradebooks(s, uid, d); }
+      try {
+        // New documents posted since the last sync first, then every document (new, edited or not) is checked.
+        if (has.has('classroom')) await findClassDocs(s, uid, d);
+        await readClassDocs(s, d, { until, userId: uid });
+      } catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
+      // A gradebook found just now, or one that changed, fills in grades and work on this same sync.
+      try { await checkGradebooks(s, uid, d, { all: true }); }
       catch (e) { await logError(s, { category: 'job', service: 'drive', userId: uid, message: `Gradebooks: ${(e as Error).message}` }); }
+      // Work the documents and gradebooks added gets its standards and categories too.
+      try { await settleDepartments(s, uid); await sortUncategorized(s, uid); } catch { /* the next sync tries again */ }
       finally { await s.end({ timeout: 5 }); }
     })());
   }

@@ -12,7 +12,7 @@ import { pctText } from '@core/priority';
 import { okAfterDue, setDone, syncNow, syncing, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
-import { courseById, courseColor, courseGrades, courseShort, lastSync, syncProblem, today, visibleCourses } from '../lib/derive';
+import { courseById, courseColor, courseGrades, courseShort, lastSync, skillInfo, syncProblem, today, visibleCourses } from '../lib/derive';
 import { addDays, ago, clock, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
 import { attachSortable } from '../lib/drag';
 import { openBeside } from '../lib/side';
@@ -283,10 +283,13 @@ function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[
 function Stats({ r }: { r: Row }) {
   const a = r.a, hard = a.difficulty === 'challenging';
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
+  const sk = a.counts_for_grade ? skillInfo(a) : null;
   return (
     <span class="t-stats">
       <span class="stat" title={`About ${mins(r.minutes)}, ${DIFF[a.difficulty ?? 'moderate']}`}><b>{mins(r.minutes).replace(' min', 'm')}</b>{hard && <small class="hard">hard</small>}</span>
-      <span class="stat" title={r.worth != null ? `${pctText(r.worth)} of your ${courseShort(c)} grade` : 'Not graded, or its share is unknown'}>{r.worth != null ? <><b>{pctText(r.worth)}</b><small>of grade</small></> : <b class="faint">–</b>}</span>
+      {sk && sk.standards.length > 0
+        ? <span class="stat" title={`Scores ${sk.standards.join(' and ')} in ${courseShort(c)}`}><b>{sk.standards.length}</b><small>{sk.standards.length === 1 ? 'standard' : 'standards'}</small></span>
+        : <span class="stat" title={r.worth != null ? `${pctText(r.worth)} of your ${courseShort(c)} grade` : 'Not graded, or its share is unknown'}>{r.worth != null ? <><b>{pctText(r.worth)}</b><small>of grade</small></> : <b class="faint">–</b>}</span>}
     </span>
   );
 }

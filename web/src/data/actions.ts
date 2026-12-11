@@ -7,7 +7,7 @@ import { signal } from '@preact/signals';
 import { assignments, backend, categories, courses, docs, drop, grades, integrations, meetings, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, tz, calendars, periods } from './store';
 import type { Assignment, Category, ClassMeeting, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
 import { zonedTime } from '@core/dates';
-import { DEFAULT_SCALE, TEMPLATES, guessCategory } from '@core/grades';
+import { DEFAULT_SCALE, TEMPLATES, categoryExamples, guessCategory } from '@core/grades';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
 import { dayLabel } from '../lib/format';
 import { dueDayOf, today } from '../lib/derive';
@@ -127,7 +127,7 @@ export async function planFor(a: Assignment, day: string | null) {
 export async function addAssignment(row: Partial<Assignment> & { title: string }, points?: number | null) {
   const k = row.kind ?? guessKind(row.title).kind;
   const cats = categories.value.filter(c => c.course_id === row.course_id);
-  const catId = row.category_id ?? (row.course_id ? guessCategory(row.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: points }) : null);
+  const catId = row.category_id ?? (row.course_id ? guessCategory(row.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: points, examples: categoryExamples(assignments.value, row.course_id) }) : null);
   const imp = guessImportance({ title: row.title, kind: k, maxPoints: points });
   const diff = guessDifficulty({ kind: k });
   const est = estimateMinutes({ title: row.title, courseId: row.course_id ?? null, kind: k, difficulty: row.difficulty ?? diff.value },
@@ -396,24 +396,48 @@ export async function disconnectGoogle(service: 'classroom' | 'calendar' | 'driv
 /** True while a sync Inklein started by itself is running (the "Updated…" line shows it). */
 export const syncing = signal(false);
 let lastAuto = 0, autoRetried = false;
+/** How fresh each kind of automatic sync wants things: opening or refreshing the app always syncs (unless one just ran). */
+const FRESH: Record<'open' | 'return' | 'page' | 'tick', number> = { open: 15_000, return: 45_000, page: 3 * 60_000, tick: 100_000 };
 /**
- * Quietly bring Classroom and Calendar up to date when the app opens, comes back after a while, or the
- * student moves to another main page, but only when what's shown is getting old. Errors retry once.
+ * Keep Classroom, Calendar, course documents and gradebooks up to date without the student asking: when the app
+ * opens or is refreshed, when it comes back online or into view, when they move to another main page, and every
+ * couple of minutes while it's open. Changes the server finds in the background arrive by themselves (see
+ * listenLive). Errors retry once.
  */
-export async function autoSync(reason: 'open' | 'return' | 'page') {
+export async function autoSync(reason: 'open' | 'return' | 'page' | 'tick') {
   const c = integrationFor('classroom');
   if (!c || (c.status !== 'connected' && c.status !== 'failing')) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   const age = Date.now() - (c.last_success_at ? +new Date(c.last_success_at) : 0);
-  if (age < (reason === 'page' ? 15 : 10) * 60_000 || Date.now() - lastAuto < 2 * 60_000 || syncing.value) return;
+  if (age < FRESH[reason] || Date.now() - lastAuto < FRESH[reason] || syncing.value) return;
   lastAuto = Date.now(); syncing.value = true;
   try {
     const r = await backend.fn<{ docs?: { reading: number; waiting: number } }>('sync', '', { auto: true });
     await reload();
     autoRetried = false;
-    if (r.docs?.reading) for (const s of [30, 90]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
+    // Without live updates (or if they drop), pick up what the background reading finds.
+    if (!liveOn && r.docs?.reading) for (const s of [30, 90]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
   } catch {
     if (!autoRetried) { autoRetried = true; setTimeout(() => { lastAuto = 0; autoSync(reason); }, 60_000); }
   } finally { syncing.value = false; }
+}
+
+let liveOn = false, liveStop: (() => void) | null = null, liveTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * Hear about what the server changes in the background (a scheduled sync, a course document read, a gradebook
+ * filled in, a notification) and reload once things settle, so the page updates without a sync button.
+ */
+export function listenLive() {
+  liveStop?.();
+  liveOn = false;
+  if (!backend.live) return;
+  liveStop = backend.live(() => {
+    liveOn = true;
+    if (liveTimer) clearTimeout(liveTimer);
+    // Wait for a burst of changes to finish (a sync writes many rows), then load once.
+    liveTimer = setTimeout(() => { liveTimer = null; if (!syncing.value) reload().catch(() => {}); }, 1500);
+  });
+  liveOn = true;
 }
 
 export async function syncNow(services?: string[]) {
@@ -425,8 +449,8 @@ export async function syncNow(services?: string[]) {
     else if (c?.status === 'already_running') toast('A sync is already running.');
     else if (d?.reading) {
       toast(`Up to date. Reading ${d.reading === 1 ? '1 course document' : `${d.reading} course documents`} for grading and new work.`, { ms: 6000 });
-      // The server reads them in the background; pick up what it found.
-      for (const s of [20, 45, 90, 150]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
+      // The server reads them in the background; what it finds arrives by itself (or, without live updates, here).
+      if (!liveOn) for (const s of [20, 45, 90, 150]) setTimeout(() => { reload().catch(() => {}); }, s * 1000);
     }
     else toast('Up to date');
   } catch (e) { fail(e); }

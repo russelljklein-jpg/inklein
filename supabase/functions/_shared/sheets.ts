@@ -9,9 +9,9 @@ import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from 
 import { aiCapped } from './reader.ts';
 import { redact } from './core/coursedocs.ts';
 import { HttpError } from './http.ts';
-import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, publishedCsvOf, SheetError, whoForms, type Pasted, type Who } from './core/paste.ts';
+import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, publishedCsvOf, SheetError, whoForms, type Pasted, type SheetScale, type Who } from './core/paste.ts';
 import { guessKind, similarity } from './core/work.ts';
-import { guessCategory } from './core/grades.ts';
+import { categoryExamples, guessCategory } from './core/grades.ts';
 import { notify } from './classroom.ts';
 
 async function course(sql: Sql, userId: string, courseId: string) {
@@ -66,16 +66,30 @@ export async function whoIs(sql: Sql, userId: string): Promise<Who> {
 }
 
 /** The student's grades in a sheet: each tab read on its own (their own tab first), and only their own row or column. */
-export function gradesInSheet(tabs: { title: string; text: string }[], who: Who): Pasted[] {
+export function gradesInSheet(tabs: { title: string; text: string }[], who: Who, scale: SheetScale = {}): Pasted[] {
   const out: Pasted[] = [];
   let refused: SheetError | null = null;
   for (const t of tabs) {
-    try { out.push(...parseSheet(t.text, who)); }
+    try { out.push(...parseSheet(t.text, who, undefined, scale)); }
     catch (e) { if (e instanceof SheetError) refused = e; else throw e; }
   }
   if (!out.length && refused) throw refused;
   const seen = new Set<string>();
   return out.filter(p => { const k = p.title.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/**
+ * What a bare score in this class's gradebook is out of: 4 in a Bio standards class (whose sheets may also write
+ * levels as ME or EE), 100 in a World Language one, otherwise the points most of the class's work is worth, and 100
+ * when nothing says.
+ */
+export async function scaleOf(sql: Sql, courseId: string): Promise<SheetScale> {
+  const [p] = await sql`select method, skill_system from grading_policies where course_id = ${courseId}`;
+  if (p?.method === 'skills' && p.skill_system === 'bio') return { outOf: 4, codes: 'bio' };
+  if (p?.method === 'skills') return { outOf: 100 };
+  const pts = await sql`select max_points::float as m, count(*)::int as n from assignments where course_id = ${courseId} and max_points > 0 and not hidden group by 1 order by 2 desc`;
+  const total = pts.reduce((t, r) => t + r.n, 0);
+  return pts[0] && total >= 3 && pts[0].n / total >= 0.6 ? { outOf: Number(pts[0].m) } : {};
 }
 
 /** Read the teacher's linked Google Sheet (or Doc, or a sheet published to the web) and line its rows up with this class's work. */
@@ -106,7 +120,8 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
     }
   }
   let parsed: Pasted[];
-  try { parsed = kind === 'sheet' ? gradesInSheet(tabs ?? [{ title, text }], who) : parseGrades(text); }
+  const scale = await scaleOf(sql, courseId);
+  try { parsed = kind === 'sheet' ? gradesInSheet(tabs ?? [{ title, text }], who, scale) : parseGrades(text); }
   catch (e) { if (e instanceof SheetError) throw new HttpError(422, e.message); throw e; }
   // A Doc in a layout the reader can't follow goes to the reading service (never a Sheet: it may hold other students' grades).
   if (!parsed.length && kind === 'doc' && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
@@ -133,10 +148,12 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
  * Inklein yet) is added to the class, graded, with the sheet's category and date when it gives them; when
  * Classroom later posts the same work, Classroom's copy takes over. Checked at most every 30 minutes per class.
  */
-export async function checkGradebooks(sql: Sql, userId: string, d: Deps): Promise<number> {
+export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { all?: boolean } = {}): Promise<number> {
+  // On a sync the student (or their open app) asked for, every gradebook is read again, one read in the last minute
+  // aside; the background schedule keeps to every 30 minutes.
   const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
     where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived
-      and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - interval '30 minutes') limit 8`;
+      and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - (case when ${!!o.all} then interval '1 minute' else interval '30 minutes' end)) limit 12`;
   let n = 0;
   for (const c of due) {
     try {
@@ -181,7 +198,8 @@ const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replac
 async function importLoose(sql: Sql, userId: string, courseId: string, rows: GradebookRow[], from: string): Promise<string[]> {
   const cats = await sql`select id, name, match_terms, is_extra_credit from grading_categories where course_id = ${courseId}`;
   const catList = cats.map(x => ({ id: x.id as string, name: x.name as string, matchTerms: x.match_terms as string[], extraCredit: x.is_extra_credit as boolean }));
-  const catFor = (r: GradebookRow) => catList.length ? guessCategory(r.category ? `${r.category}: ${r.title}` : r.title, catList, { maxPoints: r.possible }) : null;
+  const examples = categoryExamples(await sql`select title, category_id, category_source from assignments where course_id = ${courseId} and user_id = ${userId} and category_id is not null` as never);
+  const catFor = (r: GradebookRow) => catList.length ? guessCategory(r.category ? `${r.category}: ${r.title}` : r.title, catList, { maxPoints: r.possible, examples: r.category ? [] : examples }) : null;
   for (const r of rows) {
     if (!r.match || !r.category || r.match.categorySource === 'student' || r.match.categorySource === 'classroom') continue;
     const cid = catFor(r);

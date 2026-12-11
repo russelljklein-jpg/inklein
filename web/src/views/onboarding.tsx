@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateProfile } from '../data/actions';
 import { assignments, backend, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
-import { startTour } from './tour';
+import { skipTutorial, startTutorial } from './tour';
 import { courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
@@ -20,8 +20,10 @@ export function Onboarding() {
   const finish = async (tour: boolean) => {
     await updateProfile({ onboarding: { ...(profile.value?.onboarding ?? {}), done: true } });
     backend.track('onboarding.done', { tour });
+    // Skipping means no tutorial at all, now or when each page first opens. It's under the ? button any time.
+    if (!tour) await skipTutorial();
     go('/');
-    if (tour) setTimeout(() => startTour('today'), 900);
+    if (tour) setTimeout(() => startTutorial(), 900);
   };
   const err = q.get('error'), missed = (q.get('service') ?? '').split(',').filter(Boolean);
   return (

@@ -5,7 +5,8 @@ import { addAssignment, planFor, removeAssignment, saveGrade, setDone, setDue, u
 import { ClassTimes } from './classtimes';
 import { assignments, categories, changes, docs, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
-import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, today, visibleCourses } from '../lib/derive';
+import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, outOfFor, skillInfo, today, visibleCourses } from '../lib/derive';
+import { levelName } from '@core/skills';
 import { addDays, ago, dayLabel, dueText, mins, num } from '../lib/format';
 import { now } from '../data/store';
 import { guessDifficulty, guessImportance, estimateMinutes } from '@core/work';
@@ -80,6 +81,8 @@ function Detail({ a }: { a: Assignment }) {
   );
   const r = rows.value.find(x => x.a.id === a.id);
   const need = r ? needLine(r) : '';
+  // A department-standards class (Bio): the work counts toward standards, not as a share of points.
+  const sk = a.counts_for_grade ? skillInfo(a) : null;
   return (
     <Panel onClose={close} title={imported ? <h2 style={{ fontSize: 19, lineHeight: 1.25 }}>{a.title}</h2>
       : <input class="title-edit" value={a.title} aria-label="Assignment name" maxLength={500}
@@ -97,7 +100,8 @@ function Detail({ a }: { a: Assignment }) {
       {!gradeOnly && <div class="facts3">
         <div><b>{r?.due ? dueText(a, t, tz.value) : 'No due date'}</b><span>{imported ? <><Icon name="lock" />set in Classroom</> : 'due'}</span></div>
         <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
-        <div><b>{r?.worth != null ? pctText(r.worth) : '–'}</b><span>{r?.worth != null ? `of ${courseShort(c)} grade` : a.counts_for_grade && c ? 'grade share unknown' : 'not graded'}</span></div>
+        {sk ? <div><b class="sk-for" title={sk.standards.join(', ')}>{sk.standards.length ? sk.standards.join(' · ') : 'Not named'}</b><span>{sk.standards.length === 1 ? 'standard it scores' : sk.standards.length ? 'standards it scores' : 'standard'}</span></div>
+          : <div><b>{r?.worth != null ? pctText(r.worth) : '–'}</b><span>{r?.worth != null ? `of ${courseShort(c)} grade` : a.counts_for_grade && c ? 'grade share unknown' : 'not graded'}</span></div>}
       </div>}
       {a.source === 'syllabus' && a.status !== 'done' && <DueNote a={a} />}
       {need && <p class="small" style={{ marginTop: 10 }}>{need}</p>}
@@ -152,7 +156,7 @@ function Detail({ a }: { a: Assignment }) {
 
       {a.course_id && (
         <div class="detail-sec">
-          <div class="row"><h3 class="grow">Grade</h3><span class="grade-now">{gradeLine(g, a.counts_for_grade)}</span></div>
+          <div class="row"><h3 class="grow">Grade</h3><span class="grade-now">{gradeLine(g, a.counts_for_grade, sk)}</span></div>
           {/* Opened from Grades, changing the grade is why you're here; from the list it's one tap away. */}
           <details class="grade-edit" open={gradeOnly || route.value.parts[0] === 'grades'}>
           <summary class="link small">{g?.state === 'graded' ? 'Change the grade' : 'Enter a grade'}</summary>
@@ -179,12 +183,14 @@ function Detail({ a }: { a: Assignment }) {
 }
 
 /** The grade in one line: "18/20, 90%", "Missing", "Not graded yet", with where it came from. */
-function gradeLine(g: { state: string; points_earned: number | null; points_possible: number | null; source: string } | null | undefined, counts: boolean): string {
+function gradeLine(g: { state: string; points_earned: number | null; points_possible: number | null; source: string } | null | undefined, counts: boolean, sk?: ReturnType<typeof skillInfo>): string {
   if (!counts) return 'Doesn\'t count';
   if (!g || g.state === 'ungraded') return 'Not graded yet';
   if (g.state === 'missing') return 'Missing';
   if (g.state === 'exempt') return 'Exempt';
   const from = g.source === 'classroom' ? ' · Classroom' : g.source === 'gradebook' ? ' · gradebook' : ' · yours';
+  // A standards score is a level, not a percentage: 3 out of 4 in Bio is Meets, not 75%.
+  if (sk?.level) return `${sk.system.rule === 'bio' && g.points_earned != null && g.points_possible ? `${num(g.points_earned)}/${num(g.points_possible)}: ` : ''}${levelName(sk.system, sk.level)}${from}`;
   if (g.points_earned != null && g.points_possible) return `${num(g.points_earned)}/${num(g.points_possible)}, ${Math.round(g.points_earned / g.points_possible * 1000) / 10}%${from}`;
   return 'Graded' + from;
 }
@@ -251,7 +257,10 @@ export function GradeEditor({ a }: { a: Assignment }) {
   const g = gradeByAssignment.value.get(a.id);
   const state = g?.state ?? 'ungraded';
   const [earned, setEarned] = useState(g?.points_earned == null ? '' : String(g.points_earned));
-  const [possible, setPossible] = useState(g?.points_possible == null ? (a.max_points == null ? '' : String(a.max_points)) : String(g.points_possible));
+  const sk = skillInfo(a);
+  // Out of what Classroom says, else the class's scale: 4 in a Bio standards class, not 100.
+  const usual = sk ? sk.outOf : outOfFor(a.course_id);
+  const [possible, setPossible] = useState(g?.points_possible == null ? (a.max_points != null ? String(a.max_points) : usual != null ? String(usual) : '') : String(g.points_possible));
   const save = (patch: Parameters<typeof saveGrade>[1]) => saveGrade(a, patch);
   const commit = () => {
     const e = earned === '' ? null : Number(earned), p = possible === '' ? null : Number(possible);
@@ -272,7 +281,9 @@ export function GradeEditor({ a }: { a: Assignment }) {
         <span class="faint">/</span>
         <input class="input num" type="number" step="any" min={0} style={{ width: 88 }} aria-label="Points possible" placeholder="Out of" value={possible}
           onInput={e => setPossible((e.target as HTMLInputElement).value)} onBlur={commit} onKeyDown={e => e.key === 'Enter' && commit()} />
-        {earned !== '' && possible !== '' && Number(possible) > 0 && <span class="small muted num">{num((Number(earned) / Number(possible)) * 100)}%</span>}
+        {earned !== '' && possible !== '' && Number(possible) > 0 && (sk?.system.rule === 'bio'
+          ? Number(possible) === 4 && <span class="small muted">{levelName(sk.system, String(Math.max(1, Math.min(4, Math.round(Number(earned))))))}</span>
+          : <span class="small muted num">{num((Number(earned) / Number(possible)) * 100)}%</span>)}
       </div>
       <div class="row small muted" style={{ flexWrap: 'wrap', gap: 14 }}>
         <label class="row" style={{ gap: 6 }}><input type="checkbox" checked={!!g?.extra_credit} onChange={e => save({ extra_credit: (e.target as HTMLInputElement).checked })} />Extra credit</label>

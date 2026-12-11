@@ -297,12 +297,21 @@ async def main():
       # Chemistry already uses it: four standards, each with what falls under it.
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(500)
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list li')).to_have_count(4)
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list:not(.std-next) li')).to_have_count(5)
+      # A title's standard numbers place it: "[3.4, 4.3]" counts for Investigation and Data Analysis; "[2.1]" waits under Problem Solving until it's graded.
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Investigation$'))).locator('.std-list')).to_contain_text('Molar mass lab [3.4, 4.3]')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-next')).to_contain_text('Model and explanation [2.1]')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-head small')).to_contain_text('1 coming')
+      # Its grade reads as a level, out of 4, not a percentage.
+      await pg.locator('.std-list button', has_text='Molar mass lab').first.dispatch_event('click'); await pg.wait_for_timeout(500)
+      await expect(pg.locator('.grade-now')).to_contain_text('4/4: 4, Exceeds')
+      await expect(pg.locator('.sk-for')).to_have_text('Investigation · Data Analysis')
+      await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
       # Work Classroom scored out of 4 counts as standards scores; every assignment is listed with its standard.
       await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list')).to_contain_text('Graphing gas laws')
       await expect(pg.locator('h2', has_text='Every assignment')).to_be_visible()
       await pg.get_by_role('combobox', name='Standard for Ionic bonding').select_option('Problem Solving')
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list')).to_contain_text('Ionic bonding')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Ionic bonding')
       await expect(pg.locator('.big-grade .letter')).to_have_text('A')
       # Spanish (summative/formative) lists the work under each kind.
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
@@ -475,19 +484,52 @@ async def main():
       await o.locator('button', has_text='Continue').click()
       await expect(o.locator('.perms')).to_contain_text('Writes only to a new')   # what each permission does, before Google asks
       await o.locator('button', has_text='Connect Google').click(); await o.wait_for_timeout(800)
-      await expect(o.get_by_text(re.compile(r'Found \d+ class'))).to_be_visible(timeout=12000)
-      await expect(o.locator('.onb-facts')).to_contain_text('with class times')
-      await o.locator('button', has_text='Continue').click()
+      await expect(o.locator('h1', has_text=re.compile("Almost there|Everything's in"))).to_be_visible(timeout=12000)
+      await expect(o.locator('.onb-step')).to_contain_text('Class times from your calendar')
+      await o.locator('button.primary', has_text='Continue').click()
       await o.locator('button', has_text='Show me around').click(); await o.wait_for_timeout(1600)
       await expect(o.locator('.hero h1', has_text='Tuesday')).to_be_visible()
       tip = o.locator('.tour-tip')
       await expect(tip).to_be_visible()
       await tip.locator('button', has_text='Continue').click()
       await tip.locator('button', has_text='Back').click()
-      await expect(tip.locator('.tour-prog i.on')).to_have_count(1)
-      await tip.locator('.tour-skip').click()
+      await expect(tip.locator('.tour-n')).to_contain_text('1 of')
+      total = int((await tip.locator('.tour-n').inner_text()).split(' of ')[1])
+      assert total >= 25, total
+      # Every step shows (none skipped because its thing isn't on screen), and the tutorial walks through every page.
+      seen = set()
+      for k in range(1, total):
+        await tip.locator('button', has_text='Continue').click(); await o.wait_for_timeout(350)
+        await expect(tip.locator('.tour-n')).to_contain_text(f'{k + 1} of {total}', timeout=4000)
+        seen.add(o.url.split('#')[1].split('?')[0].split('/')[1] if '#/' in o.url else '')
+      assert {'', 'calendar', 'grades', 'insights', 'settings'} <= seen, seen
+      await tip.locator('button', has_text='Finish').click()
       await expect(tip).to_have_count(0)
-    await step('onboarding: about you, one Google connect for everything, what was found, then a tour with Back and Skip', onboarding())
+    await step('onboarding: about you, one Google connect for everything, what was found, then the whole tutorial, every step', onboarding())
+
+    async def skip_tutorial():
+      o = await ctx.new_page()
+      await o.goto(BASE.replace('&notips', '') + '&empty#/'); await o.wait_for_timeout(500)
+      await o.locator('button', has_text='Continue').click()
+      await o.locator('button', has_text='Connect Google').click(); await o.wait_for_timeout(800)
+      await expect(o.locator('h1', has_text=re.compile("Almost there|Everything's in"))).to_be_visible(timeout=12000)
+      await o.locator('button.primary', has_text='Continue').click()
+      await o.locator('button', has_text='Skip the tour').click(); await o.wait_for_timeout(2200)
+      await expect(o.locator('.tour-tip')).to_have_count(0)
+      for page in ['#/calendar', '#/grades', '#/insights', '#/']:
+        await o.evaluate(f"location.hash = '{page}'"); await o.wait_for_timeout(1900)
+        await expect(o.locator('.tour-tip')).to_have_count(0)
+      # Skip inside a page's tips ends every page's tips too.
+      p2 = await ctx.new_page()
+      await p2.goto(BASE.replace('&notips', '') + '#/calendar'); await p2.evaluate("localStorage.removeItem('inklein.mock.prefs')")
+      await p2.reload(); await p2.wait_for_timeout(2000)
+      await expect(p2.locator('.tour-tip')).to_be_visible()
+      await p2.locator('.tour-skip').click()
+      await p2.goto(BASE.replace('&notips', '') + '#/grades'); await p2.wait_for_timeout(2000)
+      await expect(p2.locator('.tour-tip')).to_have_count(0)
+      await p2.evaluate("localStorage.removeItem('inklein.mock.prefs')")
+      await o.close(); await p2.close()
+    await step('skipping the tutorial skips it everywhere', skip_tutorial())
 
     async def phone():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

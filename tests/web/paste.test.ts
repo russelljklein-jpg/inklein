@@ -103,3 +103,13 @@ describe('days in a teacher\'s sheet', () => {
     expect(dayOfCell('soon', '2026-12-09')).toBeNull();
   });
 });
+
+describe('a Bio class\'s sheet', () => {
+  it('bare scores are out of 4 and level codes count', () => {
+    const me = { names: ['Russell Klein'], emails: [] };
+    const sheet = 'Student,Microscope Lab [3.4],Classification Project (1.1),CER (4.2)\nRussell Klein,ME,3,EE (4)\nJo Adams,AE,2,DS\n';
+    expect(parseSheet(sheet, me, '2026-12-10', { outOf: 4, codes: 'bio' }).map(p => [p.title, p.earned, p.possible]))
+      .toEqual([['Microscope Lab [3.4]', 3, 4], ['Classification Project (1.1)', 3, 4], ['CER (4.2)', 4, 4]]);
+    expect(looksLikeGradebook(sheet)).toBe(true);
+  });
+});

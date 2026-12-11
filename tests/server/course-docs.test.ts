@@ -6,7 +6,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { addLink, addUpload, findClassDocs, readClassDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
+import { addLink, addUpload, findClassDocs, readClassDocs, recheckDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
 import { resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
@@ -376,5 +376,17 @@ describe('the last-resort controls', () => {
     expect(r).toMatchObject({ usedForGrading: true });
     expect(await cats('bio')).toEqual([['Tests', 40], ['Labs', 35], ['Homework', 25]]);
     expect((await docWork('bio')).some(([t, due]) => /Lab report 2/.test(t as string) && due === '2026-12-08')).toBe(true);
+  });
+});
+
+describe('every sync looks at every course document again', () => {
+  it('makes every document due now (except one checked a moment ago, uploads, and ones set aside)', async () => {
+    await q`update class_docs set next_check_at = now() + interval '6 hours', checked_at = now() - interval '2 minutes' where user_id = ${U} and status = 'read'`;
+    const [{ n }] = await q`select count(*)::int as n from class_docs where user_id = ${U} and status = 'read' and not ignored and not starts_with(file_id, 'upload:') and kind in ('doc', 'sheet', 'slides', 'other')`;
+    expect(await recheckDocs(sql, U)).toBe(n);
+    expect((await q`select count(*)::int as n from class_docs where user_id = ${U} and status = 'read' and next_check_at > now() and not ignored and not starts_with(file_id, 'upload:') and kind in ('doc', 'sheet', 'slides', 'other')`)[0].n).toBe(0);
+    // Checked a moment ago: not again.
+    await q`update class_docs set next_check_at = now() + interval '6 hours', checked_at = now() where user_id = ${U} and status = 'read'`;
+    expect(await recheckDocs(sql, U)).toBe(0);
   });
 });

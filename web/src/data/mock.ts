@@ -232,6 +232,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     // Scored out of 4 in Classroom: read as standards levels (the graph is Data Analysis; nothing says which standard the other is).
     work(chem, 'Graphing gas laws', { at: at(-8) }, { kind: 'assignment', status: 'done', max_points: 4 }, { state: 'graded', points_earned: 3, points_possible: 4, source: 'classroom' });
     work(chem, 'Ionic bonding', { at: at(-3) }, { kind: 'assignment', status: 'done', max_points: 4 }, { state: 'graded', points_earned: 4, points_possible: 4, source: 'classroom' });
+    // Tagged with the department's standard numbers: one grade counts for each standard it names; work not graded yet waits under its standards.
+    work(chem, 'Molar mass lab [3.4, 4.3]', { at: at(-1) }, { kind: 'lab', status: 'done', max_points: 4 }, { state: 'graded', points_earned: 4, points_possible: 4, source: 'classroom' });
+    work(chem, 'Model and explanation [2.1]', { at: at(6) }, { kind: 'assignment', max_points: 4, est_minutes: 35 });
     s.skillScores = sc;
     s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
     s.integrations = [

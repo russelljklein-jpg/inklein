@@ -9,14 +9,14 @@
 import { fmt, letterFor, type ScaleRow } from './grades.ts';
 
 export type SystemKey = 'bio' | 'language';
-export interface SkillLevel { label: string; value: number; pct: number }
+export interface SkillLevel { label: string; value: number; pct: number; /** What the level means, when the label is only a number (Bio's 3 is Meets). */ name?: string }
 export interface SkillSystem { key: SystemKey; name: string; standards: string[]; levels: SkillLevel[]; rule: 'bio' | 'average'; blurb: string }
 
 export const SKILL_SYSTEMS: Record<SystemKey, SkillSystem> = {
   bio: {
     key: 'bio', name: 'Biology department system', rule: 'bio',
     standards: ['Collaboration', 'Problem Solving', 'Investigation', 'Data Analysis'],
-    levels: [{ label: '4', value: 4, pct: 97 }, { label: '3', value: 3, pct: 90 }, { label: '2', value: 2, pct: 80 }, { label: '1', value: 1, pct: 70 }],
+    levels: [{ label: '4', value: 4, pct: 97, name: 'Exceeds' }, { label: '3', value: 3, pct: 90, name: 'Meets' }, { label: '2', value: 2, pct: 80, name: 'Approaching' }, { label: '1', value: 1, pct: 70, name: 'Developing' }],
     blurb: 'Four standards scored 1 to 4. Each standard counts as its most common score, and your letter comes from how many are 4s, 2s and 1s.',
   },
   language: {
@@ -46,7 +46,7 @@ export interface SkillScore {
   from?: 'student' | 'grade';
 }
 
-/** Words in a title or category that say which standard an assessment scores. */
+/** Words in a title or category that say which standard an assessment scores (English and the class's language). */
 const STANDARD_WORDS: Record<SystemKey, [string, RegExp][]> = {
   bio: [
     ['Collaboration', /\b(collaborat\w*|group|team\w*|partners?|peer|participation|discussion|lab notebook check)\b/i],
@@ -55,38 +55,91 @@ const STANDARD_WORDS: Record<SystemKey, [string, RegExp][]> = {
     ['Problem Solving', /\b(problem\w*|solv\w*|calculat\w*|quiz\w*|tests?|exams?|assessments?|practice|worksheets?|homework|hw|questions?|unit)\b/i],
   ],
   language: [
-    ['Listening', /\b(listen\w*|audio|aural|dictation|escuchar|écoute|ecoute)\b/i],
-    ['Speaking', /\b(speak\w*|oral|presentations?|conversations?|interviews?|hablar|parler|dialogue)\b/i],
-    ['Reading', /\b(read\w*|comprehension|lectura|leer|lire|text analysis)\b/i],
-    ['Writing', /\b(writ\w*|essays?|compositions?|journals?|paragraphs?|escribir|écrire|ecrire|redacción)\b/i],
+    ['Listening', /\b(listen\w*|audio|aural|dictation|escuch\w*|auditiv[ao]s?|podcast|écoute|ecoute)\b/i],
+    ['Speaking', /\b(speak\w*|oral\w*|presentations?|conversations?|conversaci[oó]n\w*|convers[ae]r|interviews?|habl\w*|parler|dialogue|di[aá]logo|v[ií]deos?|present[ae]r|presentaci[oó]n\w*|debate)\b/i],
+    ['Writing', /\b(writ\w*|essays?|compositions?|journals?|paragraphs?|escrib\w*|escritura|redacci[oó]n|ensayos?|narraci[oó]n|cartas?|écrire|ecrire|r[eé]daction)\b/i],
+    ['Reading', /\b(read\w*|comprehension|comprensi[oó]n|lectura|le[eé]r|lire|text analysis|interpretar\w*|interpretaci[oó]n|pasajes?|cuentos?|anotar)\b/i],
   ],
 };
 
+/** Words that make a number like 2.1 a unit, chapter or section rather than a standard. */
+const NOT_A_STANDARD = /\b(units?|chapters?|ch|sections?|sec|lessons?|parts?|cycles?|weeks?|days?|versions?|v|modules?|topics?|pages?|pp?|problems?|questions?|q|steps?|activity|activities|figures?|fig|tables?|labs?|grade|gr|period|quarter|semester|exercises?|ex|level|tier)\.?\s*$/i;
+
 /**
- * Which standard a graded assessment counts under: a category named after a standard ("Data Analysis"), a
- * standard named in the title, then words that point to one (a lab is Investigation, a graph is Data Analysis).
- * Null when nothing says.
+ * The standards a Bio assessment's numbers name: Packer science numbers its standards by skill (1.x Collaboration,
+ * 2.x Problem Solving, 3.x Investigation, 4.x Data Analysis), and teachers tag work with them: "Microscope lab
+ * [3.4, 4.3]", "Classification Project (1.1, 4.2)", "Presentation Reflection 1.4", "Skill 2". A number after
+ * "Unit", "Chapter", "Lab" and the like isn't a standard.
  */
+export function numberedStandards(sys: SkillSystem, text: string): string[] {
+  if (sys.key !== 'bio') return [];
+  const out: string[] = [];
+  const add = (n: number) => { const st = sys.standards[n - 1]; if (st && !out.includes(st)) out.push(st); };
+  const re = /(?<![\w.\/-])([1-4])\.([1-4])(?![\d.]*\d)/g;
+  for (let m; (m = re.exec(text));) {
+    const before = text.slice(Math.max(0, m.index - 14), m.index);
+    // A list ("1.1, 4.2" or "3.4 & 4.3") keeps reading after the first number, whatever came before it.
+    const listed = /[\d]\s*(,|&|and|\/|;)\s*$/i.test(before);
+    if (!listed && NOT_A_STANDARD.test(before)) continue;
+    add(Number(m[1]));
+  }
+  for (const m of text.matchAll(/\bskills?\s*#?\s*([1-4])\b/gi)) add(Number(m[1]));
+  return out;
+}
+
+/**
+ * Every standard a graded assessment counts under, most certain first: the standards its numbers name (Bio), a
+ * category named after a standard ("Data Analysis"), a standard named in the title, then words that point to one
+ * (a lab is Investigation, a graph is Data Analysis). Empty when nothing says.
+ */
+export function standardsFor(sys: SkillSystem, w: { title: string; category?: string | null }): string[] {
+  const nums = numberedStandards(sys, `${w.category ?? ''} ${w.title}`);
+  if (nums.length) return sys.standards.filter(s => nums.includes(s));
+  const named: string[] = [];
+  for (const text of [w.category ?? '', w.title]) for (const st of sys.standards) if (new RegExp(`\\b${st.replace(/ /g, '[\\s-]*')}\\b`, 'i').test(text) && !named.includes(st)) named.push(st);
+  if (named.length) return named;
+  if (w.category) for (const [st, re] of STANDARD_WORDS[sys.key]) if (re.test(w.category)) return [st];
+  for (const [st, re] of STANDARD_WORDS[sys.key]) if (re.test(w.title)) return [st];
+  return [];
+}
+
+/** The one standard an assessment counts under first (see standardsFor). Null when nothing says. */
 export function standardFor(sys: SkillSystem, w: { title: string; category?: string | null }): string | null {
-  for (const text of [w.category ?? '', w.title]) for (const st of sys.standards) if (new RegExp(`\\b${st.replace(/ /g, '\\s*')}\\b`, 'i').test(text)) return st;
-  if (w.category) for (const [st, re] of STANDARD_WORDS[sys.key]) if (re.test(w.category)) return st;
-  for (const [st, re] of STANDARD_WORDS[sys.key]) if (re.test(w.title)) return st;
-  return null;
+  return standardsFor(sys, w)[0] ?? null;
+}
+
+/** Bio's codes for its four levels, as teachers write them in feedback and gradebooks. */
+const BIO_CODES: Record<string, number> = { ee: 4, me: 3, ae: 2, ds: 1, exceeds: 4, meets: 3, approaching: 2, developing: 1 };
+/** A Bio level written as a code ("ME", "EE (4)"), as a number 1 to 4. Null for anything else. */
+export function bioCode(text: string): number | null {
+  const t = text.toLowerCase().replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = /^(ee|me|ae|ds|exceeds|meets|approaching|developing)\b(?:\s*(?:standard)?\s*([1-4]))?$/.exec(t);
+  return m ? BIO_CODES[m[1]] : null;
 }
 
 /**
  * A grade read as a level of the department's scale, when it's scored on that scale: out of 4 in Bio (3.5 counts
- * as 4, the way most rounding does), out of the top level's value in World Language. Null for anything else
- * (a 100-point test isn't a standards score).
+ * as 4, the way most rounding does); in World Language, out of the top level's value, or a percentage, which is
+ * the level it converts from (Meeting is 90, Approaches 80). Null for anything else (a 100-point test isn't a Bio
+ * standards score).
  */
 export function levelFromPoints(sys: SkillSystem, earned: number | null, possible: number | null): string | null {
   const top = Math.max(...sys.levels.map(l => l.value));
-  if (earned == null || possible == null || possible !== top || earned < 0 || earned > top) return null;
+  if (earned == null || possible == null || earned < 0) return null;
+  if (sys.rule === 'average' && possible === 100 && top !== 100 && earned <= 105) {
+    // The level whose percentage is nearest. A teacher's conversion table only gives those values; anything in
+    // between (two standards averaged on one test) takes the closest.
+    return [...sys.levels].sort((a, b) => Math.abs(a.pct - earned) - Math.abs(b.pct - earned) || a.pct - b.pct)[0]?.label ?? null;
+  }
+  if (possible !== top || earned > top) return null;
   const v = Math.max(Math.min(...sys.levels.map(l => l.value)), Math.min(top, Math.round(earned)));
   return sys.levels.find(l => l.value === v)?.label ?? null;
 }
 export interface StandardResult { name: string; level: string | null; pct: number | null; scores: SkillScore[] }
 export interface SkillResult { percent: number | null; letter: string | null; partial: boolean; standards: StandardResult[]; explanation: string[]; next: string | null }
+
+/** A level's name for people: "3, Meets" in Bio, "Meeting" in World Language. */
+export const levelName = (sys: SkillSystem, label: string): string => { const l = sys.levels.find(x => x.label === label); return l?.name ? `${l.label}, ${l.name}` : label; };
 
 const levelOf = (sys: SkillSystem, label: string) => sys.levels.find(l => l.label.toLowerCase() === String(label).trim().toLowerCase()) ?? null;
 

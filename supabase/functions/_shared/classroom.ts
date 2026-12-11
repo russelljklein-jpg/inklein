@@ -10,7 +10,7 @@
  */
 import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
-import { guessCategory } from './core/grades.ts';
+import { categoryExamples, guessCategory, type CategoryExample } from './core/grades.ts';
 import { sameItem } from './core/coursedocs.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
 import { applyClassroomSetup, type GGradebook, type GGradeCategory } from './gradebook.ts';
@@ -124,7 +124,7 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
   stats.courses = courseRows.length;
 
   // 2. Each class's work, submissions and grades.
-  await pool(courseRows, 3, async course => {
+  await pool(courseRows, 4, async course => {
     try {
       await syncCourse(sql, userId, token, course, trigger === 'connect' || course.isNew, stats, d, tz);
       await sql`update sync_runs set checkpoint = jsonb_set(checkpoint, '{done}', coalesce(checkpoint->'done', '[]'::jsonb) || ${sql.json([course.sourceId] as never)}) where id = ${run.id}`;
@@ -152,8 +152,14 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
   const subBy = new Map(subs.map(s => [s.courseWorkId, s]));
   // The class's grading, straight from its Classroom gradebook when the teacher set one up.
   const fromClassroom = await applyClassroomSetup(sql, userId, course.id, course.gradebook);
-  const existing = new Map((await sql`select id, source_id, title, due_at, due_date::text as due_date, status, submission_state, source_removed, category_id, category_source
+  const existing = new Map((await sql`select id, source_id, title, due_at, due_date::text as due_date, status, submission_state, late, source_removed, category_id, category_source,
+      source_updated_at, my_files
     from assignments where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => [r.source_id as string, r]));
+  // Every grade in the class at once, rather than one look-up per assignment.
+  const gradeRows = new Map((await sql`select assignment_id, id, state, points_earned, points_possible, source, classroom_earned, classroom_possible from grades
+    where user_id = ${userId} and course_id = ${course.id}`).map(r => [r.assignment_id as string, r]));
+  // Work Classroom hasn't changed since the last sync: only its "last synced" time moves, all at once at the end.
+  const untouched: string[] = [];
   const cats = await sql`select id, name, weight, match_terms, is_extra_credit from grading_categories where course_id = ${course.id}`;
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
   // Work Inklein added from a course document or the teacher's gradebook: when the teacher posts the same thing in
@@ -161,6 +167,11 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
   const fromSyllabus = await sql`select id, title, status, completed_at, planned_on, coalesce(due_date, due_at::date)::text as due from assignments
     where user_id = ${userId} and course_id = ${course.id} and source in ('syllabus', 'gradebook') and not hidden`;
   const now = d.now();
+  // How the teacher sorted this class's work: Classroom's own categories, so new work like it lands in the same one.
+  const examples: CategoryExample[] = [
+    ...works.filter(w => w.gradeCategory?.id && fromClassroom.get(w.gradeCategory.id)).map(w => ({ title: w.title, categoryId: fromClassroom.get(w.gradeCategory!.id)! })),
+    ...categoryExamples([...existing.values()].map(r => ({ title: r.title, category_id: r.category_id, category_source: r.category_source }))),
+  ];
 
   for (const w of works) {
     const due = dueOf(w), sub = subBy.get(w.id), mats = materialsOf(w);
@@ -171,7 +182,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
     if (!ex) {
       const k = guessKind(w.title, w.workType);
       const given = w.gradeCategory?.id ? fromClassroom.get(w.gradeCategory.id) ?? null : null;
-      const catId = given ?? guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: w.maxPoints, workType: w.workType });
+      const catId = given ?? guessCategory(w.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: w.maxPoints, workType: w.workType, examples });
       const cw = catId ? Number(cats.find(c => c.id === catId)?.weight ?? 0) : null;
       const imp = guessImportance({ title: w.title, kind: k.kind, maxPoints: w.maxPoints, categoryWeight: cw });
       const diff = guessDifficulty({ kind: k.kind, maxPoints: w.maxPoints });
@@ -211,7 +222,11 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       // The teacher's category for this work, unless the student sorted it themselves.
       const given = w.gradeCategory?.id ? fromClassroom.get(w.gradeCategory.id) ?? null : null;
       const recat = given && ex.category_source !== 'student' && (ex.category_id !== given || ex.category_source !== 'classroom');
-      await sql`update assignments set title = ${w.title.slice(0, 500)}, description = ${w.description ?? null}, link = ${w.alternateLink ?? null},
+      const iso = (x: unknown) => (x ? new Date(x as string).toISOString() : null);
+      const same = !dueChanged && !titleChanged && !ex.source_removed && !autoDone && !reclaimed && !recat && !!w.updateTime && iso(ex.source_updated_at) === iso(w.updateTime)
+        && (ex.submission_state ?? null) === (sub?.state ?? null) && (ex.late ?? null) === (sub?.late ?? null) && JSON.stringify(ex.my_files ?? []) === JSON.stringify(mine);
+      if (same) untouched.push(assignmentId);
+      else await sql`update assignments set title = ${w.title.slice(0, 500)}, description = ${w.description ?? null}, link = ${w.alternateLink ?? null},
           materials = ${sql.json(mats as never)}, my_files = ${sql.json(mine as never)}, work_type = ${w.workType ?? null}, max_points = ${w.maxPoints ?? null},
           due_at = ${due.due_at}, due_date = ${due.due_date}, submission_state = ${sub?.state ?? null}, late = ${sub?.late ?? null},
           source_removed = false, last_synced_at = now(), source_updated_at = ${w.updateTime ?? null}
@@ -228,8 +243,9 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       if (ex.source_removed) await sql`insert into changes (user_id, assignment_id, course_id, kind, source) values (${userId}, ${assignmentId}, ${course.id}, 'restored', 'sync')`;
       if (autoDone) await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'turned_in', ${sql.json({ state: sub?.state } as never)}, 'sync')`;
     }
-    await syncGrade(sql, userId, course, assignmentId, w, sub, due, quiet, stats, now);
+    await syncGrade(sql, userId, course, assignmentId, w, sub, due, quiet, stats, now, ex ? gradeRows.get(assignmentId) ?? null : null);
   }
+  if (untouched.length) await sql`update assignments set last_synced_at = now() where id = any(${untouched})`;
 
   // Work that disappeared from a complete list: marked removed, never deleted.
   const seen = new Set(works.map(w => w.id));
@@ -242,8 +258,10 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
 }
 
 async function syncGrade(sql: Sql, userId: string, course: { id: string; name: string }, assignmentId: string, w: GWork, sub: GSub | undefined,
-  due: { due_at: string | null; due_date: string | null }, quiet: boolean, stats: SyncStats, now: number) {
-  const [g] = await sql`select id, state, points_earned, points_possible, source, classroom_earned, classroom_possible from grades where assignment_id = ${assignmentId}`;
+  due: { due_at: string | null; due_date: string | null }, quiet: boolean, stats: SyncStats, now: number, pre?: unknown) {
+  // New work has no grade yet; existing work's grade was read with the rest of the class.
+  // deno-lint-ignore no-explicit-any
+  const g: any = pre !== undefined ? pre : (await sql`select id, state, points_earned, points_possible, source, classroom_earned, classroom_possible from grades where assignment_id = ${assignmentId}`)[0];
   const max = w.maxPoints ?? null;
   const num = (x: unknown) => (x == null ? null : Number(x));
   if (sub?.assignedGrade != null && max != null) {

@@ -115,6 +115,19 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       ]);
       return { profile, courses, policies, categories, periods, assignments, grades, history, sessions, calendars, events, integrations, runs, changes, notifications, settings, folders, skillScores, notes, photos, meetings, docs } as Snapshot;
     },
+    live(onChange) {
+      let ch: ReturnType<typeof sb.channel> | null = null, stopped = false;
+      (async () => {
+        if (!uid) await b.currentUser().catch(() => null);
+        if (stopped || !uid) return;
+        // Only tables the server changes on its own; the app already knows about what it changes itself.
+        let c = sb.channel(`inklein-live-${uid}`);
+        for (const table of ['integrations', 'class_docs', 'grading_policies', 'grades', 'notifications', 'courses'])
+          c = c.on('postgres_changes' as never, { event: '*', schema: 'public', table, filter: `user_id=eq.${uid}` } as never, () => onChange(table));
+        ch = c.subscribe();
+      })();
+      return () => { stopped = true; if (ch) sb.removeChannel(ch).catch(() => {}); };
+    },
     async insert(table, row) {
       const { data, error } = await sb.from(table).insert({ ...row, user_id: uid }).select().single();
       if (error) throw new BackendError(friendly(error), error.code);

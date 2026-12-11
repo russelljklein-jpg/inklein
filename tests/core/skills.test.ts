@@ -75,3 +75,52 @@ describe('Bio work graded out of 4 in Classroom', () => {
     expect(standardFor(lang, { title: 'Oral presentation: mi familia' })).toBe('Speaking');
   });
 });
+
+import { bioCode, levelName, numberedStandards, standardsFor } from '../../supabase/functions/_shared/core/skills';
+
+describe('Bio standards from the numbers in a title', () => {
+  const bio = SKILL_SYSTEMS.bio, lang = SKILL_SYSTEMS.language;
+  it('reads 1.x to 4.x as the four skills, every one a title names', () => {
+    expect(standardsFor(bio, { title: 'Microscope Lab- Classifying Cells [3.4, 4.3]' })).toEqual(['Investigation', 'Data Analysis']);
+    expect(standardsFor(bio, { title: 'Classification Project (1.1, 4.2)' })).toEqual(['Collaboration', 'Data Analysis']);
+    expect(standardsFor(bio, { title: 'Individual Model and Explanation [2.1]' })).toEqual(['Problem Solving']);
+    expect(standardsFor(bio, { title: 'Presentation Reflection 1.4' })).toEqual(['Collaboration']);
+    expect(standardsFor(bio, { title: 'Learning Check (Cycle 7): Group Presentations, 1.1' })).toEqual(['Collaboration']);
+    expect(standardsFor(bio, { title: 'Planning for Microscope Lab [2.2]' })).toEqual(['Problem Solving']);
+    expect(standardsFor(bio, { title: 'CER: Skill 4' })).toEqual(['Data Analysis']);
+  });
+  it('a number that is a unit, chapter, version or date is not a standard', () => {
+    expect(numberedStandards(bio, 'Unit 1.2 review')).toEqual([]);
+    expect(numberedStandards(bio, 'Ch. 3.1 reading')).toEqual([]);
+    expect(numberedStandards(bio, 'Lab 2.1')).toEqual([]);
+    expect(numberedStandards(bio, 'Notes v1.2')).toEqual([]);
+    expect(numberedStandards(bio, 'Section 10.2.1 and 12.1')).toEqual([]);
+    expect(numberedStandards(bio, 'Pages 2.15')).toEqual([]);
+    expect(numberedStandards(bio, 'Cycle 8 Learning Check Topics & Rubric')).toEqual([]);
+    expect(numberedStandards(lang, 'Tarea 2.1')).toEqual([]);
+  });
+  it('falls back to words when there are no numbers', () => {
+    expect(standardsFor(bio, { title: 'Problems with Linneaus\' Model' })).toEqual(['Problem Solving']);
+    expect(standardsFor(bio, { title: 'Cell membranes' })).toEqual([]);
+  });
+  it('codes and names for the levels', () => {
+    expect(['ME', 'EE (4)', 'ae', 'DS', 'meets', 'XX'].map(bioCode)).toEqual([3, 4, 2, 1, 3, null]);
+    expect(levelName(bio, '3')).toBe('3, Meets');
+    expect(levelName(lang, 'Meeting')).toBe('Meeting');
+  });
+});
+
+describe('World Language work, in Spanish and out of 100', () => {
+  const lang = SKILL_SYSTEMS.language;
+  it('the skill from Spanish titles', () => {
+    expect(standardFor(lang, { title: 'Escritura: ¿De qué manera puede beneficiarse una persona del estudio de la literatura?' })).toBe('Writing');
+    expect(standardFor(lang, { title: 'Un día de estos - escribir narración en el pasado' })).toBe('Writing');
+    expect(standardFor(lang, { title: 'Entregar vídeo de la conversación aquí' })).toBe('Speaking');
+    expect(standardFor(lang, { title: 'Actividad de comprensión auditiva' })).toBe('Listening');
+    expect(standardFor(lang, { title: 'Preguntas de comprensión - Un día de estos' })).toBe('Reading');
+    expect(standardFor(lang, { title: 'Interpretar un pasaje' })).toBe('Reading');
+  });
+  it('a grade out of 100 is the level it converts from', () => {
+    expect([100, 96, 90, 86, 80, 76, 70, 55, 0, 93].map(n => levelFromPoints(lang, n, 100))).toEqual(['Exceeding+', 'Exceeding', 'Meeting', 'Meeting/Approaches', 'Approaches', 'Approaches/Developing', 'Developing', 'Insufficient Evidence', 'Not turned in', 'Meeting']);
+  });
+});

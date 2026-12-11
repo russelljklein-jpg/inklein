@@ -28,7 +28,7 @@ import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
 import { Admin } from './views/admin';
 import { Today, addMenu } from './views/today';
-import { TourHost, hasTour, setTipsOff, startTour, tipsOff, useAutoTour } from './views/tour';
+import { TourHost, hasTour, setTipsOff, startTour, startTutorial, tipsOff, useAutoTour } from './views/tour';
 
 const maint = () => { const m = settings.value.maintenance as { on?: boolean; message?: string } | undefined; return m?.on ? (m.message || 'Inklein is being updated. Syncing may pause for a bit.') : ''; };
 
@@ -148,7 +148,8 @@ function Shell() {
   const facts = tabFacts();
   const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
   const help = (e: MouseEvent) => openMenu(e, [
-    ...(hasTour() ? [{ label: 'Show tips for this page', icon: 'help', run: () => startTour() }] : []),
+    { label: 'Show me around', icon: 'help', run: () => startTutorial() },
+    ...(hasTour() ? [{ label: 'Tips for this page', icon: 'help', run: () => startTour() }] : []),
     { label: tipsOff() ? 'Turn tips back on' : 'Stop showing tips', icon: tipsOff() ? 'check' : 'close', run: () => setTipsOff(!tipsOff()) },
     { label: 'Search', icon: 'search', run: () => (searchOpen.value = true) },
   ]);
