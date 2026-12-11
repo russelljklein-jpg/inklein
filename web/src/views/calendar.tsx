@@ -33,7 +33,7 @@ function lanes(bs: Block[]) {
 }
 
 type Tool = 'spread' | 'times' | null;
-type NewAt = { start: number; aid?: string; edit?: Session; kind?: 'study' | 'event' };
+type NewAt = { start: number; end?: number; aid?: string; edit?: Session; kind?: 'study' | 'event' };
 
 export function CalendarView() {
   const wide = useWide();
@@ -79,7 +79,7 @@ export function CalendarView() {
         {nav}
         {wide ? (
           <div class="cal-layout">
-            <WeekGrid days={days} onNew={st => setNewAt({ start: st })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />
+            <WeekGrid days={days} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />
             <div class="stack">
               {tools}
               {toolBody && <div class="card side-card fade-in">{toolBody}</div>}
@@ -97,7 +97,7 @@ export function CalendarView() {
             </div>
             <div class="dayhead" style={{ '--i': 1 }}><h2>{day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : weekdayLong(day)}</h2><p>{new Date(zonedTime(day, 720, z)).toLocaleDateString('en-US', { timeZone: z, weekday: 'long', month: 'short', day: 'numeric' })}</p></div>
             <div style={{ '--i': 2, marginBottom: 14 }}>{tools}</div>
-            <div style={{ '--i': 3 }}><WeekGrid days={[day]} onNew={st => setNewAt({ start: st })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} /></div>
+            <div style={{ '--i': 3 }}><WeekGrid days={[day]} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} /></div>
           </div>
         )}
       </div>
@@ -151,13 +151,46 @@ function DueMark({ a, top: y, z }: { a: Assignment; top: number; z: string }) {
   );
 }
 
-function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: number) => void; onEdit: (s: Session) => void }) {
+function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: number, end?: number) => void; onEdit: (s: Session) => void }) {
   const t = today.value, z = tz.value, HOUR = 48;
   // One line of event title (11.5px/1.25) plus its box's own top+bottom padding, rounded up a touch for safety.
   const EV_MIN_H = 22;
   const top = (ms: number, day: string) => ((ms - +zonedTime(day, 0, z)) / 36e5 - H0) * HOUR;
   const drag = useRef<{ id: string; y0: number; x0: number; start: number; end: number; mode: 'move' | 'size'; moved: boolean; el: HTMLElement; colW: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  // Click-and-drag to create an event, Google-Calendar style: press sets the start, drag sets the end, a
+  // preview box follows the pointer, and nothing saves until the New/Edit modal's own Add button is pressed.
+  const [creating, setCreating] = useState<{ day: string; startMs: number; curMs: number } | null>(null);
+  // A click's trailing synthetic "click" event is suppressed right after a pointer-drag creates an event,
+  // so a plain mouse click isn't double-counted (once from the drag, once from the click that follows it).
+  const justCreated = useRef(false);
+  const snapMs = (day: string, clientY: number, top0: number) => {
+    const mins = Math.round((((clientY - top0) / HOUR) * 60) / 15) * 15;
+    return +zonedTime(day, Math.max(0, H0 * 60 + mins), z);
+  };
+  const beginCreate = (e: PointerEvent, day: string) => {
+    // Touch keeps the plain tap-to-add behavior below (onClick): capturing the pointer here would also
+    // swallow the finger's vertical scroll gesture, breaking scrolling through the day on a phone.
+    if (e.pointerType === 'touch' || (e.target as HTMLElement).closest('.ev')) return;
+    const col = (e.currentTarget as HTMLElement);
+    const top0 = col.getBoundingClientRect().top;
+    try { col.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    const ms = snapMs(day, e.clientY, top0);
+    setCreating({ day, startMs: ms, curMs: ms });
+  };
+  const moveCreate = (e: PointerEvent, day: string) => {
+    if (!creating || creating.day !== day) return;
+    const top0 = (e.currentTarget as HTMLElement).getBoundingClientRect().top;
+    setCreating({ ...creating, curMs: snapMs(day, e.clientY, top0) });
+  };
+  const endCreate = () => {
+    if (!creating) return;
+    const a = Math.min(creating.startMs, creating.curMs), b = Math.max(creating.startMs, creating.curMs);
+    justCreated.current = true; setTimeout(() => { justCreated.current = false; }, 0);
+    setCreating(null);
+    // A plain tap (no real drag) keeps the old behavior: open the modal with its own sensible default length.
+    onNew(a, b > a ? b : undefined);
+  };
   const live = liveAssignments.value;
   const moves = spreadPreview.value;
   const onDown = (e: PointerEvent, b: Block, mode: 'move' | 'size') => {
@@ -214,7 +247,14 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
         <div class="cal-hours" style={{ height: (H1 - H0) * HOUR }}>{Array.from({ length: H1 - H0 }, (_, i) => i > 0 && <span key={i} style={{ top: i * HOUR }}>{((H0 + i) % 12 || 12) + ((H0 + i) < 12 ? ' AM' : ' PM')}</span>)}</div>
         {days.map(day => (
           <div key={day} class={'cal-col' + (day === t ? ' today' : '')} style={{ height: (H1 - H0) * HOUR }}
-            onClick={e => { if ((e.target as HTMLElement).closest('.ev')) return; const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const m = Math.floor(((e.clientY - r.top) / HOUR) * 4) * 15 + H0 * 60; onNew(+zonedTime(day, m, tz.value)); }}>
+            onPointerDown={e => beginCreate(e, day)} onPointerMove={e => moveCreate(e, day)} onPointerUp={endCreate} onPointerCancel={() => setCreating(null)}
+            onClick={e => { if (justCreated.current || creating || (e.target as HTMLElement).closest('.ev')) return; const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const m = Math.floor(((e.clientY - r.top) / HOUR) * 4) * 15 + H0 * 60; onNew(+zonedTime(day, m, tz.value)); }}>
+            {creating?.day === day && (() => {
+              const a = Math.min(creating.startMs, creating.curMs), b = Math.max(creating.startMs, creating.curMs);
+              const y = top(a, day), h = Math.max(EV_MIN_H, b > a ? ((b - a) / 36e5) * HOUR : HOUR / 2);
+              return <div class="ev creating" style={{ top: Math.max(0, y), height: h, left: '2px', right: '3px' }}>
+                <b>New event</b><small>{clock(a, z)}{b > a ? `–${clock(b, z)}` : ''}</small></div>;
+            })()}
             {blocksFor(day).map(b => {
               // Never shorter than one full line of its own text can need, however brief the event is, so the
               // title is never cut off mid-letter; a sub-20-minute event just renders a taller box than its
@@ -252,7 +292,8 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
   const [day, setDay] = useState(localDate(st0, z));
   const [time, setTime] = useState(new Date(st0).toLocaleTimeString('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit' }));
   const a = open.find(x => x.id === aid);
-  const [len, setLen] = useState(String(ed ? Math.round((+new Date(ed.ends_at) - +new Date(ed.starts_at)) / 6e4) : Math.min(90, a?.est_minutes ?? 45)));
+  const [len, setLen] = useState(String(ed ? Math.round((+new Date(ed.ends_at) - +new Date(ed.starts_at)) / 6e4)
+    : at.end ? Math.max(15, Math.round((at.end - at.start) / 6e4)) : Math.min(90, a?.est_minutes ?? 45)));
   const save = async () => {
     const st = zonedTime(day, +time.slice(0, 2) * 60 + +time.slice(3, 5), z);
     const row = { assignment_id: kind === 'study' ? (aid || null) : null, title: kind === 'event' ? (title.trim() || 'Event') : (aid ? null : (title.trim() || 'Study')), starts_at: st.toISOString(), ends_at: new Date(+st + Number(len) * 6e4).toISOString(), source: kind === 'event' ? 'event' as const : 'student' as const };

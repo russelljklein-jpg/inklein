@@ -72,7 +72,7 @@ html[data-look="bold"] .cal { border-radius: var(--r-sm); box-shadow: none; }
 .cal-ad-label { font-size: 10.5px; color: var(--ink-3); padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--line); }
 .cal-hours { position: relative; }
 .cal-hours span { position: absolute; right: 6px; transform: translateY(-50%); font-size: 10.5px; color: var(--ink-3); }
-.cal-col { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(var(--line) 1px, transparent 1px); background-size: 100% var(--hour); cursor: crosshair; }
+.cal-col { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(var(--line) 1px, transparent 1px); background-size: 100% var(--hour); cursor: crosshair; user-select: none; touch-action: pan-y; }
 .cal-col.today { background-color: color-mix(in oklab, var(--accent) 4%, transparent); }
 /* A column, centered, so the title line is never top-cropped at the box's exact minimum height (views/calendar.tsx
    enforces that minimum so this never has to squeeze a line into less room than it needs). */
@@ -92,6 +92,9 @@ html[data-look="bold"] .cal { border-radius: var(--r-sm); box-shadow: none; }
 .ev.dragging { z-index: 6; box-shadow: 0 10px 24px rgba(0, 0, 0, .22); opacity: .95; }
 .ev.dragging::after { content: attr(data-time); position: absolute; left: 4px; bottom: 3px; font-size: 10.5px; font-weight: 700; }
 .ev.suggest { background: color-mix(in oklab, var(--surface-solid, var(--surface)) 80%, transparent); border: 1.5px dashed var(--c); color: var(--ink); }
+/* The live preview while dragging out a new event on the calendar grid (views/calendar.tsx WeekGrid). */
+.ev.creating { background: color-mix(in oklab, var(--accent) 16%, var(--surface-solid, var(--surface))); border: 1.5px dashed var(--accent); color: var(--ink); pointer-events: none; z-index: 5; animation: none; }
+.ev.creating small { display: block; opacity: .75; }
 .ev.suggest .acts { display: flex; gap: 4px; margin-top: 3px; }
 .ev.suggest .acts button { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--surface-2); }
 .ev.suggest .acts button.yes { background: var(--ink); color: var(--bg); }
