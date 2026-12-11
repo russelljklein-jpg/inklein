@@ -4,7 +4,7 @@
  * domain, linking the same Privacy Policy as the consent screen. index.html carries a plain-HTML copy of the
  * essentials for anything that reads the page without running scripts.
  */
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
 import { Mark, Wordmark } from '../ui/brand';
@@ -28,6 +28,39 @@ const DATA: { name: string; what: string }[] = [
   { name: 'Google Calendar', what: 'Reads the calendars you choose so study times don\'t overlap your events. Creates one calendar of its own, "Inklein study plan", and writes only to that one.' },
   { name: 'Google Docs, Sheets and Slides (read-only)', what: 'Opens only documents posted in your classes, such as a syllabus, course expectations or a gradebook sheet, or one you pick, to find grading policies and due dates.' },
 ];
+
+
+// The 55-second film: wide on computers, tall on phones. Nothing downloads until someone presses play.
+const FILM = {
+  wide: { src: BASE + 'media/inklein-film-16x9.mp4', poster: BASE + 'media/inklein-film-16x9.jpg' },
+  tall: { src: BASE + 'media/inklein-film-9x16.mp4', poster: BASE + 'media/inklein-film-9x16.jpg' },
+};
+const TALL = '(max-width: 700px) and (orientation: portrait)';
+
+function Film() {
+  const [tall, setTall] = useState(() => typeof matchMedia === 'function' && matchMedia(TALL).matches);
+  const [playing, setPlaying] = useState(false);
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const mq = matchMedia(TALL), on = () => { if (!ref.current || ref.current.paused) setTall(mq.matches); };
+    mq.addEventListener('change', on); return () => mq.removeEventListener('change', on);
+  }, []);
+  const f = tall ? FILM.tall : FILM.wide;
+  const play = () => { const v = ref.current; if (!v) return; setPlaying(true); v.play().catch(() => setPlaying(false)); };
+  return (
+    <figure class={'lp-film-frame' + (tall ? ' tall' : '')}>
+      <video key={f.src} ref={ref} src={f.src} poster={f.poster} preload="none" playsInline controls={playing}
+        onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)} aria-label="Inklein in 55 seconds" />
+      {!playing && (
+        <button class="lp-play" onClick={play} aria-label="Play the Inklein film, 55 seconds, with sound">
+          <span class="lp-play-dot" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M7.5 4.5v15l13-7.5z" fill="currentColor" /></svg></span>
+          <span class="lp-play-label">Watch the film <span>0:55</span></span>
+        </button>
+      )}
+    </figure>
+  );
+}
 
 export function Landing() {
   const [busy, setBusy] = useState(false);
@@ -62,6 +95,10 @@ export function Landing() {
             {busy && isDesktop && <p class="small muted">Google opened in your browser. Sign in there and Inklein opens again by itself. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
             {err && <Callout tone="bad">{err}</Callout>}
           </div>
+        </section>
+
+        <section class="lp-film" id="film" aria-label="Inklein in 55 seconds">
+          <Film />
         </section>
 
         <section class="lp-about" id="about" aria-labelledby="lp-about-h">
