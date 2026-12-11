@@ -480,10 +480,27 @@ function Photos() {
 function Privacy() {
   const [del, setDel] = useState(false);
   const [typed, setTyped] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
+  const [delErr, setDelErr] = useState('');
   const exportData = async () => {
     const data = await backend.fn('account', '/export', undefined, 'GET');
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'inklein-export.json'; a.click(); URL.revokeObjectURL(url);
+  };
+  // Phone keyboards auto-capitalize the first letter and some autocorrect it, so the match is case/trim-insensitive;
+  // the input itself asks the keyboard not to touch it.
+  const confirmed = typed.trim().toUpperCase() === 'DELETE';
+  const openDelete = () => { setDel(true); setTyped(''); setDelErr(''); };
+  const deleteAccount = async () => {
+    setDelBusy(true); setDelErr('');
+    try {
+      await backend.fn('account', '/delete', { confirm: 'DELETE' });
+      await backend.signOut();
+      location.hash = '/'; location.reload();
+    } catch (e) {
+      setDelBusy(false);
+      setDelErr((e as Error).message || 'That didn’t go through. Check your connection and try again.');
+    }
   };
   return (
     <div class="stack">
@@ -501,11 +518,15 @@ function Privacy() {
         <div class="set-row"><div class="grow"><b>Sign out</b><p class="small muted">Your work stays saved. Sign back in with the same Google account.</p></div><button class="btn set-btn" onClick={signOutNow}><Icon name="logout" />Sign out</button></div>
       </div>
       <div class="card pad">
-        <div class="set-row"><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger set-btn" onClick={() => setDel(true)}><Icon name="trash" />Delete…</button></div>
+        <div class="set-row"><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger set-btn" onClick={openDelete}><Icon name="trash" />Delete…</button></div>
       </div>
-      {del && <Modal title="Delete your account?" onClose={() => setDel(false)} foot={<><button class="btn ghost" onClick={() => setDel(false)}>Cancel</button><button class="btn primary" style={{ background: 'var(--bad)' }} disabled={typed !== 'DELETE'} onClick={async () => { await backend.fn('account', '/delete', { confirm: 'DELETE' }); await backend.signOut(); location.hash = '/'; location.reload(); }}>Delete everything</button></>}>
+      {del && <Modal title="Delete your account?" onClose={() => (delBusy ? null : setDel(false))} foot={<><button class="btn ghost" disabled={delBusy} onClick={() => setDel(false)}>Cancel</button><button class="btn primary" style={{ background: 'var(--bad)' }} disabled={!confirmed || delBusy} onClick={deleteAccount}>{delBusy ? 'Deleting…' : 'Delete everything'}</button></>}>
         <p class="small">All classes, assignments, grades, plans and settings will be permanently deleted, and Inklein's access to your Google account will be revoked.</p>
-        <label class="field"><span>Type DELETE to confirm</span><input class="input" value={typed} onInput={e => setTyped((e.target as HTMLInputElement).value)} /></label>
+        <label class="field"><span>Type DELETE to confirm</span>
+          <input class="input" value={typed} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellcheck={false}
+            onInput={e => setTyped((e.target as HTMLInputElement).value)} />
+        </label>
+        {delErr && <Callout tone="bad">{delErr}</Callout>}
       </Modal>}
     </div>
   );
