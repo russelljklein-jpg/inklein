@@ -90,6 +90,63 @@ function tokens(s: string) {
   return new Set(s.toLowerCase().replace(/[^a-z ]+/g, ' ').split(/\s+/).map(w => ABBR[w] ?? w).filter(w => w.length > 1 && !STOP.has(w)));
 }
 
+// ---------------------------------------------------------------------------
+// The same graded work, listed twice (Classroom and the teacher's gradebook)
+// ---------------------------------------------------------------------------
+
+/** Standard codes ("[3.4, 4.3]", "(2.1)", "1.2") and dates ("10/14", "Oct 14") say nothing about which work it is. */
+const CODES = /\[[^\]]*\d\.\d[^\]]*\]|\([^)]*\d\.\d[^)]*\)|\b\d\.\d\d?\b/g;
+const DATES = /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi;
+const MATCH_STOP = new Set(['the', 'a', 'an', 'and', 'of', 'to', 'for', 'in', 'on', 'with', 'from', 'due', 'el', 'la', 'los', 'las', 'de', 'del', 'y']);
+/** Words that name a kind of work, not which one: "Quiz" alone could be any quiz. */
+const GENERIC = new Set(['quiz', 'test', 'lab', 'homework', 'hw', 'essay', 'project', 'worksheet', 'notes', 'reading', 'assignment', 'exam', 'classwork',
+  'review', 'practice', 'paper', 'report', 'presentation', 'participation', 'unit', 'chapter', 'part', 'questions', 'pages', 'final', 'midterm', 'check',
+  'examen', 'prueba', 'tarea', 'unidad']);
+const isNum = (t: string) => /^\d+$/.test(t);
+function matchTokens(s: string): Set<string> {
+  return new Set(s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(CODES, ' ').replace(DATES, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').split(' ').map(w => ABBR[w] ?? w).filter(w => w && !MATCH_STOP.has(w))
+    .map(w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)));   // "Enzymes Lab" is "Enzyme Lab"
+}
+
+/**
+ * How surely two titles name the same graded work (0-1). "Microscope Lab" and "Microscope Lab- Classifying Cells
+ * [3.4, 4.3]" do (one is the other with more said); "Essay 1" and "Essay 2" never do; "Quiz" and "Cell Quiz" don't
+ * (the shorter one has to say something specific).
+ */
+export function titleMatch(a: string, b: string): number {
+  const A = matchTokens(a), B = matchTokens(b);
+  if (!A.size || !B.size) return 0;
+  const na = [...A].filter(isNum), nb = [...B].filter(isNum);
+  // Numbers must agree when both have them ("Unit 2 test" and "Unit 2 test, ch 4-5" do).
+  if (na.length && nb.length && !na.every(n => nb.includes(n)) && !nb.every(n => na.includes(n))) return 0;
+  let both = 0;
+  for (const t of A) if (B.has(t)) both++;
+  const jaccard = both / (A.size + B.size - both);
+  const small = A.size <= B.size ? A : B;
+  let s = jaccard;
+  // One title inside the other, and the shorter one names something ("Microscope Lab" or "Unit 2 test", not just "Lab").
+  const specific = [...small].some(t => !isNum(t) && !GENERIC.has(t)) || (small.size >= 2 && [...small].some(isNum));
+  if (both === small.size && small.size >= 2 && specific) s = Math.max(s, 0.5 + jaccard / 2);
+  // One says a number and the other doesn't: "Unit test" might be any of them.
+  if (!!na.length !== !!nb.length) s -= 0.1;
+  return Math.max(0, Math.min(1, s));
+}
+
+/**
+ * Two listings of the same work: close titles, and dates (when both have one) that don't say otherwise. A gradebook's
+ * date is often the day it was graded, so only a month apart counts against it. 0.72 and up is the same.
+ */
+export function sameWork(a: { title: string; date?: string | null }, b: { title: string; date?: string | null }): number {
+  let s = titleMatch(a.title, b.title);
+  if (s && a.date && b.date) {
+    const days = Math.abs(Date.parse(a.date.slice(0, 10)) - Date.parse(b.date.slice(0, 10))) / 864e5;
+    s += days <= 3 ? 0.1 : days > 30 ? -0.2 : 0;
+  }
+  return Math.max(0, Math.min(1.1, s));
+}
+export const SAME_WORK = 0.72;
+
 /** Is a new item the same as an existing one? Same class, close title, deadline within two days. */
 export function findDuplicate<T extends { id: string; title: string; courseId: string | null; dueDay: string | null }>(item: { title: string; courseId: string | null; dueDay: string | null }, existing: T[]): { match: T; score: number } | null {
   let best: { match: T; score: number } | null = null;

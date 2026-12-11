@@ -12,7 +12,8 @@ import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, GoogleError, type Deps } from './google.ts';
 import { categoryExamples, guessCategory, type CategoryExample } from './core/grades.ts';
 import { sameItem } from './core/coursedocs.ts';
-import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
+import { SAME_WORK, estimateMinutes, guessDifficulty, guessImportance, guessKind, sameWork } from './core/work.ts';
+import { mergeTwin } from './twins.ts';
 import { applyClassroomSetup, type GGradebook, type GGradeCategory } from './gradebook.ts';
 
 const API = 'https://classroom.googleapis.com/v1';
@@ -164,7 +165,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
   // Work Inklein added from a course document or the teacher's gradebook: when the teacher posts the same thing in
   // Classroom, Classroom's copy wins.
-  const fromSyllabus = await sql`select id, title, status, completed_at, planned_on, coalesce(due_date, due_at::date)::text as due from assignments
+  const fromSyllabus = await sql`select id, title, source, status, completed_at, planned_on, coalesce(due_date, due_at::date)::text as due from assignments
     where user_id = ${userId} and course_id = ${course.id} and source in ('syllabus', 'gradebook') and not hidden`;
   const now = d.now();
   // How the teacher sorted this class's work: Classroom's own categories, so new work like it lands in the same one.
@@ -202,12 +203,19 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       // Same name and (when both have one) a date within a few days: "Homework" on Monday isn't Thursday's.
       const wDue = due.due_date ?? (due.due_at ? due.due_at.slice(0, 10) : null);
       const near = (a: string | null) => !a || !wDue || Math.abs(Date.parse(a) - Date.parse(wDue)) <= 3 * 864e5;
-      const twin = fromSyllabus.find(x => sameItem(x.title, w.title) >= 0.75 && near(x.due));
+      // From the gradebook: titles often differ ("Microscope Lab" there, "Microscope Lab- Classifying Cells [3.4, 4.3]"
+      // here) and its date may be the day it was graded, so the best close title takes it.
+      const gb = fromSyllabus.filter(x => x.source === 'gradebook').map(x => ({ x, s: sameWork({ title: x.title, date: x.due }, { title: w.title, date: wDue }) }))
+        .filter(y => y.s >= SAME_WORK).sort((p, q) => q.s - p.s)[0]?.x;
+      const twin = gb ?? fromSyllabus.find(x => x.source !== 'gradebook' && sameItem(x.title, w.title) >= 0.75 && near(x.due));
       if (twin) {
         fromSyllabus.splice(fromSyllabus.indexOf(twin), 1);
-        await sql`update assignments set hidden = true, last_synced_at = now() where id = ${twin.id}`;
-        if (!turnedIn && (twin.status !== 'todo' || twin.planned_on))
-          await sql`update assignments set status = ${twin.status}, completed_at = ${twin.completed_at}, planned_on = ${twin.planned_on} where id = ${assignmentId}`;
+        if (twin.source === 'gradebook') await mergeTwin(sql, twin.id, assignmentId);
+        else {
+          await sql`update assignments set hidden = true, last_synced_at = now() where id = ${twin.id}`;
+          if (!turnedIn && (twin.status !== 'todo' || twin.planned_on))
+            await sql`update assignments set status = ${twin.status}, completed_at = ${twin.completed_at}, planned_on = ${twin.planned_on} where id = ${assignmentId}`;
+        }
       }
       await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'created', ${sql.json({ title: w.title, ...due } as never)}, 'sync')`;
       if (!quiet) await notify(sql, userId, 'new_assignment', `New in ${course.name}: ${w.title}`, dueText(due, tz), `/assignments/${assignmentId}`, `new:${assignmentId}`);

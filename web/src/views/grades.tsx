@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setStandards, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, type Setup } from '../lib/derive';
@@ -575,9 +575,6 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
   const { system, result, unsorted, upcoming, unplaced } = g.skills!;
   const due = (a: Assignment) => { const d = dueDayOf(a); return d ? dayLabel(d, today.value) : null; };
   const state = (a: Assignment) => gradeByAssignment.value.get(a.id)?.state === 'missing' ? 'Missing' : a.status === 'done' ? 'Turned in' : null;
-  // A grade read from Classroom (or the gradebook) can be moved to another standard: that saves the student's own score for it.
-  const move = (x: { title: string; assignmentId: string | null; date: string | null; level: string }, standard: string) =>
-    addSkillScores(courseId, { title: x.title, assignmentId: x.assignmentId, date: x.date, levels: { [standard]: x.level } });
   return (
     <section class="section">
       <div class="section-head"><h2>Standards</h2><button class="btn small" onClick={onAdd}><Icon name="plus" />Add scores</button></div>
@@ -587,7 +584,7 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
           <p class="xs muted">Nothing in their names says. Pick once and Inklein counts them there.</p>
           {unsorted.map(({ a, level }) => (
             <div key={a.id} class="lv-pick"><span class="grow">{a.title} <span class={'lv ' + levelTone(system, level)}>{level}</span></span>
-              <select class="input" style={{ width: 190 }} aria-label={`Standard for ${a.title}`} value="" onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v) move({ title: a.title, assignmentId: a.id, date: dueDayOf(a), level }, v); }}>
+              <select class="input" style={{ width: 190 }} aria-label={`Standard for ${a.title}`} value="" onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v) setStandards(a, [v]); }}>
                 <option value="">Pick a standard</option>{system.standards.map(st => <option key={st} value={st}>{st}</option>)}
               </select></div>
           ))}
@@ -612,16 +609,13 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
                 <span class="grow">{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
                   {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' && <small class="faint"> · from its grade</small>}</span>
                 <span class={'lv ' + levelTone(system, x.level)}>{x.level}</span>
-                {x.from === 'grade'
-                  ? <select class="input std-move" aria-label={`Count ${x.title} under another standard`} value="" onChange={e => { const v = (e.target as HTMLSelectElement).value; if (v) move(x, v); }}>
-                      <option value="">Move</option>{system.standards.filter(st => st !== s.name).map(st => <option key={st} value={st}>{st}</option>)}</select>
-                  : <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>}
+                {x.from !== 'grade' && <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>}
               </li>
             ))}</ul>}
           </div>
         ))}
       </div>
-      {unplaced.length > 0 && <p class="xs faint std-unplaced">{unplaced.length === 1 ? '1 assignment doesn\'t say which standard it scores' : `${unplaced.length} assignments don't say which standard they score`}{system.rule === 'bio' ? ' (no number like 2.1 in the name)' : ''}. When they're graded, pick a standard once and Inklein remembers.</p>}
+      {unplaced.length > 0 && <p class="xs faint std-unplaced">{unplaced.length === 1 ? '1 assignment doesn\'t say which standard it scores' : `${unplaced.length} assignments don't say which standard they score`}{system.rule === 'bio' ? ' (no number like 2.1 in the name)' : ''}. Open one to pick its standard.</p>}
       <details class="calc"><summary><Icon name="chevron" />How it's calculated</summary><ul class="explain">{result.explanation.map((e, i) => <li key={i}>{e}</li>)}</ul></details>
     </section>
   );
@@ -760,7 +754,7 @@ function KindGroups({ r, color }: { r: Result; color: string }) {
               </div>
               {its.length > 0 ? <ul class="std-list">{its.map(i => (
                 <li key={i.id} class={i.status !== 'counted' ? 'excluded' : ''}>
-                  <span class="grow">{i.title}</span>
+                  <span class="grow"><button class="link plain" onClick={() => (openAssignment.value = i.id)}>{i.title}</button></span>
                   <span class="num small">{i.earned != null ? `${num(i.earned)}/${num(i.possible)}` : i.state}</span>
                   <b class="num">{i.percent != null ? pct(i.percent) : '–'}</b>
                 </li>

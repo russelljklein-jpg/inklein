@@ -306,6 +306,16 @@ async def main():
       await pg.locator('.std-list button', has_text='Molar mass lab').first.dispatch_event('click'); await pg.wait_for_timeout(500)
       await expect(pg.locator('.grade-now')).to_contain_text('4/4: 4, Exceeds')
       await expect(pg.locator('.sk-for')).to_have_text('Investigation · Data Analysis')
+      # Its standards are right there in the panel: pick another and it counts there too; "Use its name" goes back.
+      await expect(pg.locator('.std-pick .chip[aria-pressed="true"]')).to_have_count(2)
+      await pg.locator('.std-pick .chip', has_text='Problem Solving').click(); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.sk-for')).to_have_text('Problem Solving · Investigation · Data Analysis')
+      await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Molar mass lab')
+      await expect(pg.locator('.std-move')).to_have_count(0)
+      await pg.locator('.std-list button', has_text='Molar mass lab').first.dispatch_event('click'); await pg.wait_for_timeout(500)
+      await pg.locator('.std-pick button', has_text='Use its name').click(); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.sk-for')).to_have_text('Investigation · Data Analysis')
       await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
       # Work Classroom scored out of 4 counts as standards scores; every assignment is listed with its standard.
       await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list')).to_contain_text('Graphing gas laws')
@@ -317,6 +327,10 @@ async def main():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(500)
       await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Summative$')))).to_contain_text('Unidad 3: examen')
+      # Its category is picked in the panel, no need to open "Change the grade".
+      await pg.locator('.std-list button', has_text='Unidad 3: examen').first.dispatch_event('click'); await pg.wait_for_timeout(500)
+      await expect(pg.locator('.counts-under').get_by_role('combobox', name='Category')).to_be_visible()
+      await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
     await step('department standards: recommended popup, add scores, standards cards', dept_standards())
 
     async def standards_periods():

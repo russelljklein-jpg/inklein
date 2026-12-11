@@ -28,7 +28,7 @@ import { googleFileOf, looksLikeGradebook, publishedCsvOf } from './core/paste.t
 import { suggestSystem } from './core/skills.ts';
 import { DEFAULT_SCALE, categoryExamples, guessCategory } from './core/grades.ts';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './core/work.ts';
-import { cleanTree, leaves, spanOf, type PeriodNode, type PeriodTree } from './core/periods.ts';
+import { cleanTree, leaves, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
 import {
   APPLY_AT, combineGrading, combineWork, deptSystemOf, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
@@ -289,9 +289,12 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
     } else if (flags?.value?.syllabus_ai) waiting = true;   // capped for today or the service is down: what Inklein's readers found is used now, the rest later
   }
   let grading = combineGrading(aiG, localG);
+  // How quarters and semesters combine, read by Inklein's own reader, is kept even when it couldn't read the
+  // categories itself (a World Language class: "First Semester Grade = 45% 1st Quarter / 55% 2nd Quarter").
+  if (grading && !grading.periods && localP) grading = { ...grading, periods: localP };
   // A department class (Biology, World Language) is graded on the department's standards, whatever its documents call the parts.
   const system = deptSystemOf(grading, text, c.name);
-  if (system) grading = { ...(grading ?? { method: 'standards', categories: [], scale: null, missing: 'unknown', periods: null, notes: [], evidence: [] }), confidence: Math.max(grading?.confidence ?? 0, 0.9), system };
+  if (system) grading = { ...(grading ?? { method: 'standards', categories: [], scale: null, missing: 'unknown', periods: localP, notes: [], evidence: [] }), confidence: Math.max(grading?.confidence ?? 0, 0.9), system };
   const work = combineWork(aiOk ? aiW : null, localW);
   const role: DocRole = grading && work.length ? 'both' : grading ? 'grading' : work.length ? 'work' : 'none';
 
@@ -447,17 +450,17 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     const sfTemplate = !!g.system && pol.source === 'template' && pol.method === 'standards';
     const free = o.prefer != null || (pol.method === 'unset' && !cur.length) || ((pol.source === 'classroom' || pol.source === 'document' || pol.source === 'extracted') && inkleins) || sfTemplate;
     if (!free) return 'blocked';
-    // Grading periods, when the document describes them, the class's periods aren't the student's own, and every
-    // part has dates (the school's grading periods, matched by name, or the document's).
+    // Grading periods, when the document describes them and the class's periods aren't the student's own. Parts
+    // without dates yet (the school's quarters not entered) still set the class up: its grade stays whole-year until
+    // the dates are there, and the periods page asks for them.
     const had = cleanTree(pol.periods);
     let periods: PeriodTree | null = null;
     if (g.periods && (!had || had.from === 'document' || (!had.from && pol.source === 'document'))) {
-      const school = await tx`select name, starts_on::text, ends_on::text from grading_periods where user_id = ${userId}`;
       // Dates the student typed for a quarter carry over to the document's new version.
       const dated = new Map(leaves(had).filter(l => l.start || l.end).map(l => [l.key, l]));
       const carry = (ns: PeriodNode[]): PeriodNode[] => ns.map(n => n.children?.length ? { ...n, children: carry(n.children) } : dated.has(n.key) ? { ...n, start: dated.get(n.key)!.start, end: dated.get(n.key)!.end } : n);
       const tree: PeriodTree = { preset: 'custom', primary: had?.primary ?? 'top', nodes: carry(g.periods), from: 'document' };
-      if (cleanTree(tree) && leaves(tree).every(l => l.exam || spanOf(l, school as never))) periods = tree;
+      if (cleanTree(tree)?.nodes.length) periods = tree;
     }
     const newPeriods = !!periods && JSON.stringify(periods.nodes) !== JSON.stringify(had?.nodes ?? null);
     if (pol.source === 'document' && pol.doc_id === pick.docId && now === want && !newPeriods) return 'same';   // already exactly this

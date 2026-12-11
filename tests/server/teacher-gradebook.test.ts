@@ -168,4 +168,30 @@ describe('teacher gradebooks', () => {
     expect(sa.map(r => [r.source, r.e])).toEqual([['classroom', 45]]);
     g.fetch = base2;
   });
+
+  it('never lists the same work twice when the gradebook and Classroom name it differently', async () => {
+    const bio = await cid('bio');
+    // Classroom has the long title with its standard codes; the gradebook has the short one.
+    g.works.set('bio', [...g.works.get('bio')!, work('bio', 'b3', 'Microscope Lab- Classifying Cells [3.4, 4.3]', { maxPoints: 4 }), work('bio', 'b4', 'Osmosis Lab', { maxPoints: 20 })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    csv = 'Assignment,Score,Out of\nLab 1: Enzymes,17,20\nQuiz 2,8,10\nMicroscope Lab,3,4\n';
+    // A copy added from the gradebook before this fix, still sitting next to Classroom's.
+    const [old] = await q`insert into assignments (user_id, course_id, source, source_id, title, status, counts_for_grade, max_points, category_source, standards)
+      values (${U}, ${bio}, 'gradebook', 'gb:osmosis-lab-report', 'Osmosis Lab Report', 'done', true, 20, null, ${['Investigation']}) returning id`;
+    await q`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, graded_at) values (${U}, ${bio}, ${old.id}, 'graded', 18, 20, 'gradebook', now())`;
+    await q`update courses set gradebook_checked_at = null where id = ${bio}`;
+    await checkGradebooks(sql, U, g.deps());
+    const shown = await q`select a.title, a.source, a.standards, gr.points_earned::float as e, gr.source as gs from assignments a left join grades gr on gr.assignment_id = a.id
+      where a.course_id = ${bio} and not a.hidden and (a.title ilike '%microscope%' or a.title ilike '%osmosis%') order by a.title`;
+    expect(shown.map(r => [r.title, r.source, r.e, r.gs, r.standards])).toEqual([
+      ['Microscope Lab- Classifying Cells [3.4, 4.3]', 'classroom', 3, 'gradebook', null],
+      ['Osmosis Lab', 'classroom', 18, 'gradebook', ['Investigation']],
+    ]);
+    // Synced again: still one of each, and the gradebook grade stays until Classroom posts its own.
+    await syncClassroom(sql, U, 'manual', g.deps());
+    await q`update courses set gradebook_checked_at = null where id = ${bio}`;
+    await checkGradebooks(sql, U, g.deps());
+    expect((await q`select count(*)::int as n from assignments where course_id = ${bio} and not hidden and (title ilike '%microscope%' or title ilike '%osmosis%')`)[0].n).toBe(2);
+    expect(await grade('Osmosis Lab')).toEqual({ e: 18, p: 20, source: 'gradebook' });
+  });
 });

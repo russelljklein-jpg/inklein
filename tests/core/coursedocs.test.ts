@@ -36,6 +36,14 @@ describe('grading periods, read without AI', () => {
   it('four quarters and a final make the year', () => {
     expect(shape('Final grade: Q1 20%, Q2 20%, Q3 20%, Q4 20%, Final exam 20%')).toEqual([['q1', 20, null], ['q2', 20, null], ['q3', 20, null], ['q4', 20, null], ['yx', 20, null]]);
   });
+  it('percentage first, one rule per semester (World Language)', () => {
+    const t = 'Grade Breakdown\nQuarter Grade = 25% Reading Avg / 25% Writing Avg / 25% Listening Avg / 25% Speaking Avg\n' +
+      'First Semester Grade = 45% 1st Quarter Avg / 55% 2nd Quarter Avg\nSecond Semester Grade = 50% 3rd Quarter Avg / 50% 4th Quarter Avg\n' +
+      'Final Grade = 45% 1st Semester Avg / 55% 2nd Semester Avg';
+    expect(shape(t)).toEqual([['s1', 45, [['q1', 45], ['q2', 55]]], ['s2', 55, [['q3', 50], ['q4', 50]]]]);
+    expect(shape('Year grade = 50% of Semester 1 / 50% of Semester 2')).toEqual([['s1', 50, null], ['s2', 50, null]]);
+    expect(deptSystemOf(null, t + '\nListening, Writing, Speaking and Reading are each scored on the department scale.', 'B-Band AT Spanish Lit')).toBe('language');
+  });
   it('leaves category lists and half rules alone', () => {
     expect(localPeriods('Tests 40%\nQuizzes 20%\nHomework 20%\nFinal exam 20%')).toBeNull();
     expect(localPeriods('Quarter 1 counts 40% of the semester.')).toBeNull();

@@ -10,7 +10,8 @@ import { aiCapped } from './reader.ts';
 import { redact } from './core/coursedocs.ts';
 import { HttpError } from './http.ts';
 import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, publishedCsvOf, SheetError, whoForms, type Pasted, type SheetScale, type Who } from './core/paste.ts';
-import { guessKind, similarity } from './core/work.ts';
+import { SAME_WORK, guessKind, sameWork } from './core/work.ts';
+import { mergeTwins } from './twins.ts';
 import { categoryExamples, guessCategory } from './core/grades.ts';
 import { notify } from './classroom.ts';
 
@@ -46,13 +47,6 @@ export interface GradebookRow extends Pasted {
   match: { id: string; title: string; categoryId?: string | null; categorySource?: string | null } | null;
   current: { earned: number | null; possible: number | null } | null;
   change: 'new' | 'changed' | 'same';
-}
-
-/** "Unit 2 test" and "Unit 2 Test (ch. 4-5)" agree; "Essay 1" and "Essay 2" don't. */
-function numbersAgree(a: string, b: string): boolean {
-  const A = new Set((a.match(/\d+/g) ?? []).map(Number)), B = new Set((b.match(/\d+/g) ?? []).map(Number));
-  if (!A.size || !B.size) return true;
-  return [...A].every(n => B.has(n)) || [...B].every(n => A.has(n));
 }
 
 /** Who the student is, as a teacher's sheet would write them: their names in Inklein and Google, and their emails. */
@@ -125,11 +119,14 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
   catch (e) { if (e instanceof SheetError) throw new HttpError(422, e.message); throw e; }
   // A Doc in a layout the reader can't follow goes to the reading service (never a Sheet: it may hold other students' grades).
   if (!parsed.length && kind === 'doc' && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
-  const work = await sql`select a.id, a.title, a.category_id, a.category_source, g.points_earned, g.points_possible from assignments a
+  const work = await sql`select a.id, a.title, a.category_id, a.category_source, a.source, coalesce(a.due_date, a.due_at::date)::text as due, g.points_earned, g.points_possible from assignments a
     left join grades g on g.assignment_id = a.id where a.course_id = ${courseId} and a.user_id = ${userId} and not a.hidden`;
   // Each gradebook row goes with at most one assignment and each assignment with at most one row, best pairs first.
-  // Numbers must agree ("Essay 2" is never "Essay 1"); then the closest title.
-  const pairs = parsed.flatMap((p, i) => work.map(w => ({ i, w, s: numbersAgree(w.title, p.title) ? similarity(w.title, p.title) : 0 }))).filter(x => x.s >= 0.6).sort((a, b) => b.s - a.s);
+  // Numbers must agree ("Essay 2" is never "Essay 1"); standard codes and dates in a title don't count; then the
+  // closest title, where one title with more said ("Microscope Lab- Classifying Cells [3.4, 4.3]") still matches.
+  // Classroom's copy wins a tie with the gradebook's own.
+  const pairs = parsed.flatMap((p, i) => work.map(w => ({ i, w, s: sameWork({ title: w.title, date: w.due }, { title: p.title, date: p.date }) + (w.source === 'classroom' ? 0.001 : 0) })))
+    .filter(x => x.s >= SAME_WORK).sort((a, b) => b.s - a.s);
   const pick = new Map<number, typeof work[number]>(), taken = new Set<string>();
   for (const x of pairs) if (!pick.has(x.i) && !taken.has(x.w.id)) { pick.set(x.i, x.w); taken.add(x.w.id); }
   const rows: GradebookRow[] = parsed.map((p, i) => {
@@ -185,6 +182,8 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
       await sql`insert into error_logs (severity, category, service, user_id, message) values ('warning', 'import', 'drive', ${userId}, ${('Gradebook sheet: ' + (e as Error).message).slice(0, 2000)})`;
     }
   }
+  // Work added from a gradebook that Classroom also lists (posted later, or under a longer title): one copy.
+  await mergeTwins(sql, userId);
   return n;
 }
 

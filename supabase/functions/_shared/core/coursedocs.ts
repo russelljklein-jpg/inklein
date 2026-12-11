@@ -250,46 +250,81 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
   return null;
 }
 
-/** "Quarter 1 40%", "Q2: 40%", "Semester exam – 20%", "Fall semester 50%": one part of a period rule and its weight. */
-const PERIOD_PART = /\b(quarter\s*[1-4]|q[1-4]|(?:1st|2nd|3rd|4th|first|second|third|fourth)\s+(?:quarter|marking period)|marking\s+period\s*[1-4]|mp\s*[1-4]|semester\s*[12]|sem\s*[12]|s[12]|(?:1st|2nd|first|second|fall|spring)\s+semester|(?:semester|final|midterm|mid-term|cumulative)\s+(?:exam|examination|assessment)|final exam|midterm|semester work|course ?work|class ?work)\b[^%\d\n]{0,25}?(\d{1,3}(?:\.\d+)?)\s*%/gi;
+/** The name of one part of a period rule: "Quarter 1", "Q2", "1st Quarter", "Semester exam", "Fall semester", "Semester work". */
+const PART_NAME = String.raw`quarter\s*[1-4]|q[1-4]|(?:1st|2nd|3rd|4th|first|second|third|fourth)\s+(?:quarter|marking period)|marking\s+period\s*[1-4]|mp\s*[1-4]|semester\s*[12]|sem\s*[12]|s[12]|(?:1st|2nd|first|second|fall|spring)\s+semester|(?:semester|final|midterm|mid-term|cumulative)\s+(?:exam|examination|assessment)|final exam|midterm|semester work|course ?work|class ?work`;
+/** Name first: "Quarter 1 40%", "Q2: 40%", "Semester exam – 20%", "Fall semester 50%". */
+const PERIOD_PART = new RegExp(String.raw`\b(${PART_NAME})\b[^%\d\n]{0,25}?(\d{1,3}(?:\.\d+)?)\s*%`, 'gi');
+/** Percentage first: "45% 1st Quarter Avg / 55% 2nd Quarter Avg", "50% of Semester 1". */
+const PERIOD_PART_REV = new RegExp(String.raw`(\d{1,3}(?:\.\d+)?)\s*%\s*(?:of\s+(?:the\s+)?|from\s+(?:the\s+)?|[-–:=]\s*)?\b(${PART_NAME})\b`, 'gi');
 const SEM_RULE = /semester\s+(?:grades?|averages?|marks?)|each semester|per semester|of (?:the|each|a) semester|semesters? (?:is|are) (?:made|calculated|computed|weighted)/i;
 const YEAR_RULE = /\b(?:year|yearly|final|course|overall|annual)\s+(?:grades?|averages?|marks?)\b|\bthe year\b/i;
+/** Which semester a rule is for, when it says: "First Semester Grade =", "Semester 2:", "Spring semester". */
+const semesterNamed = (t: string): 1 | 2 | null => {
+  if (/\b(?:first|1st|fall)\s+semester\b|\bsemester\s*(?:1|one|i)\b|\bs1\b/i.test(t)) return 1;
+  if (/\b(?:second|2nd|spring)\s+semester\b|\bsemester\s*(?:2|two|ii)\b|\bs2\b/i.test(t)) return 2;
+  return null;
+};
+const isSemesterPart = (name: string) => /semester\s*[12]|sem\s*[12]|^s[12]$|(?:1st|2nd|first|second|fall|spring)\s+semester/i.test(name) && !/exam|work|assessment/i.test(name);
 
 /**
  * Inklein's own reader for how grading periods combine, no AI: "Semester grade: Quarter 1 40%, Quarter 2 40%,
- * Semester exam 20%", a heading with the parts listed under it, or "Year: Semester 1 50%, Semester 2 50%".
- * Null unless the parts add up (normalizePeriods checks).
+ * Semester exam 20%", a heading with the parts listed under it, "Year: Semester 1 50%, Semester 2 50%", and the
+ * percentage-first way ("First Semester Grade = 45% 1st Quarter Avg / 55% 2nd Quarter Avg", "Final Grade = 45% 1st
+ * Semester / 55% 2nd Semester"), each semester with its own rule. Null unless the parts add up (normalizePeriods checks).
  */
 export function localPeriods(text: string): PeriodNode[] | null {
   const lines = text.replace(/\r/g, '').split('\n');
   const rows: { name: string; weight: number; partOf: string | null }[] = [];
-  let ctx: 'sem' | 'year' | null = null, run: { name: string; weight: number }[] = [], runCtx: 'sem' | 'year' | null = null;
-  const kind = (ps: { name: string }[]) => {
+  type Ctx = { kind: 'sem' | 'year'; n: 1 | 2 | null } | null;
+  let ctx: Ctx = null, run: { name: string; weight: number }[] = [], runCtx: Ctx = null;
+  const kind = (ps: { name: string }[]): 'sem' | 'year' => {
+    if (ps.every(p => isSemesterPart(p.name))) return 'year';
     const t = ps.map(p => p.name.toLowerCase()).join(' ');
-    if (/semester\s*[12]|sem\s*[12]|\bs[12]\b|(1st|2nd|first|second|fall|spring) semester/.test(t)) return 'year';
+    if (/semester\s*[12]|sem\s*[12]|\bs[12]\b|(1st|2nd|first|second|fall|spring) semester/.test(t) && !/quarter|\bq[1-4]\b/.test(t)) return 'year';
     const qs = new Set((t.match(/[1-4]/g) ?? []));
     return qs.size >= 3 ? 'year' : 'sem';
   };
+  const partOf = (c: Ctx, ps: { name: string }[]) => {
+    const k = ps.every(p => isSemesterPart(p.name)) ? 'year' : c?.kind ?? kind(ps);
+    return k === 'year' ? null : c?.n ? `Semester ${c.n}` : 'Semester';
+  };
   const flush = () => {
-    if (run.length >= 2) { const c = runCtx ?? kind(run); for (const r of run) rows.push({ ...r, partOf: c === 'sem' ? 'Semester' : null }); }
+    if (run.length >= 2) { const po = partOf(runCtx, run); for (const r of run) rows.push({ ...r, partOf: po }); }
     run = []; runCtx = null;
   };
+  // A line's parts: name first or percentage first, whichever way the line is written.
+  const partsOf = (line: string) => {
+    const fwd = [...line.matchAll(PERIOD_PART)].map(m => ({ name: m[1].replace(/\s+/g, ' '), weight: Number(m[2]), at: m.index ?? 0 }));
+    const rev = [...line.matchAll(PERIOD_PART_REV)].map(m => ({ name: m[2].replace(/\s+/g, ' '), weight: Number(m[1]), at: m.index ?? 0 }));
+    if (!rev.length) return fwd;
+    if (!fwd.length) return rev;
+    // "First Semester Grade = 45% 1st Quarter Avg / 55% 2nd Quarter Avg" also reads, wrongly, as "First Semester … 45%,
+    // 1st Quarter … 55%". When the percentage-first reading finds as many parts, it's the right one.
+    return rev.length >= 2 && rev.length >= fwd.length ? rev : fwd;
+  };
+  const here = (line: string): Ctx => {
+    const k = SEM_RULE.test(line) ? 'sem' : YEAR_RULE.test(line) ? 'year' : null;
+    const n = semesterNamed(line.split(/[=:]/)[0]);
+    return k ? { kind: k, n: k === 'sem' ? n : null } : n ? { kind: 'sem', n } : null;
+  };
   for (const line of lines) {
-    const pairs = [...line.matchAll(PERIOD_PART)].map(m => ({ name: m[1].replace(/\s+/g, ' '), weight: Number(m[2]) }));
-    const here: 'sem' | 'year' | null = SEM_RULE.test(line) ? 'sem' : YEAR_RULE.test(line) ? 'year' : null;
+    const pairs = partsOf(line);
+    // What the line is a rule for, from the words before its first part ("First Semester Grade =").
+    const lead = pairs.length ? line.slice(0, Math.min(...pairs.map(p => p.at))) : line;
+    const h = here(lead);
     if (!pairs.length) {
-      if (line.trim()) { flush(); ctx = here; }
+      if (line.trim()) { flush(); ctx = h; }
       continue;
     }
     if (pairs.length >= 2) {
       flush();
-      const c = here ?? ctx ?? kind(pairs);
-      for (const r of pairs) rows.push({ ...r, partOf: c === 'sem' ? 'Semester' : null });
+      const po = partOf(h ?? ctx, pairs);
+      for (const r of pairs) rows.push({ name: r.name, weight: r.weight, partOf: po });
       ctx = null;
       continue;
     }
-    if (!run.length) runCtx = here ?? ctx;
-    run.push(pairs[0]);
+    if (!run.length) runCtx = h ?? ctx;
+    run.push({ name: pairs[0].name, weight: pairs[0].weight });
   }
   flush();
   if (!rows.length) return null;

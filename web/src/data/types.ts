@@ -71,6 +71,8 @@ export interface Assignment {
   description: string | null; link: string | null; materials: { type: string; title: string; url: string | null }[];
   work_type: string | null; kind: Kind; due_at: string | null; due_date: string | null; max_points: number | null;
   category_id: string | null; category_source: 'auto' | 'student' | 'classroom' | null;
+  /** Standards the student picked, in a standards class (Bio, World Language). Null: read from its numbers and name. */
+  standards?: string[] | null;
   difficulty: Difficulty | null; difficulty_source: 'estimated' | 'student' | null;
   importance: Importance | null; importance_source: 'estimated' | 'student' | null;
   est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;

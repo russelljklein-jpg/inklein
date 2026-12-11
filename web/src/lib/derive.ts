@@ -1,7 +1,7 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
-import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
+import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, undated, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
 import { policySig } from '@core/coursedocs';
@@ -136,7 +136,7 @@ export function skillsOf(courseId: string, system: SkillSystem): { scores: Skill
   const upcoming = new Map<string, Assignment[]>(system.standards.map(s => [s, []])), unplaced: Assignment[] = [];
   for (const a of assignments.value) {
     if (a.course_id !== courseId || a.hidden || !a.counts_for_grade || entered.has(a.id)) continue;
-    const sts = standardsFor(system, { title: a.title, category: a.category_id ? cats.get(a.category_id) ?? null : null });
+    const sts = standardsOf(system, a, a.category_id ? cats.get(a.category_id) ?? null : null);
     const g = gm.get(a.id);
     if (!g || g.state !== 'graded') {
       if (g?.state === 'exempt') continue;
@@ -174,18 +174,26 @@ export function outOfFor(courseId: string | null | undefined): number | null {
  * How a department-standards class counts one assignment: the system, the standards it scores (from its numbers,
  * category or name) and, once graded on the scale, its level. Null outside standards classes.
  */
-export function skillInfo(a: Assignment): { system: SkillSystem; standards: string[]; level: string | null; outOf: number } | null {
+export function skillInfo(a: Assignment): { system: SkillSystem; standards: string[]; level: string | null; outOf: number; from: 'scores' | 'picked' | 'name' } | null {
   if (!a.course_id) return null;
   const p = policies.value.find(x => x.course_id === a.course_id);
   if (p?.method !== 'skills' || !p.skill_system || !SKILL_SYSTEMS[p.skill_system]) return null;
   const system = SKILL_SYSTEMS[p.skill_system];
   const cat = a.category_id ? categories.value.find(c => c.id === a.category_id)?.name ?? null : null;
   const own = skillScores.value.filter(x => x.assignment_id === a.id);
-  const standards = own.length ? system.standards.filter(s => own.some(x => x.standard === s)) : standardsFor(system, { title: a.title, category: cat });
+  const standards = own.length ? system.standards.filter(s => own.some(x => x.standard === s)) : standardsOf(system, a, cat);
   const g = gradeByAssignment.value.get(a.id);
   const outOf = system.rule === 'bio' ? 4 : 100;
   const level = own[0]?.level ?? (g?.state === 'graded' ? levelFromPoints(system, g.points_earned == null ? null : Number(g.points_earned), g.points_possible == null ? (a.max_points == null ? null : Number(a.max_points)) : Number(g.points_possible)) : null);
-  return { system, standards, level, outOf };
+  /** Where the standards came from: scores the student entered, their pick, or the assignment's numbers and name. */
+  const from: 'scores' | 'picked' | 'name' = own.length ? 'scores' : a.standards != null ? 'picked' : 'name';
+  return { system, standards, level, outOf, from };
+}
+
+/** The standards an assignment scores: the ones the student picked for it, else what its numbers, category or name say. */
+export function standardsOf(system: SkillSystem, a: Assignment, category: string | null): string[] {
+  if (a.standards != null) return system.standards.filter(s => a.standards!.includes(s));
+  return standardsFor(system, { title: a.title, category });
 }
 
 /** A standards class with grading periods: each period graded on the standards scored in it, then weighted. */
@@ -233,7 +241,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
       const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
       const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
       const hasGrades = sk.standards.some(s => s.scores.length > 0);
-      const tree = treeOf(p);
+      const tree0 = treeOf(p), tree = tree0 && !undated(tree0, school) ? tree0 : null;
       if (tree) {
         const t = skillsTree(system, scores, engine, tree, school, day, chosen);
         const pr = t.res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
@@ -248,7 +256,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
       continue;
     }
     const flat = calculate(engine, items);
-    const tree = engine.method === 'manual' ? null : treeOf(p);
+    const tree0 = engine.method === 'manual' ? null : treeOf(p), tree = tree0 && !undated(tree0, school) ? tree0 : null;
     if (tree) {
       const res = calculateTree(engine, items, tree, school, day, chosen);
       const ls = leaves(tree).map(l => findNode(res.year, l.key)).filter((n): n is NodeResult => !!n);

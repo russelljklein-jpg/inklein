@@ -1,6 +1,6 @@
 import { Fragment } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { buildTree, cleanTree, leaves, refKey, shapeOf, spanOf, treeWarnings, type PeriodNode, type PeriodTree } from '@core/periods';
+import { buildTree, cleanTree, leaves, refKey, shapeOf, spanOf, treeWarnings, undated, type PeriodNode, type PeriodTree } from '@core/periods';
 import { Icon } from '../ui/icons';
 import { Seg, Switch } from '../ui/kit';
 
@@ -78,6 +78,7 @@ export function PeriodTreeEditor({ tree, school, onChange, extra = [], picked, o
     onChange({ ...tree, preset: 'custom', nodes }, { save: true, kind: 'parts' });
   };
   const warnings = has ? treeWarnings(tree!, school).filter(w => !w.includes('no dates yet')) : [];   // each row already says so
+  if (has && undated(tree!, school)) warnings.unshift('None of these have dates yet, so the grade is for the whole year. Add the dates (or your school\'s quarters in Settings) to grade by period.');
   const row = (n: PeriodNode, parent: string, depth: number): preact.JSX.Element => {
     const leaf = !n.children?.length;
     const span = leaf && !n.exam ? spanOf(n, school) : null;

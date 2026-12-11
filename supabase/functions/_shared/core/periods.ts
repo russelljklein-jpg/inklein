@@ -161,6 +161,12 @@ export function spanOf(n: PeriodNode, school: SchoolPeriod[]): { start: string; 
   return start && end && end >= start ? { start, end } : null;
 }
 
+/** No part of the tree has dates yet (the school's quarters not entered): work can't be placed, so grade the whole year. */
+export function undated(tree: PeriodTree, school: SchoolPeriod[]): boolean {
+  const ls = leaves(tree).filter(l => !l.exam);
+  return ls.length > 0 && ls.every(l => !spanOf(l, school));
+}
+
 /**
  * A ready-made structure, optionally with a final exam in each semester (worth `examWeight`% of it; the quarters
  * share the rest). Used by the grading settings and kept here so the shapes match what documents produce.

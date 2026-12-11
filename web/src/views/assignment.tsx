@@ -1,7 +1,7 @@
 /** One assignment: the card used everywhere, its menu, its detail panel, and the add form. */
 import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
-import { addAssignment, planFor, removeAssignment, saveGrade, setDone, setDue, updateAssignment, deleteGrade } from '../data/actions';
+import { addAssignment, planFor, removeAssignment, saveGrade, setDone, setDue, setStandards, updateAssignment, deleteGrade } from '../data/actions';
 import { ClassTimes } from './classtimes';
 import { assignments, categories, changes, docs, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
@@ -117,7 +117,6 @@ function Detail({ a }: { a: Assignment }) {
         <div class="detail-sec" style={{ marginTop: 14 }}>
           <h3>Details</h3>
           <div class="kv"><span>Date</span><DueEditor a={a} /></div>
-          {catSelect && <div class="kv"><span>Category</span>{catSelect}</div>}
           <div class="kv"><span>To-do</span><button class="link small" onClick={() => setDone(a, false)}>Put it on my to-do list</button></div>
         </div>
       )}
@@ -157,12 +156,14 @@ function Detail({ a }: { a: Assignment }) {
       {a.course_id && (
         <div class="detail-sec">
           <div class="row"><h3 class="grow">Grade</h3><span class="grade-now">{gradeLine(g, a.counts_for_grade, sk)}</span></div>
+          {/* Where the grade counts: its standards in a standards class, its category otherwise. Always in view, one tap to change. */}
+          {a.counts_for_grade && sk && <StandardPick a={a} sk={sk} />}
+          {a.counts_for_grade && !sk && catSelect && <div class="kv counts-under"><span>Category</span>{catSelect}</div>}
           {/* Opened from Grades, changing the grade is why you're here; from the list it's one tap away. */}
           <details class="grade-edit" open={gradeOnly || route.value.parts[0] === 'grades'}>
           <summary class="link small">{g?.state === 'graded' ? 'Change the grade' : 'Enter a grade'}</summary>
           <label class="row small muted" style={{ marginTop: 8 }}><input type="checkbox" checked={a.counts_for_grade} onChange={e => updateAssignment(a.id, { counts_for_grade: (e.target as HTMLInputElement).checked })} /> Counts toward the grade</label>
           {a.counts_for_grade && <GradeEditor a={a} />}
-          {a.counts_for_grade && !gradeOnly && catSelect && <div class="kv"><span>Category</span>{catSelect}</div>}
           </details>
           {g?.source === 'student' && g.classroom_earned != null && <p class="why">You changed this grade. Classroom says {num(g.classroom_earned)}/{num(g.classroom_possible)}.</p>}
         </div>
@@ -179,6 +180,21 @@ function Detail({ a }: { a: Assignment }) {
         </div>
       </div>
     </Panel>
+  );
+}
+
+/** The standards a grade counts under, as toggles: picked here, they replace what the assignment's name says. */
+function StandardPick({ a, sk }: { a: Assignment; sk: NonNullable<ReturnType<typeof skillInfo>> }) {
+  const on = new Set(sk.standards);
+  const toggle = (st: string) => setStandards(a, sk.system.standards.filter(s => (s === st ? !on.has(s) : on.has(s))));
+  return (
+    <div class="kv counts-under"><span>{sk.system.standards.length > 1 ? 'Standards' : 'Standard'}</span>
+      <span class="std-pick">
+        {sk.system.standards.map(st => <button key={st} type="button" class={'chip' + (on.has(st) ? ' on' : '')} aria-pressed={on.has(st)} onClick={() => toggle(st)}>{st}</button>)}
+        {sk.from === 'name' ? <small class="faint">{sk.standards.length ? 'from its name' : 'its name doesn\'t say: pick one'}</small>
+          : sk.from === 'picked' ? <button type="button" class="link xs" onClick={() => setStandards(a, null)}>Use its name</button> : null}
+      </span>
+    </div>
   );
 }
 

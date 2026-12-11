@@ -538,6 +538,22 @@ export async function addSkillScores(courseId: string, s: { title: string; assig
   } catch (e) { fail(e); }
 }
 
+/**
+ * The standards one assignment counts under, picked in its panel (null: back to what its name says). Scores the
+ * student entered for it follow: a standard dropped loses its score, one added gets the same level.
+ */
+export async function setStandards(a: Assignment, list: string[] | null) {
+  const own = skillScores.value.filter(x => x.assignment_id === a.id);
+  if (own.length && a.course_id) {
+    const want = new Set(list ?? []);
+    for (const x of own) if (!want.has(x.standard)) await deleteSkillScore(x.id);
+    const add = [...want].filter(st => !own.some(x => x.standard === st));
+    if (add.length) await addSkillScores(a.course_id, { title: a.title, assignmentId: a.id, date: own[0].scored_on, levels: Object.fromEntries(add.map(st => [st, own[0].level])) });
+  }
+  backend.track('skills.picked', { n: list?.length ?? -1 });
+  await updateAssignment(a.id, { standards: list });
+}
+
 export async function deleteSkillScore(id: string) {
   const before = skillScores.value;
   skillScores.value = before.filter(x => x.id !== id);
