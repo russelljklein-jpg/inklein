@@ -128,6 +128,39 @@ export interface Grading {
   evidence: string[];
   /** A department's standards system (Bio, World Language) when the class is graded that way. */
   system?: SystemKey | null;
+  /** Kinds of work the document says don't count toward the grade ("homework assignments do not count toward your average"). */
+  uncounted?: UncountedKind[];
+}
+
+export type UncountedKind = 'homework' | 'participation' | 'classwork';
+const UNCOUNTED_WORDS: Record<UncountedKind, string> = {
+  homework: String.raw`home ?work|hw|tareas?|deberes|devoirs`,
+  participation: String.raw`participation|participaci[oó]n|engagement`,
+  classwork: String.raw`class ?work|in-class work|practice`,
+};
+/** Titles of work of each kind, in the class's language too. */
+export const UNCOUNTED_TITLE: Record<UncountedKind, RegExp> = {
+  homework: /\b(home ?work|hw|tareas?|deberes|devoirs)\b/i,
+  participation: /\b(participation|participaci[oó]n)\b/i,
+  classwork: /\b(class ?work|practice|pr[aá]ctica)\b/i,
+};
+
+/**
+ * Kinds of work a course document says don't count: "Though homework assignments do not count toward your
+ * average", "There is no participation component to your grade", "Homework is not graded".
+ */
+export function uncountedKinds(text: string): UncountedKind[] {
+  const out: UncountedKind[] = [];
+  for (const k of Object.keys(UNCOUNTED_WORDS) as UncountedKind[]) {
+    const w = UNCOUNTED_WORDS[k];
+    const res = [
+      new RegExp(String.raw`\b(?:${w})(?:\s+assignments?)?\b[^.]{0,80}?\b(?:do|does|will|shall)\s*(?:not|n't)\s+(?:count|factor|be (?:counted|graded|included))\b`, 'i'),
+      new RegExp(String.raw`\b(?:${w})(?:\s+assignments?)?\s+(?:is|are)\s+(?:not graded|ungraded|not counted|not part of (?:your|the) grade)\b`, 'i'),
+      new RegExp(String.raw`\b(?:there is|there's)?\s*no\s+(?:${w})\s+(?:component|grade|portion)\b`, 'i'),
+    ];
+    if (res.some(r => r.test(text))) out.push(k);
+  }
+  return out;
 }
 
 /** Confidence needed to set up a class on its own: a complete, consistent policy. */
@@ -478,6 +511,8 @@ export function deptSystemOf(g: Grading | null, text: string | null, className: 
   const sys = SKILL_SYSTEMS[dept];
   const named = text ? sys.standards.filter(n => new RegExp(`\\b${n.replace(/ /g, '\\s+')}\\b`, 'i').test(text)).length : 0;
   if (named >= 3) return dept;
+  // The department's own scale written out: "Exceeds+ / Exceeds / Meets / Approaches+ / … / Insufficient Evidence".
+  if (dept === 'language' && text && ['exceeds', 'meets', 'approaches', 'developing', 'insufficient evidence'].filter(w => new RegExp(`\\b${w}\\b`, 'i').test(text)).length >= 4) return dept;
   if (dept === 'bio' && !/\bbio|\banatomy/i.test(className)) return null;
   if (!g) return text && /\bsummative\b/i.test(text) && /\bformative\b/i.test(text) ? dept : null;
   const regular = g.categories.filter(c => !c.extraCredit);

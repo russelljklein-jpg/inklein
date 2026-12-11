@@ -31,7 +31,7 @@ import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './
 import { cleanTree, leaves, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
 import {
-  APPLY_AT, combineGrading, combineWork, deptSystemOf, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
+  APPLY_AT, combineGrading, combineWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
   rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
 } from './core/coursedocs.ts';
 
@@ -295,6 +295,9 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   // A department class (Biology, World Language) is graded on the department's standards, whatever its documents call the parts.
   const system = deptSystemOf(grading, text, c.name);
   if (system) grading = { ...(grading ?? { method: 'standards', categories: [], scale: null, missing: 'unknown', periods: localP, notes: [], evidence: [] }), confidence: Math.max(grading?.confidence ?? 0, 0.9), system };
+  // Kinds of work the document says don't count ("homework assignments do not count toward your average").
+  const uncounted = grading && text ? uncountedKinds(text) : [];
+  if (grading && uncounted.length) grading = { ...grading, uncounted };
   const work = combineWork(aiOk ? aiW : null, localW);
   const role: DocRole = grading && work.length ? 'both' : grading ? 'grading' : work.length ? 'work' : 'none';
 
@@ -426,6 +429,20 @@ const dayText = (day: string) => 'due ' + new Date(day + 'T12:00:00Z').toLocaleD
  * Set the class's grading from its best document, unless the student has made the setup their own.
  * Returns the document used (null when none has a complete answer or the student owns the setup).
  */
+/**
+ * Work of a kind the course document says doesn't count (homework in AT Spanish) is taken out of the grade, unless
+ * the student said otherwise or it already has a grade. Runs on every check, so new work like it follows.
+ */
+async function applyUncounted(sql: Sql, userId: string, courseId: string, kinds: UncountedKind[]): Promise<void> {
+  if (!kinds.length) return;
+  const rows = await sql`select a.id, a.title, c.name as cat from assignments a left join grading_categories c on c.id = a.category_id
+    left join grades g on g.assignment_id = a.id
+    where a.course_id = ${courseId} and a.user_id = ${userId} and a.counts_for_grade and a.counts_source is null and (g.id is null or g.state <> 'graded')`;
+  const assessment = /\b(tests?|quiz\w*|exams?|assessments?|examen\w*|pruebas?|evaluaci\w*)\b/i;
+  const ids = rows.filter(r => !assessment.test(r.title) && kinds.some(k => UNCOUNTED_TITLE[k].test(r.title) || (!!r.cat && UNCOUNTED_TITLE[k].test(r.cat)))).map(r => r.id as string);
+  if (ids.length) await sql`update assignments set counts_for_grade = false, counts_source = 'document' where id = any(${ids})`;
+}
+
 export async function settleGrading(sql: Sql, userId: string, courseId: string, o: { prefer?: string } = {}): Promise<{ docId: string | null; changed: boolean }> {
   const docs = await sql`select id, title, url, rank_grading, posted_at, grading from class_docs where course_id = ${courseId} and user_id = ${userId} and not ignored and grading is not null`;
   const pick = pickGrading(docs.map(x => ({ docId: x.id, title: x.title ?? '', rank: x.id === o.prefer ? 10_000 : x.rank_grading, postedAt: x.posted_at ? new Date(x.posted_at).toISOString() : null, grading: x.grading as Grading })));
@@ -434,6 +451,7 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
     return { docId: null, changed: false };
   }
   const doc = docs.find(x => x.id === pick.docId)!;
+  await applyUncounted(sql, userId, courseId, (pick.grading as Grading).uncounted ?? []);
   const [course] = await sql`select name from courses where id = ${courseId}`;
   // Read before department systems were recognised: worked out again from what was stored.
   const g: Grading = pick.grading!.system !== undefined ? pick.grading! : { ...pick.grading!, system: deptSystemOf(pick.grading!, null, course?.name ?? '') };

@@ -62,7 +62,8 @@ describe('Bio work graded out of 4 in Classroom', () => {
     expect([[4, 4], [3, 4], [3.5, 4], [2.4, 4], [0, 4]].map(([e, p]) => levelFromPoints(bio, e, p))).toEqual(['4', '3', '4', '2', '1']);
     expect(levelFromPoints(bio, 88, 100)).toBeNull();
     expect(levelFromPoints(bio, null, 4)).toBeNull();
-    expect(levelFromPoints(lang, 7, 9)).toBe('Meeting');
+    expect(levelFromPoints(lang, 7, 9)).toBe('ME');
+    expect([levelFromPoints(lang, 46, 50), levelFromPoints(lang, 10, 10), levelFromPoints(lang, 3, 4)]).toEqual(['ME', 'EE+', 'DS+']);   // any score is a level, never points
   });
   it('knows the standard from the category, the title, or what the work is', () => {
     expect(standardFor(bio, { title: 'Lab 3', category: 'Data Analysis' })).toBe('Data Analysis');
@@ -76,7 +77,7 @@ describe('Bio work graded out of 4 in Classroom', () => {
   });
 });
 
-import { bioCode, levelName, numberedStandards, standardsFor } from '../../supabase/functions/_shared/core/skills';
+import { bioCode, levelFromCode, levelName, numberedStandards, standardsFor } from '../../supabase/functions/_shared/core/skills';
 
 describe('Bio standards from the numbers in a title', () => {
   const bio = SKILL_SYSTEMS.bio, lang = SKILL_SYSTEMS.language;
@@ -106,7 +107,12 @@ describe('Bio standards from the numbers in a title', () => {
   it('codes and names for the levels', () => {
     expect(['ME', 'EE (4)', 'ae', 'DS', 'meets', 'XX'].map(bioCode)).toEqual([3, 4, 2, 1, 3, null]);
     expect(levelName(bio, '3')).toBe('3, Meets');
-    expect(levelName(lang, 'Meeting')).toBe('Meeting');
+    expect(levelName(lang, 'ME')).toBe('ME, Meets');
+    expect(levelName(lang, 'Meeting')).toBe('ME, Meets');   // the old wording still reads
+    // World Language as teachers write it: codes with pluses, or the words.
+    expect(['EE+', 'ee', 'ME', 'AE+', 'AE +', 'DS+', 'IE', 'Meets', 'Approaches+', 'Insufficient Evidence', '90', 'XX'].map(t => levelFromCode(lang, t)?.label ?? null))
+      .toEqual(['EE+', 'EE', 'ME', 'AE+', 'AE+', 'DS+', 'IE', 'ME', 'AE+', 'IE', null, null]);
+    expect(levelFromCode(bio, 'ME')?.label).toBe('3');
   });
 });
 
@@ -121,6 +127,6 @@ describe('World Language work, in Spanish and out of 100', () => {
     expect(standardFor(lang, { title: 'Interpretar un pasaje' })).toBe('Reading');
   });
   it('a grade out of 100 is the level it converts from', () => {
-    expect([100, 96, 90, 86, 80, 76, 70, 55, 0, 93].map(n => levelFromPoints(lang, n, 100))).toEqual(['Exceeding+', 'Exceeding', 'Meeting', 'Meeting/Approaches', 'Approaches', 'Approaches/Developing', 'Developing', 'Insufficient Evidence', 'Not turned in', 'Meeting']);
+    expect([100, 96, 90, 86, 80, 76, 70, 55, 0, 93].map(n => levelFromPoints(lang, n, 100))).toEqual(['EE+', 'EE', 'ME', 'AE+', 'AE', 'DS+', 'DS', 'IE', 'NTI', 'ME']);
   });
 });

@@ -13,7 +13,7 @@ import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseShe
 import { SAME_WORK, guessKind, sameWork } from './core/work.ts';
 import { mergeTwins } from './twins.ts';
 import { categoryExamples, guessCategory } from './core/grades.ts';
-import { notify } from './classroom.ts';
+import { notify, scoreFor } from './classroom.ts';
 
 async function course(sql: Sql, userId: string, courseId: string) {
   const [c] = await sql`select id, name, source, source_id, gradebook_url, gradebook_title, gradebook_source from courses where id = ${courseId} and user_id = ${userId}`;
@@ -74,13 +74,13 @@ export function gradesInSheet(tabs: { title: string; text: string }[], who: Who,
 
 /**
  * What a bare score in this class's gradebook is out of: 4 in a Bio standards class (whose sheets may also write
- * levels as ME or EE), 100 in a World Language one, otherwise the points most of the class's work is worth, and 100
+ * levels as ME or EE), 100 in a World Language one (whose sheets write EE+, ME, AE+), otherwise the points most of the class's work is worth, and 100
  * when nothing says.
  */
 export async function scaleOf(sql: Sql, courseId: string): Promise<SheetScale> {
   const [p] = await sql`select method, skill_system from grading_policies where course_id = ${courseId}`;
   if (p?.method === 'skills' && p.skill_system === 'bio') return { outOf: 4, codes: 'bio' };
-  if (p?.method === 'skills') return { outOf: 100 };
+  if (p?.method === 'skills') return { outOf: 100, codes: 'language' };
   const pts = await sql`select max_points::float as m, count(*)::int as n from assignments where course_id = ${courseId} and max_points > 0 and not hidden group by 1 order by 2 desc`;
   const total = pts.reduce((t, r) => t + r.n, 0);
   return pts[0] && total >= 3 && pts[0].n / total >= 0.6 ? { outOf: Number(pts[0].m) } : {};
@@ -163,7 +163,7 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
         if (g) await sql`update grades set state = 'graded', points_earned = ${r.earned}, points_possible = ${r.possible}, source = 'gradebook', graded_at = coalesce(graded_at, now()), updated_at = now() where id = ${g.id}`;
         else await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, graded_at) values (${userId}, ${c.id}, ${r.match.id}, 'graded', ${r.earned}, ${r.possible}, 'gradebook', now())`;
         await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${r.match.id}, ${c.id}, ${g?.state === 'graded' ? 'regraded' : 'graded'}, ${sql.json({ earned: r.earned, possible: r.possible, from: title } as never)}, 'gradebook')`;
-        applied.push(`${r.match.title} ${r.earned}/${r.possible}`);
+        applied.push(`${r.match.title} ${await scoreFor(sql, c.id, r.earned, r.possible)}`);
       }
       if (applied.length) {
         n++;
@@ -216,7 +216,7 @@ async function importLoose(sql: Sql, userId: string, courseId: string, rows: Gra
     await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, graded_at)
       values (${userId}, ${courseId}, ${a.id}, 'graded', ${r.earned}, ${r.possible}, 'gradebook', now()) on conflict (assignment_id) do nothing`;
     await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${a.id}, ${courseId}, 'created', ${sql.json({ title: r.title, from } as never)}, 'gradebook')`;
-    added.push(`${r.title} ${r.earned}/${r.possible}`);
+    added.push(`${r.title} ${await scoreFor(sql, courseId, r.earned, r.possible)}`);
   }
   return added;
 }

@@ -538,6 +538,12 @@ export async function addSkillScores(courseId: string, s: { title: string; assig
   } catch (e) { fail(e); }
 }
 
+/** Take work out of the grade (or put it back), as the student's own call: a course document never overrides it. */
+export function setCounts(a: Assignment, counts: boolean) {
+  backend.track(counts ? 'assignment.counted' : 'assignment.uncounted');
+  return updateAssignment(a.id, { counts_for_grade: counts, counts_source: 'student' }, counts ? {} : { undo: `"${a.title.length > 40 ? a.title.slice(0, 40) + '…' : a.title}" doesn't count now` });
+}
+
 /**
  * The standards one assignment counts under, picked in its panel (null: back to what its name says). Scores the
  * student entered for it follow: a standard dropped loses its score, one added gets the same level.

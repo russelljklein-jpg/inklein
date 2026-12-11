@@ -313,6 +313,9 @@ async def main():
       await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
       await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Molar mass lab')
       await expect(pg.locator('.std-move')).to_have_count(0)
+      # Work that won't be graded comes off the standards in one tap.
+      await pg.get_by_role('button', name="Model and explanation [2.1] doesn't count").click(); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.std-next', has_text='Model and explanation')).to_have_count(0)
       await pg.locator('.std-list button', has_text='Molar mass lab').first.dispatch_event('click'); await pg.wait_for_timeout(500)
       await pg.locator('.std-pick button', has_text='Use its name').click(); await pg.wait_for_timeout(300)
       await expect(pg.locator('.sk-for')).to_have_text('Investigation · Data Analysis')

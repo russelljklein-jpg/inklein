@@ -113,3 +113,13 @@ describe('a Bio class\'s sheet', () => {
     expect(looksLikeGradebook(sheet)).toBe(true);
   });
 });
+
+describe('a World Language class\'s sheet', () => {
+  it('reads EE+, ME, AE+ as levels, not as points out of 100', () => {
+    const me = { names: ['Russell Klein'], emails: [] };
+    const sheet = 'Student,Lectura: cuento,Escritura: ensayo,Conversación oral,Escucha: podcast\nRussell Klein,EE+,ME,AE+,EE\nJo Adams,AE,DS+,IE,ME\n';
+    expect(parseSheet(sheet, me, '2026-12-10', { outOf: 100, codes: 'language' }).map(p => [p.title, p.earned, p.possible]))
+      .toEqual([['Lectura: cuento', 100, 100], ['Escritura: ensayo', 90, 100], ['Conversación oral', 86, 100], ['Escucha: podcast', 96, 100]]);
+    expect(looksLikeGradebook(sheet)).toBe(true);
+  });
+});

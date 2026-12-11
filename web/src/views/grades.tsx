@@ -3,10 +3,10 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setStandards, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -15,7 +15,7 @@ import { cleanTree, findNode, type NodeResult, type PeriodTree } from '@core/per
 import { PeriodTreeEditor, useTreeDraft } from './periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
-import { SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
+import { levelOf, SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
 import { googleFileOf, parseGrades, type Pasted } from '../lib/paste';
 import { publishedCsvOf } from '@core/paste';
 import { GradebookCheck } from './docs';
@@ -565,7 +565,7 @@ function SkillsSummary({ sk, system }: { sk: SkillResult; system: SkillSystem })
 }
 
 const levelTone = (system: SkillSystem, label: string) => {
-  const l = system.levels.find(x => x.label === label);
+  const l = levelOf(system, label);
   return !l ? '' : l.pct >= 95 ? 'top' : l.pct >= 88 ? 'ok' : l.pct >= 78 ? 'mid' : 'low';
 };
 
@@ -602,20 +602,28 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
                 <span class="grow"><button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>
                   {due(a) && <small> {due(a)}</small>}{state(a) && <small class="faint"> · {state(a)}</small>}</span>
                 <span class="lv none" title="Not graded yet">–</span>
+                <button class="iconbtn sm" aria-label={`${a.title} doesn't count`} title="Doesn't count" onClick={() => setCounts(a, false)}><Icon name="close" /></button>
               </li>
             ))}</ul>}
             {s.scores.length > 0 && <ul class="std-list">{s.scores.map(x => (
               <li key={x.id}>
                 <span class="grow">{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
                   {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' && <small class="faint"> · from its grade</small>}</span>
-                <span class={'lv ' + levelTone(system, x.level)}>{x.level}</span>
-                {x.from !== 'grade' && <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>}
+                <span class={'lv ' + levelTone(system, x.level)} title={levelOf(system, x.level)?.name}>{levelOf(system, x.level)?.label ?? x.level}</span>
+                {x.from !== 'grade' ? <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>
+                  : x.assignmentId && <button class="iconbtn sm" aria-label={`${x.title} doesn't count`} title="Doesn't count" onClick={() => { const a = assignments.value.find(y => y.id === x.assignmentId); if (a) setCounts(a, false); }}><Icon name="close" /></button>}
               </li>
             ))}</ul>}
           </div>
         ))}
       </div>
-      {unplaced.length > 0 && <p class="xs faint std-unplaced">{unplaced.length === 1 ? '1 assignment doesn\'t say which standard it scores' : `${unplaced.length} assignments don't say which standard they score`}{system.rule === 'bio' ? ' (no number like 2.1 in the name)' : ''}. Open one to pick its standard.</p>}
+      {unplaced.length > 0 && <details class="std-unplaced">
+        <summary class="xs faint">{unplaced.length === 1 ? '1 assignment doesn\'t say which standard it scores' : `${unplaced.length} assignments don't say which standard they score`}{system.rule === 'bio' ? ' (no number like 2.1 in the name)' : ''}. Pick one, or take out what isn't graded.</summary>
+        <ul class="std-list">{unplaced.map(a => (
+          <li key={a.id}><span class="grow"><button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>{due(a) && <small> {due(a)}</small>}</span>
+            <button class="iconbtn sm" aria-label={`${a.title} doesn't count`} title="Doesn't count" onClick={() => setCounts(a, false)}><Icon name="close" /></button></li>
+        ))}</ul>
+      </details>}
       <details class="calc"><summary><Icon name="chevron" />How it's calculated</summary><ul class="explain">{result.explanation.map((e, i) => <li key={i}>{e}</li>)}</ul></details>
     </section>
   );
@@ -624,7 +632,7 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
 /** Every piece of work in a standards class, graded or not, with the standard its grade counts under. */
 function SkillWork({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId)!;
-  const { result, upcoming } = g.skills!;
+  const { result, upcoming, system: sys } = g.skills!;
   // Each assignment's standards: where its scores count, or (not graded yet) where its numbers or name place it.
   const byAssignment = new Map<string, string[]>();
   const put = (id: string, st: string) => { const l = byAssignment.get(id) ?? []; if (!l.includes(st)) l.push(st); byAssignment.set(id, l); };
@@ -642,7 +650,11 @@ function SkillWork({ courseId }: { courseId: string }) {
           <thead><tr><th>Assignment</th><th class="r">Score</th><th class="hide-sm">Standard</th><th class="hide-sm">Date</th></tr></thead>
           <tbody>{work.map(a => {
             const gr = gm.get(a.id);
-            const score = gr?.state === 'graded' && gr.points_earned != null ? `${num(Number(gr.points_earned))}/${num(Number(gr.points_possible ?? a.max_points ?? 0))}` : gr?.state === 'missing' ? 'Missing' : gr?.state === 'exempt' ? 'Exempt' : `–/${a.max_points != null ? num(Number(a.max_points)) : '–'}`;
+            // World Language work shows its level (ME, AE+), never points out of 100.
+            const lv = sys.rule !== 'bio' && gr?.state === 'graded' ? skillInfo(a)?.level ?? null : null;
+            const score = lv ? levelOf(sys, lv)?.label ?? lv
+              : gr?.state === 'graded' && gr.points_earned != null ? `${num(Number(gr.points_earned))}/${num(Number(gr.points_possible ?? a.max_points ?? 0))}`
+              : gr?.state === 'missing' ? 'Missing' : gr?.state === 'exempt' ? 'Exempt' : sys.rule !== 'bio' ? '–' : `–/${a.max_points != null ? num(Number(a.max_points)) : '–'}`;
             const due = dueDayOf(a);
             return (
               <tr key={a.id} class="click" onClick={() => (openAssignment.value = a.id)}>
@@ -682,7 +694,7 @@ function SkillWhatIf({ courseId }: { courseId: string }) {
                 {sys.rule === 'bio'
                   ? <div class="seg" role="group" aria-label={`What if ${st}`}>{['', '1', '2', '3', '4'].map(v => <button key={v} aria-pressed={(lv[st] ?? '') === v} onClick={() => set(i, st, v)}>{v || '–'}</button>)}</div>
                   : <select class="input" style={{ width: 200 }} aria-label={`What if ${st}`} value={lv[st] ?? ''} onChange={e => set(i, st, (e.target as HTMLSelectElement).value)}>
-                      <option value="">Not scored</option>{sys.levels.map(l => <option key={l.label} value={l.label}>{l.label}</option>)}</select>}
+                      <option value="">Not scored</option>{sys.levels.map(l => <option key={l.label} value={l.label}>{l.name ? `${l.label}, ${l.name}` : l.label}</option>)}</select>}
               </div>
             ))}
           </div>
@@ -726,7 +738,7 @@ function AddScores({ courseId, onClose }: { courseId: string; onClose: () => voi
             {sys.rule === 'bio'
               ? <div class="seg" role="group" aria-label={st}>{['', '1', '2', '3', '4'].map(v => <button key={v} aria-pressed={(lv[st] ?? '') === v} onClick={() => setLv({ ...lv, [st]: v })}>{v || '–'}</button>)}</div>
               : <select class="input" style={{ width: 200 }} aria-label={st} value={lv[st] ?? ''} onChange={e => setLv({ ...lv, [st]: (e.target as HTMLSelectElement).value })}>
-                  <option value="">Not scored</option>{sys.levels.map(l => <option key={l.label} value={l.label}>{l.label}</option>)}</select>}
+                  <option value="">Not scored</option>{sys.levels.map(l => <option key={l.label} value={l.label}>{l.name ? `${l.label}, ${l.name}` : l.label}</option>)}</select>}
           </div>
         ))}
       </div>

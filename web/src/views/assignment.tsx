@@ -1,12 +1,12 @@
 /** One assignment: the card used everywhere, its menu, its detail panel, and the add form. */
 import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
-import { addAssignment, planFor, removeAssignment, saveGrade, setDone, setDue, setStandards, updateAssignment, deleteGrade } from '../data/actions';
+import { addAssignment, planFor, removeAssignment, saveGrade, setCounts, setDone, setDue, setStandards, updateAssignment, deleteGrade } from '../data/actions';
 import { ClassTimes } from './classtimes';
 import { assignments, categories, changes, docs, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
 import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, outOfFor, skillInfo, today, visibleCourses } from '../lib/derive';
-import { levelName } from '@core/skills';
+import { levelName, levelOf } from '@core/skills';
 import { addDays, ago, dayLabel, dueText, mins, num } from '../lib/format';
 import { now } from '../data/store';
 import { guessDifficulty, guessImportance, estimateMinutes } from '@core/work';
@@ -159,10 +159,12 @@ function Detail({ a }: { a: Assignment }) {
           {/* Where the grade counts: its standards in a standards class, its category otherwise. Always in view, one tap to change. */}
           {a.counts_for_grade && sk && <StandardPick a={a} sk={sk} />}
           {a.counts_for_grade && !sk && catSelect && <div class="kv counts-under"><span>Category</span>{catSelect}</div>}
+          {!a.counts_for_grade && <p class="why counts-under">{a.counts_source === 'document' ? 'The course expectations say work like this doesn\'t count, so it\'s left out of the grade.' : 'Left out of the grade.'}{' '}
+            <button type="button" class="link small" onClick={() => setCounts(a, true)}>Count it</button></p>}
           {/* Opened from Grades, changing the grade is why you're here; from the list it's one tap away. */}
           <details class="grade-edit" open={gradeOnly || route.value.parts[0] === 'grades'}>
           <summary class="link small">{g?.state === 'graded' ? 'Change the grade' : 'Enter a grade'}</summary>
-          <label class="row small muted" style={{ marginTop: 8 }}><input type="checkbox" checked={a.counts_for_grade} onChange={e => updateAssignment(a.id, { counts_for_grade: (e.target as HTMLInputElement).checked })} /> Counts toward the grade</label>
+          <label class="row small muted" style={{ marginTop: 8 }}><input type="checkbox" checked={a.counts_for_grade} onChange={e => setCounts(a, (e.target as HTMLInputElement).checked)} /> Counts toward the grade</label>
           {a.counts_for_grade && <GradeEditor a={a} />}
           </details>
           {g?.source === 'student' && g.classroom_earned != null && <p class="why">You changed this grade. Classroom says {num(g.classroom_earned)}/{num(g.classroom_possible)}.</p>}
@@ -193,6 +195,7 @@ function StandardPick({ a, sk }: { a: Assignment; sk: NonNullable<ReturnType<typ
         {sk.system.standards.map(st => <button key={st} type="button" class={'chip' + (on.has(st) ? ' on' : '')} aria-pressed={on.has(st)} onClick={() => toggle(st)}>{st}</button>)}
         {sk.from === 'name' ? <small class="faint">{sk.standards.length ? 'from its name' : 'its name doesn\'t say: pick one'}</small>
           : sk.from === 'picked' ? <button type="button" class="link xs" onClick={() => setStandards(a, null)}>Use its name</button> : null}
+        <button type="button" class="link xs" onClick={() => setCounts(a, false)}>Doesn't count</button>
       </span>
     </div>
   );
@@ -291,7 +294,17 @@ export function GradeEditor({ a }: { a: Assignment }) {
         save({ state: v, points_earned: null });
         setEarned('');
       }} options={[['graded', 'Scored'], ['ungraded', 'Not graded'], ['missing', 'Missing'], ['exempt', 'Exempt']]} />
-      <div class="row">
+      {/* World Language work is scored as a level (EE+, ME, AE+…), never as points out of 100. */}
+      {sk && sk.system.rule !== 'bio' ? (
+        <div class="std-pick" role="group" aria-label="Level">
+          {sk.system.levels.filter(l => l.pct > 0).map(l => {
+            const on = state === 'graded' && !!sk.level && levelOf(sk.system, sk.level)?.label === l.label;
+            return <button key={l.label} type="button" class={'chip' + (on ? ' on' : '')} aria-pressed={on} title={l.name}
+              onClick={() => { setEarned(String(l.pct)); setPossible('100'); save({ state: 'graded', points_earned: l.pct, points_possible: 100 }); }}>{l.label}</button>;
+          })}
+          {state === 'graded' && sk.level && <span class="small muted">{levelOf(sk.system, sk.level)?.name}</span>}
+        </div>
+      ) : <div class="row">
         <input class="input num" type="number" step="any" min={0} style={{ width: 88 }} aria-label="Points earned" placeholder="Score" value={earned}
           onInput={e => setEarned((e.target as HTMLInputElement).value)} onBlur={commit} onKeyDown={e => e.key === 'Enter' && commit()} />
         <span class="faint">/</span>
@@ -300,7 +313,7 @@ export function GradeEditor({ a }: { a: Assignment }) {
         {earned !== '' && possible !== '' && Number(possible) > 0 && (sk?.system.rule === 'bio'
           ? Number(possible) === 4 && <span class="small muted">{levelName(sk.system, String(Math.max(1, Math.min(4, Math.round(Number(earned))))))}</span>
           : <span class="small muted num">{num((Number(earned) / Number(possible)) * 100)}%</span>)}
-      </div>
+      </div>}
       <div class="row small muted" style={{ flexWrap: 'wrap', gap: 14 }}>
         <label class="row" style={{ gap: 6 }}><input type="checkbox" checked={!!g?.extra_credit} onChange={e => save({ extra_credit: (e.target as HTMLInputElement).checked })} />Extra credit</label>
         <label class="row" style={{ gap: 6 }}>Weight <input class="input num" type="number" step="any" min={0} style={{ width: 64, height: 30 }} value={g?.weight ?? 1}

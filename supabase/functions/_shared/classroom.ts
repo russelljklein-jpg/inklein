@@ -14,7 +14,15 @@ import { categoryExamples, guessCategory, type CategoryExample } from './core/gr
 import { sameItem } from './core/coursedocs.ts';
 import { SAME_WORK, estimateMinutes, guessDifficulty, guessImportance, guessKind, sameWork } from './core/work.ts';
 import { mergeTwin } from './twins.ts';
+import { scoreText, SKILL_SYSTEMS, type SystemKey } from './core/skills.ts';
 import { applyClassroomSetup, type GGradebook, type GGradeCategory } from './gradebook.ts';
+
+/** A grade as the student would say it: World Language's levels (ME, AE+) rather than points out of 100. */
+export async function scoreFor(sql: Sql, courseId: string, earned: number | null, possible: number | null): Promise<string> {
+  const [p] = await sql`select method, skill_system from grading_policies where course_id = ${courseId}`;
+  const sys = p?.method === 'skills' && p.skill_system ? SKILL_SYSTEMS[p.skill_system as SystemKey] ?? null : null;
+  return scoreText(sys, earned, possible);
+}
 
 const API = 'https://classroom.googleapis.com/v1';
 export const COURSE_COLORS = ['#2f7d4f', '#2b4f9e', '#a8780a', '#b3253b', '#c56a1d', '#6b3fa0', '#008f9e', '#7a1a30', '#4d6b2a', '#8a5a3c', '#b0436e', '#2d6a8a'];
@@ -279,7 +287,7 @@ async function syncGrade(sql: Sql, userId: string, course: { id: string; name: s
         values (${userId}, ${course.id}, ${assignmentId}, 'graded', ${earned}, ${max}, 'classroom', ${earned}, ${max}, ${sub.updateTime ?? new Date(now).toISOString()})`;
       stats.graded++;
       await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'graded', ${sql.json({ earned, possible: max } as never)}, 'sync')`;
-      if (!quiet) await notify(sql, userId, 'graded', `Graded: ${w.title}`, `${course.name}: ${earned}/${max}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
+      if (!quiet) await notify(sql, userId, 'graded', `Graded: ${w.title}`, `${course.name}: ${await scoreFor(sql, course.id, earned, max)}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
     } else if (g.source === 'student') {
       // The student's own entry wins. Keep what Classroom says beside it.
       if (num(g.classroom_earned) !== earned || num(g.classroom_possible) !== max)
@@ -291,7 +299,7 @@ async function syncGrade(sql: Sql, userId: string, course: { id: string; name: s
       if (first) stats.graded++; else stats.regraded++;
       await sql`insert into changes (user_id, assignment_id, course_id, kind, old, new, source) values (${userId}, ${assignmentId}, ${course.id}, ${first ? 'graded' : 'regraded'},
         ${sql.json({ earned: num(g.points_earned), possible: num(g.points_possible), state: g.state } as never)}, ${sql.json({ earned, possible: max } as never)}, 'sync')`;
-      if (!quiet) await notify(sql, userId, 'graded', `${first ? 'Graded' : 'Grade changed'}: ${w.title}`, `${course.name}: ${earned}/${max}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
+      if (!quiet) await notify(sql, userId, 'graded', `${first ? 'Graded' : 'Grade changed'}: ${w.title}`, `${course.name}: ${await scoreFor(sql, course.id, earned, max)}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
     }
     return;
   }

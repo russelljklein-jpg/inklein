@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineGrading, deptSystemOf, gradingSig, localPeriods, mentionsPeriodWeights, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, workKey,
+import { combineGrading, deptSystemOf, uncountedKinds, gradingSig, localPeriods, mentionsPeriodWeights, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, workKey,
   type ExistingWork, type Grading } from '../../supabase/functions/_shared/core/coursedocs';
 
 const fixture = (n: string) => readFileSync(new URL(`../server/fixtures/${n}`, import.meta.url), 'utf8');
@@ -43,6 +43,12 @@ describe('grading periods, read without AI', () => {
     expect(shape(t)).toEqual([['s1', 45, [['q1', 45], ['q2', 55]]], ['s2', 55, [['q3', 50], ['q4', 50]]]]);
     expect(shape('Year grade = 50% of Semester 1 / 50% of Semester 2')).toEqual([['s1', 50, null], ['s2', 50, null]]);
     expect(deptSystemOf(null, t + '\nListening, Writing, Speaking and Reading are each scored on the department scale.', 'B-Band AT Spanish Lit')).toBe('language');
+  });
+  it('work a document says doesn\'t count', () => {
+    expect(uncountedKinds('Though homework assignments do not count toward your average, they are an invaluable part of the learning process.')).toEqual(['homework']);
+    expect(uncountedKinds('There is no participation component to your grade.')).toEqual(['participation']);
+    expect(uncountedKinds('Homework is not graded.')).toEqual(['homework']);
+    expect(uncountedKinds('Late homework will not be accepted.\nHomework 20%')).toEqual([]);
   });
   it('leaves category lists and half rules alone', () => {
     expect(localPeriods('Tests 40%\nQuizzes 20%\nHomework 20%\nFinal exam 20%')).toBeNull();

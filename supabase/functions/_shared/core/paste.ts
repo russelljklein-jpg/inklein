@@ -2,6 +2,8 @@
  * Reading grades from a teacher's gradebook: text pasted from a Google Sheet or gradebook website,
  * or a Google Sheet itself (as CSV). Shared by the web app (paste) and the server (sheet sync).
  */
+import { levelFromCode, SKILL_SYSTEMS } from './skills.ts';
+
 export interface Pasted {
   title: string; earned: number; possible: number; line: string;
   /** From a teacher's sheet, when it says: the category ("Tests", "Formative") and the day (YYYY-MM-DD). */
@@ -137,8 +139,8 @@ export function looksLikeGradebook(csv: string): boolean {
   const hi = rows.findIndex(r => r.filter(c => c && !scoreCell(c)).length >= 2);
   if (hi < 0) return false;
   const header = rows[hi], below = rows.slice(hi + 1);
-  // A Bio gradebook writes levels as codes (ME, EE): those are scores too.
-  const isScore = (c: string) => !!(scoreCell(c) ?? scoreCell(c, { codes: 'bio' }));
+  // A Bio or World Language gradebook writes levels as codes (ME, EE, AE+): those are scores too.
+  const isScore = (c: string) => !!(scoreCell(c) ?? scoreCell(c, { codes: 'bio' }) ?? scoreCell(c, { codes: 'language' }));
   const scored = (r: string[], cols: number[]) => cols.filter(i => r[i] && isScore(r[i].trim())).length;
   // Assignments across the top, a row of scores per student (with a name column) or just one row.
   const cols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !GENERIC.test(h) && !NAME_COL.test(h) && !scoreCell(h) && below.some(r => r[i] && isScore(r[i]))).map(c => c.i);
@@ -162,13 +164,15 @@ export function publishedCsvOf(url: string | null | undefined): string | null {
 const OUT_OF_ROW = /^(out of|possible|points possible|max(imum)?( points)?|worth|total points)$/i;
 
 /** How to read a class's sheet: what a bare score is out of (4 in a Bio standards class), and Bio's level codes. */
-export interface SheetScale { outOf?: number; codes?: 'bio' }
+export interface SheetScale { outOf?: number; codes?: 'bio' | 'language' }
 const BIO_LEVEL: Record<string, number> = { ee: 4, me: 3, ae: 2, ds: 1 };
 
 /** A score cell as {earned, possible?}: "18", "18/20", "90%", and in a Bio class "ME" or "EE (4)" (out of 4). */
 function scoreCell(c: string, scale?: SheetScale): { earned: number; possible?: number } | null {
   let m: RegExpMatchArray | null;
   if (scale?.codes === 'bio' && (m = c.trim().toLowerCase().match(/^(ee|me|ae|ds)\b\s*(\(?[1-4]\)?)?$/))) return { earned: BIO_LEVEL[m[1]], possible: 4 };
+  // World Language levels are codes, not points: EE+ is Exceeds+, AE+ Approaches+. Kept as what each converts to, out of 100.
+  if (scale?.codes === 'language') { const l = levelFromCode(SKILL_SYSTEMS.language, c); if (l) return { earned: l.pct, possible: 100 }; }
   if ((m = c.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/))) return { earned: +m[1], possible: +m[2] };
   if ((m = c.match(/^(\d+(?:\.\d+)?)\s*%$/))) return { earned: +m[1], possible: 100 };
   if ((m = c.match(/^\d+(?:\.\d+)?$/))) return { earned: +c };

@@ -73,6 +73,8 @@ export interface Assignment {
   category_id: string | null; category_source: 'auto' | 'student' | 'classroom' | null;
   /** Standards the student picked, in a standards class (Bio, World Language). Null: read from its numbers and name. */
   standards?: string[] | null;
+  /** Who decided whether it counts: a course document ("homework doesn't count") or the student. */
+  counts_source?: 'document' | 'student' | null;
   difficulty: Difficulty | null; difficulty_source: 'estimated' | 'student' | null;
   importance: Importance | null; importance_source: 'estimated' | 'student' | null;
   est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;

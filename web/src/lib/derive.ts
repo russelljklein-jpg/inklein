@@ -140,6 +140,8 @@ export function skillsOf(courseId: string, system: SkillSystem): { scores: Skill
     const g = gm.get(a.id);
     if (!g || g.state !== 'graded') {
       if (g?.state === 'exempt') continue;
+      // Posted in Classroom as ungraded (no points): nothing will be scored, so it waits under no standard.
+      if (a.source === 'classroom' && a.max_points == null && g?.state !== 'missing') continue;
       if (sts.length) for (const st of sts) upcoming.get(st)!.push(a); else unplaced.push(a);
       continue;
     }

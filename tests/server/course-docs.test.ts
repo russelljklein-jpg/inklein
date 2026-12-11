@@ -39,6 +39,12 @@ const files: Record<string, FakeFile> = {
     text: 'AP Biology Course Expectations\nAssessment\nSummative assessments (tests, lab reports) show what you have learned.\nFormative assessments (homework, quizzes) are practice: they are checked for completion.\nEach summative is scored 1-4 on the department standards.' },
   'f-gov-0000000000000000000': { name: 'Government Course Expectations', mimeType: DOC, modifiedTime: '2026-09-01T00:00:00Z',
     text: 'Government Course Expectations\nGrading\nTests 50%\nPapers 30%\nParticipation 20%\nSemester grade: Quarter 1 40%, Quarter 2 40%, Semester exam 20%.' },
+  'f-spa-0000000000000000000': { name: 'AT Spanish Course Expectations', mimeType: DOC, modifiedTime: '2026-09-01T00:00:00Z',
+    text: 'AT Spanish Literature: Course Expectations\nHomework:\nWill be assigned regularly and is a valuable opportunity to practice skills. Though homework assignments do not count toward your average, they are an invaluable part of the learning process.\n' +
+      'Class Participation:\nThere is no participation component to your grade.\nWhat Did I Get?:\nAll graded assessments will receive one of the following grades for each standard being assessed:\n' +
+      'Exceeds+ / Exceeds / Meets / Approaches+\nApproaches / Developing+ / Developing / Insufficient Evidence\nGrade Breakdown\n' +
+      'Quarter Grade = 25% Reading Avg / 25% Writing Avg / 25% Listening Avg / 25% Speaking Avg\nFirst Semester Grade = 45% 1st Quarter Avg / 55% 2nd Quarter Avg\n' +
+      'Second Semester Grade = 50% 3rd Quarter Avg / 50% 4th Quarter Avg\nFinal Grade = 45% 1st Semester Avg / 55% 2nd Semester Avg' },
   'f-added-0000000000000000000': { name: 'Unit 2 homework calendar', mimeType: DOC, text: 'Unit 2: The New Deal\nMon 2/8 Read Foner ch. 21 and take notes\nWed 2/10 Unit 2 quiz', modifiedTime: '2026-11-01T00:00:00Z' },
 };
 const mats: Record<string, unknown[]> = {
@@ -47,6 +53,7 @@ const mats: Record<string, unknown[]> = {
   drv: [{ title: 'Start here', materials: [{ driveFile: { driveFile: { id: 'f-drv', title: 'Driver Education Syllabus' } } }] }],
   apbio: [{ title: 'Course Expectations', materials: [{ driveFile: { driveFile: { id: 'f-apbio-00000000000000000', title: 'AP Biology Course Expectations', alternateLink: 'https://docs.google.com/document/d/f-apbio-00000000000000000/edit' } } }] }],
   gov: [{ title: 'Course Expectations', materials: [{ driveFile: { driveFile: { id: 'f-gov-0000000000000000000', title: 'Government Course Expectations', alternateLink: 'https://docs.google.com/document/d/f-gov-0000000000000000000/edit' } } }] }],
+  spa: [{ title: 'Course Expectations', materials: [{ driveFile: { driveFile: { id: 'f-spa-0000000000000000000', title: 'AT Spanish Course Expectations', alternateLink: 'https://docs.google.com/document/d/f-spa-0000000000000000000/edit' } } }] }],
   chem: [{ title: 'Course info', materials: [{ driveFile: { driveFile: { id: 'f-chem', title: 'Chemistry Course Info.pdf', alternateLink: 'https://drive.google.com/file/d/f-chem/view' } } }] }],
 };
 const anns: Record<string, unknown[]> = { hist: [{ text: 'Welcome back! Here are the course expectations.', materials: [{ link: { url: `https://docs.google.com/document/d/${EXP}/edit`, title: 'Course Expectations' } }] }] };
@@ -365,6 +372,26 @@ describe('the last-resort controls', () => {
     byDoc['Government Course Expectations'] = [govAnswer(45)];
     await recheck();
     expect((await tree()).nodes[0].children.map(c => [c.key, c.weight])).toEqual([['q1', 30], ['q2', 50], ['s1x', 20]]);
+  });
+
+  it('sets up AT Spanish from its expectations: the World Language standards, quarters in semesters, and homework left out', async () => {
+    g.courses.push({ id: 'spa', name: 'B-Band AT Spanish Lit' });
+    g.works.set('spa', [work('spa', 's1', 'Tarea: preguntas sobre el cuento', { maxPoints: 100 }), work('spa', 's2', 'Lectura: análisis del cuento', { maxPoints: 100 }),
+      work('spa', 's3', 'Examen Unidad 3', { maxPoints: 100 })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    resetGeminiForTests();
+    await findClassDocs(sql, U, g.deps(), { courseIds: [await cid('spa')] });
+    await read();
+    const p = await policy('spa');
+    expect(p).toMatchObject({ method: 'skills', skill_system: 'language', source: 'document' });
+    expect((p.periods as { nodes: { key: string; weight: number; children: { key: string; weight: number }[] }[] }).nodes.map(n => [n.key, n.weight, n.children.map(c => [c.key, c.weight])]))
+      .toEqual([['s1', 45, [['q1', 45], ['q2', 55]]], ['s2', 55, [['q3', 50], ['q4', 50]]]]);
+    const counts = async () => Object.fromEntries((await q`select title, counts_for_grade, counts_source from assignments where course_id = ${await cid('spa')}`).map(r => [r.title, [r.counts_for_grade, r.counts_source]]));
+    expect(await counts()).toEqual({ 'Tarea: preguntas sobre el cuento': [false, 'document'], 'Lectura: análisis del cuento': [true, null], 'Examen Unidad 3': [true, null] });
+    // The student counts it anyway: the document never takes that back.
+    await q`update assignments set counts_for_grade = true, counts_source = 'student' where course_id = ${await cid('spa')} and title like 'Tarea%'`;
+    await recheck();
+    expect((await counts())['Tarea: preguntas sobre el cuento']).toEqual([true, 'student']);
   });
 
   it('reads the text out of an uploaded PDF, so its grade breakdown is found even while every AI is busy', async () => {

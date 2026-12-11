@@ -9,7 +9,13 @@
 import { fmt, letterFor, type ScaleRow } from './grades.ts';
 
 export type SystemKey = 'bio' | 'language';
-export interface SkillLevel { label: string; value: number; pct: number; /** What the level means, when the label is only a number (Bio's 3 is Meets). */ name?: string }
+export interface SkillLevel {
+  label: string; value: number; pct: number;
+  /** What the level means, when the label is a number or a code (Bio's 3 is Meets; World Language's ME is Meets). */
+  name?: string;
+  /** Other ways it's written: older labels Inklein used, and teachers' spellings ("Meeting", "Meets"). */
+  aliases?: string[];
+}
 export interface SkillSystem { key: SystemKey; name: string; standards: string[]; levels: SkillLevel[]; rule: 'bio' | 'average'; blurb: string }
 
 export const SKILL_SYSTEMS: Record<SystemKey, SkillSystem> = {
@@ -22,12 +28,20 @@ export const SKILL_SYSTEMS: Record<SystemKey, SkillSystem> = {
   language: {
     key: 'language', name: 'World Language department system', rule: 'average',
     standards: ['Listening', 'Writing', 'Speaking', 'Reading'],
+    // Scored as codes, never out of 100: EE+ (Exceeds+) down to IE (Insufficient Evidence). The percentages are only
+    // what each level converts to for the average.
     levels: [
-      { label: 'Exceeding+', value: 9, pct: 100 }, { label: 'Exceeding', value: 8, pct: 96 }, { label: 'Meeting', value: 7, pct: 90 },
-      { label: 'Meeting/Approaches', value: 6, pct: 86 }, { label: 'Approaches', value: 5, pct: 80 }, { label: 'Approaches/Developing', value: 4, pct: 76 },
-      { label: 'Developing', value: 3, pct: 70 }, { label: 'Insufficient Evidence', value: 2, pct: 55 }, { label: 'Not turned in', value: 1, pct: 0 },
+      { label: 'EE+', name: 'Exceeds+', value: 9, pct: 100, aliases: ['Exceeding+', 'Exceeds plus'] },
+      { label: 'EE', name: 'Exceeds', value: 8, pct: 96, aliases: ['Exceeding'] },
+      { label: 'ME', name: 'Meets', value: 7, pct: 90, aliases: ['Meeting'] },
+      { label: 'AE+', name: 'Approaches+', value: 6, pct: 86, aliases: ['Meeting/Approaches', 'Approaching+'] },
+      { label: 'AE', name: 'Approaches', value: 5, pct: 80, aliases: ['Approaching'] },
+      { label: 'DS+', name: 'Developing+', value: 4, pct: 76, aliases: ['Approaches/Developing', 'DE+', 'D+'] },
+      { label: 'DS', name: 'Developing', value: 3, pct: 70, aliases: ['DE'] },
+      { label: 'IE', name: 'Insufficient Evidence', value: 2, pct: 55, aliases: ['Insufficient'] },
+      { label: 'NTI', name: 'Not turned in', value: 1, pct: 0, aliases: ['Missing', 'NHI'] },
     ],
-    blurb: 'Four skills scored from Exceeding to Developing. Each skill is the average of its scores, and your grade is the average of the four.',
+    blurb: 'Four skills scored EE+ (Exceeds+) down to IE (Insufficient Evidence). Each skill is the average of its scores, and your grade is the average of the four.',
   },
 };
 
@@ -119,29 +133,52 @@ export function bioCode(text: string): number | null {
 
 /**
  * A grade read as a level of the department's scale, when it's scored on that scale: out of 4 in Bio (3.5 counts
- * as 4, the way most rounding does); in World Language, out of the top level's value, or a percentage, which is
- * the level it converts from (Meeting is 90, Approaches 80). Null for anything else (a 100-point test isn't a Bio
+ * as 4, the way most rounding does); in World Language, out of the top level's value, or any other score as the
+ * level its percentage converts from (ME is 90, AE 80). Null for anything else (a 100-point test isn't a Bio
  * standards score).
  */
 export function levelFromPoints(sys: SkillSystem, earned: number | null, possible: number | null): string | null {
   const top = Math.max(...sys.levels.map(l => l.value));
   if (earned == null || possible == null || earned < 0) return null;
-  if (sys.rule === 'average' && possible === 100 && top !== 100 && earned <= 105) {
-    // The level whose percentage is nearest. A teacher's conversion table only gives those values; anything in
-    // between (two standards averaged on one test) takes the closest.
-    return [...sys.levels].sort((a, b) => Math.abs(a.pct - earned) - Math.abs(b.pct - earned) || a.pct - b.pct)[0]?.label ?? null;
+  if (sys.rule === 'average' && possible > 0 && possible !== top && earned <= possible * 1.05) {
+    // World Language work is scored as levels, never as points: whatever it's out of (100 from a conversion table,
+    // or 46/50), it's the level whose percentage is nearest. Between two levels (two standards averaged on one
+    // test), the lower.
+    const p = (earned / possible) * 100;
+    return [...sys.levels].sort((a, b) => Math.abs(a.pct - p) - Math.abs(b.pct - p) || a.pct - b.pct)[0]?.label ?? null;
   }
   if (possible !== top || earned > top) return null;
   const v = Math.max(Math.min(...sys.levels.map(l => l.value)), Math.min(top, Math.round(earned)));
   return sys.levels.find(l => l.value === v)?.label ?? null;
 }
+/** A score as the student would say it: "ME, Meets" in World Language (never "90/100"), points otherwise. */
+export function scoreText(sys: SkillSystem | null, earned: number | null, possible: number | null): string {
+  const lv = sys && sys.rule !== 'bio' ? levelFromPoints(sys, earned, possible) : null;
+  return lv ? levelName(sys!, lv) : `${earned ?? '–'}/${possible ?? '–'}`;
+}
 export interface StandardResult { name: string; level: string | null; pct: number | null; scores: SkillScore[] }
 export interface SkillResult { percent: number | null; letter: string | null; partial: boolean; standards: StandardResult[]; explanation: string[]; next: string | null }
 
-/** A level's name for people: "3, Meets" in Bio, "Meeting" in World Language. */
-export const levelName = (sys: SkillSystem, label: string): string => { const l = sys.levels.find(x => x.label === label); return l?.name ? `${l.label}, ${l.name}` : label; };
+/** A level's name for people: "3, Meets" in Bio, "ME, Meets" in World Language. */
+export const levelName = (sys: SkillSystem, label: string): string => { const l = levelOf(sys, label); return l?.name ? `${l.label}, ${l.name}` : label; };
 
-const levelOf = (sys: SkillSystem, label: string) => sys.levels.find(l => l.label.toLowerCase() === String(label).trim().toLowerCase()) ?? null;
+/** A level however it's written: its label ("ME", "3"), its name ("Meets"), or an older spelling ("Meeting"). */
+export function levelOf(sys: SkillSystem, label: string): SkillLevel | null {
+  const t = String(label ?? '').trim().toLowerCase();
+  if (!t) return null;
+  return sys.levels.find(l => l.label.toLowerCase() === t) ?? sys.levels.find(l => l.name?.toLowerCase() === t || l.aliases?.some(a => a.toLowerCase() === t)) ?? null;
+}
+
+/**
+ * A level as teachers write it in a gradebook or feedback: Bio's codes ("ME", "EE (4)", "meets"), World Language's
+ * ("EE+", "AE+", "Meets", "Approaches+"). Null for anything else, so a number is never mistaken for one.
+ */
+export function levelFromCode(sys: SkillSystem, text: string): SkillLevel | null {
+  if (sys.key === 'bio') { const v = bioCode(text); return v == null ? null : sys.levels.find(l => l.value === v) ?? null; }
+  const t = text.trim().replace(/\s*\+\s*$/, '+').replace(/\s+/g, ' ');
+  if (!t || /^\d/.test(t)) return null;
+  return levelOf(sys, t);
+}
 
 /** Most common score; ties go to the one given most recently. */
 export function modeRecent(scores: { v: number; date: string | null }[]): number | null {
