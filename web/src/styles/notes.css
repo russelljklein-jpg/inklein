@@ -53,10 +53,20 @@ html[data-mode="dark"] .knote.tinted { background: color-mix(in oklab, var(--nc)
 .kn-title::placeholder { color: var(--ink-3); font-weight: 600; }
 .kn-body { padding: 4px 14px 6px; font-size: var(--t-sm); line-height: 1.55; overflow: hidden; min-height: 30px; }
 .kn-body::placeholder { color: var(--ink-3); }
+/* The rich note body (a contentEditable div, not a textarea): resize by dragging its corner like any other
+   resizable box, a scrollbar once it's past its own max-height, and its own placeholder since :placeholder-shown
+   doesn't apply to contentEditable. Bulleted/numbered lists keep a normal list's indent and marker. */
+.kn-body[contenteditable] { overflow: auto; resize: vertical; max-height: 60vh; border-radius: 6px; }
+.kn-body[contenteditable]:focus { background: color-mix(in oklab, var(--ink) 3%, transparent); }
+.kn-body[contenteditable]:empty:before { content: attr(data-placeholder); color: var(--ink-3); pointer-events: none; }
+.kn-body ul, .kn-body ol { margin: 4px 0; padding-left: 22px; }
+.kn-body li { margin: 2px 0; }
 /* Like a sticky note: an empty title (or an empty body under a title) only shows while you're in the note. */
 .knote:not(.compose):not(:focus-within) .kn-title:placeholder-shown { display: none; }
 .knote:not(.compose):not(:focus-within) .kn-title:placeholder-shown + .kn-body { padding-top: 12px; }
-.knote:not(.compose):not(:focus-within) .kn-title:not(:placeholder-shown) + .kn-body:placeholder-shown { display: none; }
+.knote:not(.compose):not(:focus-within) .kn-title:not(:placeholder-shown) + .kn-body:empty { display: none; }
+/* Collapsed: just the title and footer, so a long note doesn't crowd out the rest of the window. */
+.knote.collapsed .kn-title { padding-bottom: 12px; }
 .kn-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 4px 14px; flex-wrap: wrap; }
 .kn-when { font-size: 11.5px; color: var(--ink-3); }
 .kn-tools { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }

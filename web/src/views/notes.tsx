@@ -38,6 +38,12 @@ export const showNote = (id: string) => { notesOpen.value = true; focusNote.valu
 const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 const sorted = (list: Note[]) => [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated_at.localeCompare(a.updated_at));
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const stripCache = document.createElement('div');
+/** A note's body is kept as rich HTML (lists included); plain text out of it for search and previews. */
+export function textOf(html: string): string {
+  stripCache.innerHTML = html;
+  return (stripCache.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
 
 export async function deleteNote(n: Note) {
   drop(notes, n.id);
@@ -84,57 +90,81 @@ function useGrow(ref: { current: HTMLTextAreaElement | null }) {
   }, []);
 }
 
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** An older note's body was saved as plain text; show it the same way in the rich body (one <br> per line). */
+const asBodyHtml = (body: string) => (/<[a-z][\s\S]*>/i.test(body) ? body : escapeHtml(body).split('\n').map(l => l || '<br>').join('<br>'));
+
 // ---------- one note, editable in place ----------
 function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean }) {
   const [title, setTitle] = useState(n.title);
-  const [body, setBody] = useState(n.body);
   const editingRef = useRef(false);
   const timer = useRef(0);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
-  // Take the server's copy unless the student is mid-edit, so a save coming back never moves the cursor.
-  useEffect(() => { if (!editingRef.current) { setTitle(n.title); setBody(n.body); } }, [n.title, n.body]);
-  useLayoutEffect(() => grow(bodyRef.current), [body]);
-  useGrow(bodyRef);
+  const bodyHtml = useRef(n.body);
+  // Take the server's copy unless the student is mid-edit, so a save coming back never moves the cursor
+  // (and never clobbers the rich text mid-keystroke, which replacing innerHTML on every render would do).
+  useEffect(() => {
+    if (editingRef.current) return;
+    setTitle(n.title);
+    bodyHtml.current = n.body;
+    if (bodyRef.current) bodyRef.current.innerHTML = asBodyHtml(n.body);
+  }, [n.title, n.body]);
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.innerHTML = asBodyHtml(n.body); }, []);
   useEffect(() => {
     if (focusNote.value !== n.id) return;
     focusNote.value = null;
+    if (n.collapsed) patchNote(n, { collapsed: false });
     root.current?.scrollIntoView({ block: 'nearest' });
     bodyRef.current?.focus();
   }, [focusNote.value]);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const save = (t: string, b: string) => {
+  const save = (t: string, html: string) => {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       const cur = notes.value.find(x => x.id === n.id);
-      if (cur && (cur.title !== t.trim() || cur.body !== b)) patchNote(cur, { title: t.trim(), body: b });
+      if (cur && (cur.title !== t.trim() || cur.body !== html)) patchNote(cur, { title: t.trim(), body: html });
     }, 450);
   };
   const flush = () => {
     editingRef.current = false;
     clearTimeout(timer.current);
     const cur = notes.value.find(x => x.id === n.id);
-    if (cur && (cur.title !== title.trim() || cur.body !== body)) patchNote(cur, { title: title.trim(), body });
+    if (cur && (cur.title !== title.trim() || cur.body !== bodyHtml.current)) patchNote(cur, { title: title.trim(), body: bodyHtml.current });
+  };
+  const onBodyInput = () => {
+    const html = bodyRef.current?.innerHTML ?? '';
+    bodyHtml.current = html;
+    save(title, html);
+  };
+  const list = (kind: 'insertUnorderedList' | 'insertOrderedList') => {
+    bodyRef.current?.focus();
+    document.execCommand(kind);
+    onBodyInput();
   };
   const c = n.course_id ? courseById.value.get(n.course_id) : null;
   const f = showFolder && n.folder_id ? folders.value.find(x => x.id === n.folder_id) : null;
   const hex = hexOf(n.color);
+  const empty = !n.title && !textOf(n.body);
   return (
-    <article ref={root} class={'knote' + (hex ? ' tinted' : '')} data-title={n.title} style={hex ? { '--nc': hex } : undefined}
+    <article ref={root} class={'knote' + (hex ? ' tinted' : '') + (n.collapsed ? ' collapsed' : '')} data-title={n.title} data-empty={empty || undefined} style={hex ? { '--nc': hex } : undefined}
       onFocusIn={() => (editingRef.current = true)} onFocusOut={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) flush(); }}>
       <input class="kn-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
-        onInput={e => { const v = (e.target as HTMLInputElement).value; setTitle(v); save(v, body); }}
+        onInput={e => { const v = (e.target as HTMLInputElement).value; setTitle(v); save(v, bodyHtml.current); }}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bodyRef.current?.focus(); } }} />
-      <textarea ref={bodyRef} class="kn-body" rows={1} value={body} placeholder="Note" aria-label={`Note${n.title ? ': ' + n.title : ''}`}
-        onInput={e => { const el = e.target as HTMLTextAreaElement; setBody(el.value); grow(el); save(title, el.value); }} />
+      {!n.collapsed && <div ref={bodyRef} class="kn-body" contentEditable data-placeholder="Note" role="textbox" aria-multiline="true"
+        aria-label={`Note${n.title ? ': ' + n.title : ''}`} onInput={onBodyInput} />}
       <footer class="kn-foot">
         {c && <span class="note-tag" style={{ '--c': courseColor(c.id) }}>{courseShort(c)}</span>}
         {f && <a class="note-tag folder" href={href('/notes/' + f.id)}><Icon name="folder" />{f.name}</a>}
         <span class="kn-when">{ago(n.updated_at, now.value)}</span>
         <span class="grow" />
         <span class="kn-tools">
+          {!n.collapsed && <button class="kn-btn" aria-label="Bulleted list" title="Bulleted list" onMouseDown={e => e.preventDefault()} onClick={() => list('insertUnorderedList')}><Icon name="list" /></button>}
+          {!n.collapsed && <button class="kn-btn" aria-label="Numbered list" title="Numbered list" onMouseDown={e => e.preventDefault()} onClick={() => list('insertOrderedList')}><Icon name="listnum" /></button>}
           <button class={'kn-btn' + (n.pinned ? ' on' : '')} aria-pressed={n.pinned} aria-label={n.pinned ? 'Unpin' : 'Pin to the top'} title={n.pinned ? 'Unpin' : 'Pin'} onClick={() => patchNote(n, { pinned: !n.pinned })}><Icon name="pin" /></button>
           <button class="kn-btn" aria-label="Color" title="Color" onClick={e => openMenu(e, colorMenu(n))}><Icon name="palette" /></button>
+          <button class="kn-btn" aria-pressed={n.collapsed} aria-label={n.collapsed ? 'Expand' : 'Collapse'} title={n.collapsed ? 'Expand' : 'Collapse'} onClick={() => patchNote(n, { collapsed: !n.collapsed })}><Icon name={n.collapsed ? 'down' : 'up'} /></button>
           <button class="kn-btn" aria-label={`More for ${n.title || 'note'}`} title="More" onClick={e => openMenu(e, noteMenu(n))}><Icon name="more" /></button>
         </span>
       </footer>
@@ -196,7 +226,7 @@ export function NotesWindow() {
   const [wide, setWide] = useState(false);
   if (!notesOpen.value) return null;
   const words = norm(q).split(/\s+/).filter(Boolean);
-  const hit = (n: Note) => { const h = norm(`${n.title} ${n.body} ${courseShort(courseById.value.get(n.course_id ?? ''))}`); return words.every(w => h.includes(w)); };
+  const hit = (n: Note) => { const h = norm(`${n.title} ${textOf(n.body)} ${courseShort(courseById.value.get(n.course_id ?? ''))}`); return words.every(w => h.includes(w)); };
   const list = sorted(notes.value.filter(n => (!folder || n.folder_id === folder) && hit(n)));
   const pinned = list.filter(n => n.pinned), rest = list.filter(n => !n.pinned);
   const usedFolders = folders.value.filter(f => notes.value.some(n => n.folder_id === f.id)).sort((a, b) => a.name.localeCompare(b.name));

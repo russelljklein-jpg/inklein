@@ -151,7 +151,7 @@ export interface Folder { id: string; user_id: string; name: string; course_id: 
 /** A class's weekly meeting. weekday 0 = Monday; minutes after midnight, local. */
 export interface ClassMeeting { id: string; user_id: string; course_id: string; weekday: number; start_min: number; end_min: number; source: 'calendar' | 'student'; created_at: string }
 export type NoteColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple' | 'orange' | 'gray';
-export interface Note { id: string; user_id: string; title: string; body: string; color: NoteColor | null; folder_id: string | null; course_id: string | null; pinned: boolean; created_at: string; updated_at: string }
+export interface Note { id: string; user_id: string; title: string; body: string; color: NoteColor | null; folder_id: string | null; course_id: string | null; pinned: boolean; collapsed: boolean; created_at: string; updated_at: string }
 /** A student's own background photo. The snapshot carries only the small preview; the full photo loads when it's used. */
 export interface UserPhoto { id: string; user_id: string; label: string; thumb: string; data?: string; created_at: string }
 

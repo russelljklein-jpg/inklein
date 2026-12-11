@@ -191,7 +191,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     work(his, 'Reading questions ch. 15', { at: at(1) }, { kind: 'reading', category_id: hn.id, est_minutes: 35 }, { state: 'ungraded', points_possible: 10 });
     const dbq = { id: id(), user_id: uid, name: 'Gilded Age DBQ', course_id: his.id, created_at: iso(now - 3 * D), updated_at: iso(now) };
     s.folders.push(dbq);
-    const note = (title: string, body: string, more: Partial<Note> = {}) => { s.notes!.push({ id: id(), user_id: uid, title, body, color: null, folder_id: null, course_id: null, pinned: false, created_at: iso(now - 2 * D), updated_at: iso(now - 2 * D), ...more }); };
+    const note = (title: string, body: string, more: Partial<Note> = {}) => { s.notes!.push({ id: id(), user_id: uid, title, body, color: null, folder_id: null, course_id: null, pinned: false, collapsed: false, created_at: iso(now - 2 * D), updated_at: iso(now - 2 * D), ...more }); };
     s.notes = [];
     note('Thesis ideas', 'Railroads as the engine of consolidation\nLabor unrest vs. "self-made" myth\nAsk Dr. Reyes if political cartoons count as a source', { folder_id: dbq.id, course_id: his.id, color: 'yellow', updated_at: iso(now - 3 * 36e5) });
     note('Sources to find', 'Carnegie, "Wealth" (1889)\nHow the Other Half Lives photos\nPullman strike coverage', { folder_id: dbq.id, course_id: his.id });
