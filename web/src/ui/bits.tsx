@@ -1,12 +1,22 @@
 /** Small pieces with character: the photo header, the workload meter, priority bars. */
 import type { ComponentChildren } from 'preact';
 import type { Load } from '@core/priority';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { isDecoded, photoFor, type Page } from '../lib/look';
 import { mins } from '../lib/format';
 
+/**
+ * Whether the app bar can sit transparent over a photo right now. Set by whichever Hero is actually on screen
+ * (not guessed from the route), so a screen with no photo header always gets a bar that matches the page,
+ * instead of each route needing its own hardcoded exception.
+ */
 export function Hero({ page, title, sub, narrow, children }: { page: Page; title: ComponentChildren; sub?: ComponentChildren; narrow?: boolean; children?: ComponentChildren }) {
   const ph = photoFor(page);
+  useEffect(() => {
+    if (!ph) return;
+    document.documentElement.classList.add('has-hero-photo');
+    return () => document.documentElement.classList.remove('has-hero-photo');
+  }, [!!ph]);
   // A photo already decoded paints with the page. One that isn't waits invisibly, then fades in once, instead of drawing in strips.
   const [ready, setReady] = useState(() => !ph || isDecoded(ph.src));
   return (

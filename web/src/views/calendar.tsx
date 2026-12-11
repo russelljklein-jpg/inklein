@@ -153,6 +153,8 @@ function DueMark({ a, top: y, z }: { a: Assignment; top: number; z: string }) {
 
 function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: number) => void; onEdit: (s: Session) => void }) {
   const t = today.value, z = tz.value, HOUR = 48;
+  // One line of event title (11.5px/1.25) plus its box's own top+bottom padding, rounded up a touch for safety.
+  const EV_MIN_H = 22;
   const top = (ms: number, day: string) => ((ms - +zonedTime(day, 0, z)) / 36e5 - H0) * HOUR;
   const drag = useRef<{ id: string; y0: number; x0: number; start: number; end: number; mode: 'move' | 'size'; moved: boolean; el: HTMLElement; colW: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -171,7 +173,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
     if (Math.abs(dy) > 4 || Math.abs(dx) > 4) { d.moved = true; d.el.classList.add('dragging'); }
     const q = Math.round(dy / (HOUR / 4)) * 15 * 6e4, dd = d.mode === 'move' && days.length > 1 ? Math.round(dx / d.colW) : 0;
     if (d.mode === 'move') { d.el.style.transform = `translate(${dd * d.colW}px, ${(q / 36e5) * HOUR}px)`; d.el.dataset.time = `${clock(d.start + q, z)}–${clock(d.end + q, z)}`; }
-    else { d.el.style.height = Math.max(HOUR / 4, ((d.end - d.start + q) / 36e5) * HOUR - 2) + 'px'; d.el.dataset.time = `${clock(d.start, z)}–${clock(Math.max(d.start + 9e5, d.end + q), z)}`; }
+    else { d.el.style.height = Math.max(EV_MIN_H, ((d.end - d.start + q) / 36e5) * HOUR - 2) + 'px'; d.el.dataset.time = `${clock(d.start, z)}–${clock(Math.max(d.start + 9e5, d.end + q), z)}`; }
   };
   const onUp = (e: PointerEvent, b: Block) => {
     const d = drag.current; drag.current = null; if (!d) return;
@@ -214,7 +216,10 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
           <div key={day} class={'cal-col' + (day === t ? ' today' : '')} style={{ height: (H1 - H0) * HOUR }}
             onClick={e => { if ((e.target as HTMLElement).closest('.ev')) return; const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const m = Math.floor(((e.clientY - r.top) / HOUR) * 4) * 15 + H0 * 60; onNew(+zonedTime(day, m, tz.value)); }}>
             {blocksFor(day).map(b => {
-              const y = top(b.start, day), h = Math.max(HOUR / 4, ((b.end - b.start) / 36e5) * HOUR - 2);
+              // Never shorter than one full line of its own text can need, however brief the event is, so the
+              // title is never cut off mid-letter; a sub-20-minute event just renders a taller box than its
+              // true span and truncates its title with an ellipsis instead.
+              const y = top(b.start, day), h = Math.max(EV_MIN_H, ((b.end - b.start) / 36e5) * HOUR - 2);
               if (y + h < 0 || y > (H1 - H0) * HOUR) return null;
               const w = 100 / (b.cols ?? 1), style = { top: Math.max(0, y), height: h, left: `calc(${(b.col ?? 0) * w}% + 2px)`, width: `calc(${w}% - 4px)`, right: 'auto', '--c': b.color };
               if (b.kind === 'google') return <div key={b.id} class="ev google" style={style} title={`${b.title}: from Google Calendar`} onClick={e => googleMenu(e, b.ref as CalEvent)}><b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}</small>}</div>;

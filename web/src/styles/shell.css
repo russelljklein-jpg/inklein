@@ -73,9 +73,12 @@ html[data-look="classic"] .hero-photo img { filter: grayscale(1) contrast(1.05);
 html[data-look="classic"] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(20, 8, 12, .12) 0%, rgba(20, 8, 12, .26) 45%, color-mix(in oklab, var(--accent) 86%, black) 100%); }
 html[data-look="classic"] .hero .sub, html[data-look="classic"] .hero .updated { color: rgba(255, 255, 255, .84); }
 html[data-look="classic"] .hero .summary .bad { color: #fff; background: #b3253b; padding: 0 6px; border-radius: 4px; }
-html[data-look="classic"] .appbar:not(.scrolled):not(.solid), html[data-look="glass"] .appbar:not(.scrolled):not(.solid) { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; color: #fff; --logo-cap: currentColor; }
-html[data-look="classic"] .appbar:not(.scrolled):not(.solid) .mark svg, html[data-look="glass"] .appbar:not(.scrolled):not(.solid) .mark svg { color: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
-html[data-look="classic"] .appbar:not(.scrolled):not(.solid) .mark span, html[data-look="glass"] .appbar:not(.scrolled):not(.solid) .mark span { text-shadow: 0 1px 6px rgba(0, 0, 0, .35); }
+/* Transparent-over-photo only applies while a hero photo is actually on screen (set by Hero in ui/bits.tsx).
+   A screen with no photo (photo preference off, or a page with no hero at all) always keeps the normal bar,
+   instead of relying on a per-route guess that misses pages and shows white-on-white or a stray accent color. */
+html.has-hero-photo[data-look="classic"] .appbar:not(.scrolled), html.has-hero-photo[data-look="glass"] .appbar:not(.scrolled) { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; color: #fff; --logo-cap: currentColor; }
+html.has-hero-photo[data-look="classic"] .appbar:not(.scrolled) .mark svg, html.has-hero-photo[data-look="glass"] .appbar:not(.scrolled) .mark svg { color: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .35)); }
+html.has-hero-photo[data-look="classic"] .appbar:not(.scrolled) .mark span, html.has-hero-photo[data-look="glass"] .appbar:not(.scrolled) .mark span { text-shadow: 0 1px 6px rgba(0, 0, 0, .35); }
 
 /* Glass: the photo in full color, melting into a frosted page; the same photo glows behind everything. */
 html[data-look="glass"] .backdrop { display: block; background: var(--photo-s) center / cover; filter: blur(34px) saturate(1.6); transform: scale(1.15); transition: background-image .6s; }

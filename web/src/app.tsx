@@ -156,7 +156,7 @@ function Shell() {
   return (
     <div class="shell">
       <div class="backdrop" aria-hidden="true" />
-      <header class={'appbar' + (scrolled ? ' scrolled' : '') + ((r.parts[0] === 'grades' && r.parts[1]) || r.parts[0] === 'admin' ? ' solid' : '')}>
+      <header class={'appbar' + (scrolled ? ' scrolled' : '')}>
         <a class="mark" href="#/" aria-label="Inklein, go to Today"><Wordmark /><Mark small /></a>
         <span class="where" aria-hidden="true">{title}</span>
         <NotesButton />
