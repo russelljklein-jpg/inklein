@@ -251,13 +251,15 @@ async def main():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(800)
       await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text="Check the teacher's gradebook now").click()
-      await expect(pg.locator('.modal .pick').first).to_be_visible()
-      await expect(pg.locator('.modal .pick', has_text='Oral presentation').locator('.badge')).to_have_text('New')
-      await pg.locator('.modal-foot button', has_text='Save').click()
-      await expect(pg.locator('.toast', has_text='from the sheet')).to_be_visible()
-      await expect(pg.locator('tr', has_text='Oral presentation')).to_be_visible()
-    await step("check the teacher's Google Sheet and save new grades", sheet())
+      # Nothing to press: a linked gradebook is read on its own, right away and on every sync.
+      await expect(pg.locator('.menu button', has_text="Check the teacher's gradebook now")).to_have_count(0)
+      await pg.keyboard.press('Escape')
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      await pg.locator('button.updated').click(); await pg.wait_for_timeout(1500)
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
+      await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(800)
+      await expect(pg.locator('.docs-line')).to_contain_text('gradebook read')
+    await step("the teacher's Google Sheet is read on every sync, with no button", sheet())
 
     async def admin():
       await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(300)

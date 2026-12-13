@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, syncNow, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, type Setup } from '../lib/derive';
@@ -18,7 +18,6 @@ import { similarity } from '@core/work';
 import { levelOf, SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
 import { googleFileOf, parseGrades, type Pasted } from '../lib/paste';
 import { publishedCsvOf } from '@core/paste';
-import { GradebookCheck } from './docs';
 import { CourseDocs, DocsLine } from './coursedocs';
 import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
@@ -88,7 +87,6 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [reading, setReading] = useState(false);
-  const [checking, setChecking] = useState(false);
   // Which grading period the breakdown below shows: the current one unless the student picks another ('all' = the whole year).
   const [view, setView] = useState<string | null>(null);
   if (!c || !g) return <Empty title="Class not found" />;
@@ -111,8 +109,14 @@ function ClassGrade({ courseId }: { courseId: string }) {
     { label: 'Course documents', icon: 'doc', run: () => setReading(true) },
     { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
     ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
-    ...(gb && (googleFileOf(gb) || publishedCsvOf(gb)) ? [{ label: 'Check the teacher\'s gradebook now', icon: 'sync', run: () => setChecking(true) }] : []),
-    { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => { const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save'); if (u !== null) updateCourse(c.id, { gradebook_url: /^https?:\/\//i.test(u) ? u : null, gradebook_source: u ? 'student' : null, gradebook_title: null }); } },
+    // A linked gradebook is read right away and on every sync after: there's nothing to press.
+    { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => {
+      const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save');
+      if (u === null) return;
+      const url = /^https?:\/\//i.test(u) ? u.trim() : null;
+      await updateCourse(c.id, { gradebook_url: url, gradebook_source: url ? 'student' : null, gradebook_title: null, gradebook_checked_at: null, gradebook_summary: null });
+      if (url && (googleFileOf(url) || publishedCsvOf(url))) { toast('Reading the gradebook…'); await syncNow(); }
+    } },
     ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
   return (
@@ -183,7 +187,6 @@ function ClassGrade({ courseId }: { courseId: string }) {
       {adding && (g.skills ? <AddScores courseId={courseId} onClose={() => setAdding(false)} /> : <AddGrade courseId={courseId} onClose={() => setAdding(false)} />)}
       {pasting && <PasteGrades courseId={courseId} onClose={() => setPasting(false)} />}
       {reading && <CourseDocs courseId={courseId} onClose={() => setReading(false)} onAdjust={() => { setReading(false); setPolicyOpen(true); }} />}
-      {checking && <GradebookCheck courseId={courseId} onClose={() => setChecking(false)} />}
     </div>
   );
 }
@@ -594,24 +597,26 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
         {result.standards.map(s => (
           <div key={s.name} class="card std" style={{ '--c': courseColor(courseId) }}>
             <div class="std-head">
-              <span class="grow"><b>{s.name}</b><small>{s.scores.length ? `${s.scores.length} score${s.scores.length === 1 ? '' : 's'}${system.rule === 'bio' ? ', most common counts' : ', averaged'}` : 'No scores yet'}{(upcoming.get(s.name)?.length ?? 0) > 0 ? ` · ${upcoming.get(s.name)!.length} coming` : ''}</small></span>
+              <span class="grow"><b>{s.name}</b><small>{s.scores.length ? `${s.scores.length} score${s.scores.length === 1 ? '' : 's'}${s.scores.every(x => x.from === 'gradebook') ? ' from the gradebook' : ''}${system.rule === 'bio' ? ', most common counts' : ', averaged'}` : 'No scores yet'}{(upcoming.get(s.name)?.length ?? 0) > 0 ? ` · ${upcoming.get(s.name)!.length} coming` : ''}</small></span>
               {s.pct != null && <span class={'lv big ' + (system.rule === 'bio' ? levelTone(system, s.level!) : s.pct >= 95 ? 'top' : s.pct >= 88 ? 'ok' : s.pct >= 78 ? 'mid' : 'low')}>{system.rule === 'bio' ? s.level : `${fmt(s.pct, 0)}%`}</span>}
             </div>
+            {s.scores.length > 0 && <ul class="std-list">{s.scores.map(x => (
+              <li key={x.id}>
+                <span class="grow">{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
+                  {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' ? <small class="faint"> · from its grade</small> : x.from === 'gradebook' ? <small class="faint"> · gradebook</small> : null}</span>
+                <span class={'lv ' + levelTone(system, x.level)} title={levelOf(system, x.level)?.name}>{levelOf(system, x.level)?.label ?? x.level}</span>
+                {/* The teacher's own score stays as the gradebook has it: it changes or goes when the teacher changes it there. */}
+                {x.from === 'gradebook' ? <span class="iconbtn sm" aria-hidden="true" />
+                  : x.from !== 'grade' ? <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>
+                  : x.assignmentId && <button class="iconbtn sm" aria-label={`${x.title} doesn't count`} title="Doesn't count" onClick={() => { const a = assignments.value.find(y => y.id === x.assignmentId); if (a) setCounts(a, false); }}><Icon name="close" /></button>}
+              </li>
+            ))}</ul>}
             {(upcoming.get(s.name)?.length ?? 0) > 0 && <ul class="std-list std-next" aria-label={`${s.name}: not graded yet`}>{upcoming.get(s.name)!.map(a => (
               <li key={a.id}>
                 <span class="grow"><button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>
                   {due(a) && <small> {due(a)}</small>}{state(a) && <small class="faint"> · {state(a)}</small>}</span>
                 <span class="lv none" title="Not graded yet">–</span>
                 <button class="iconbtn sm" aria-label={`${a.title} doesn't count`} title="Doesn't count" onClick={() => setCounts(a, false)}><Icon name="close" /></button>
-              </li>
-            ))}</ul>}
-            {s.scores.length > 0 && <ul class="std-list">{s.scores.map(x => (
-              <li key={x.id}>
-                <span class="grow">{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
-                  {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' && <small class="faint"> · from its grade</small>}</span>
-                <span class={'lv ' + levelTone(system, x.level)} title={levelOf(system, x.level)?.name}>{levelOf(system, x.level)?.label ?? x.level}</span>
-                {x.from !== 'grade' ? <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>
-                  : x.assignmentId && <button class="iconbtn sm" aria-label={`${x.title} doesn't count`} title="Doesn't count" onClick={() => { const a = assignments.value.find(y => y.id === x.assignmentId); if (a) setCounts(a, false); }}><Icon name="close" /></button>}
               </li>
             ))}</ul>}
           </div>

@@ -56,8 +56,8 @@ export function suggestSystem(courseName: string): SystemKey | null {
 
 export interface SkillScore {
   id: string; standard: string; level: string; title: string; date: string | null; assignmentId: string | null;
-  /** Where it came from: the student's own entry, or read from a grade (Classroom's or the teacher's gradebook). */
-  from?: 'student' | 'grade';
+  /** Where it came from: the student's own entry, a score in the teacher's standards gradebook, or read from a grade. */
+  from?: 'student' | 'gradebook' | 'grade';
 }
 
 /** Words in a title or category that say which standard an assessment scores (English and the class's language). */
@@ -216,11 +216,18 @@ export function letterMid(letter: string, scale: ScaleRow[]): number | null {
 const ORDER = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'F'];
 const better = (a: string | null, b: string | null) => (a ? ORDER.indexOf(a) : 99) < (b ? ORDER.indexOf(b) : 99);
 
-export function skillGrade(sys: SkillSystem, scores: SkillScore[], scale: ScaleRow[]): SkillResult {
+/** What the teacher's gradebook itself says: each standard's level, and the letter. The grade follows it. */
+export interface OfficialSkills { levels: Record<string, string>; letter: string | null; from: string }
+
+export function skillGrade(sys: SkillSystem, scores: SkillScore[], scale: ScaleRow[], official?: OfficialSkills | null): SkillResult {
   const known = scores.filter(s => sys.standards.includes(s.standard) && levelOf(sys, s.level));
   const byDate = (a: SkillScore, b: SkillScore) => (b.date ?? '').localeCompare(a.date ?? '');
+  const said = (name: string) => (official?.levels[name] && levelOf(sys, official.levels[name])) || null;
   const standards: StandardResult[] = sys.standards.map(name => {
     const mine = known.filter(s => s.standard === name).sort(byDate);
+    // The gradebook's own level for a standard is the one that counts.
+    const o = sys.rule === 'bio' ? said(name) : null;
+    if (o) return { name, level: o.label, pct: o.pct, scores: mine };
     if (!mine.length) return { name, level: null, pct: null, scores: [] };
     if (sys.rule === 'bio') {
       const v = modeRecent(mine.map(s => ({ v: levelOf(sys, s.level)!.value, date: s.date })));
@@ -238,10 +245,11 @@ export function skillGrade(sys: SkillSystem, scores: SkillScore[], scale: ScaleR
     explanation.push('No standard has a score yet.');
   } else if (sys.rule === 'bio') {
     const levels = scored.map(s => Number(s.level));
-    letter = bioLetter(levels);
+    letter = (official?.letter && ORDER.includes(official.letter) ? official.letter : null) ?? bioLetter(levels);
     percent = letter ? letterMid(letter, scale) : null;
     const c = (x: number) => levels.filter(y => y === x).length;
-    explanation.push(`Each standard counts as its most common score: ${scored.map(s => `${s.name} ${s.level}`).join(', ')}.`);
+    if (official) explanation.push(`From ${official.from}: ${scored.map(s => `${s.name} ${s.level}`).join(', ')}${official.letter ? `, ${official.letter}` : ''}.`);
+    else explanation.push(`Each standard counts as its most common score: ${scored.map(s => `${s.name} ${s.level}`).join(', ')}.`);
     explanation.push(`${c(4)} at 4, ${c(3)} at 3, ${c(2)} at 2, ${c(1)} at 1 gives ${letter}. With no 1s or 2s it's an A- (A with three or more 4s); each 2 or 1 brings it down.`);
     if (percent != null) explanation.push(`For your GPA and averages it counts as ${fmt(percent)}%, the middle of the ${letter} range.`);
     // The smallest single change that raises the letter, and how far that standard could take it.

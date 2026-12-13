@@ -103,7 +103,9 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
         return { url: `#${back}${back.includes('?') ? '&' : '?'}connected=${b.service}` } as T;
       }
       if (name === 'google' && path === '/disconnect') { const i = snap.integrations.find(x => x.service === b.service); if (i) i.status = 'disconnected'; return { ok: true } as T; }
-      if (name === 'sync') { for (const i of snap.integrations) if (i.status === 'connected') i.last_success_at = iso(Date.now()); snap.runs.unshift({ id: id(), service: 'classroom', trigger: 'manual', status: 'ok', started_at: iso(Date.now()), finished_at: iso(Date.now()), stats: { created: 0 }, error: null }); return { classroom: { status: 'ok' } } as T; }
+      if (name === 'sync') { for (const i of snap.integrations) if (i.status === 'connected') i.last_success_at = iso(Date.now());
+        // Every linked Google Sheet gradebook is read on every sync.
+        for (const c of snap.courses) if (c.gradebook_url && /docs\.google\.com/.test(c.gradebook_url)) c.gradebook_checked_at = iso(Date.now()); snap.runs.unshift({ id: id(), service: 'classroom', trigger: 'manual', status: 'ok', started_at: iso(Date.now()), finished_at: iso(Date.now()), stats: { created: 0 }, error: null }); return { classroom: { status: 'ok' } } as T; }
       if (name === 'calendar' && path === '/push') return { created: snap.sessions.length, updated: 0, deleted: 0 } as T;
       if (name === 'calendar' && path === '/refresh') return { calendars: snap.calendars.length, events: snap.events.length } as T;
       if (name === 'account' && path === '/export') return structuredClone(snap) as T;

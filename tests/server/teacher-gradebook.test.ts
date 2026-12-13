@@ -1,5 +1,6 @@
 // Teachers' gradebooks: found in the class, read on sync, grades filled in (fake Google, real Postgres; `npm run test:db` first).
 import postgres from 'postgres';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, fakeDocsApis, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
@@ -24,6 +25,10 @@ const MY_COPY = '1LatinMyCopyOfGradeTrackerxxxx';
 const MY_COPY_CSV = 'Assignment,Score,Out of\nDeclension quiz,9,10\nTranslation 4,18,20\n';
 const PUBLISHED = 'Name,Essay 1,Essay 2,Reading quiz\nOut of,100,100,10\nSam Student,88,91,9\nJo Adams,70,75,6\n';
 
+// A Bio teacher's standards gradebook: a column per standard score under Skill 1-4, then the teacher's summary.
+const STD_SHEET = '1BioStandardsGradebookxxxxxxxxx';
+let stdCsv = readFileSync(new URL('./fixtures/bio-gradebook.csv', import.meta.url), 'utf8').replaceAll('Klein, Russell', 'Student, Sam');
+
 const g = new FakeGoogle();
 const base = g.fetch;
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -38,7 +43,8 @@ g.fetch = async (input, init = {}) => {
   const api = fakeDocsApis({ [SHEET]: { name: 'Period 3 Grades', mimeType: 'application/vnd.google-apps.spreadsheet', text: csv, modifiedTime: '1' },
     [CLASS_SHEET]: { name: 'Untitled spreadsheet', mimeType: 'application/vnd.google-apps.spreadsheet', text: CLASS_CSV, modifiedTime: '1' },
     [ASSIGNED_SHEET]: { name: 'Physics P2', mimeType: 'application/vnd.google-apps.spreadsheet', text: ASSIGNED_CSV, modifiedTime: '1' },
-    [MY_COPY]: { name: 'Sam Student - Grade tracker', mimeType: 'application/vnd.google-apps.spreadsheet', text: MY_COPY_CSV, modifiedTime: '1' } }, input);
+    [MY_COPY]: { name: 'Sam Student - Grade tracker', mimeType: 'application/vnd.google-apps.spreadsheet', text: MY_COPY_CSV, modifiedTime: '1' },
+    [STD_SHEET]: { name: 'Accelerated Bio Gradebook', mimeType: 'application/vnd.google-apps.spreadsheet', text: stdCsv, modifiedTime: '1' } }, input);
   if (api) return api;
   return base(input, init);
 };
@@ -84,7 +90,7 @@ describe('teacher gradebooks', () => {
     expect((await q`select count(*)::int as n from assignments where user_id = ${U} and title = 'Field trip form'`)[0].n).toBe(1);
   });
 
-  it("never overwrites the student's own grade, and Classroom's grade replaces the sheet's", async () => {
+  it("never overwrites the student's own grade, and the sheet's grade wins over Classroom's", async () => {
     const lab = (await q`select id from assignments where user_id = ${U} and title = 'Lab 1: Enzymes'`)[0].id;
     await q`update grades set points_earned = 20, source = 'student' where assignment_id = ${lab}`;
     csv = 'Assignment,Score,Out of\nLab 1: Enzymes,17,20\nQuiz 2,8,10\n';
@@ -94,7 +100,9 @@ describe('teacher gradebooks', () => {
     expect(await grade('Quiz 2')).toEqual({ e: 8, p: 10, source: 'gradebook' });
     g.subs.set('bio', [{ id: 's2', courseWorkId: 'b2', state: 'RETURNED', assignedGrade: 10 }] as never);
     await syncClassroom(sql, U, 'scheduled', g.deps());
-    expect(await grade('Quiz 2')).toMatchObject({ e: 10, p: 10 });
+    // Classroom says 10; the teacher's gradebook says 8, and the gradebook is what counts.
+    expect(await grade('Quiz 2')).toMatchObject({ e: 8, p: 10, source: 'gradebook' });
+    expect((await q`select classroom_earned::float as c from grades g join assignments a on a.id = g.assignment_id where a.user_id = ${U} and a.title = 'Quiz 2'`)[0].c).toBe(10);
   });
 
   it('finds a whole-class grade sheet by what is in it, and fills in only this student\'s own grades', async () => {
@@ -204,5 +212,44 @@ describe('teacher gradebooks', () => {
     // (Field trip form went too: this sheet doesn't list it any more.)
     expect((await q`select title, body from notifications where user_id = ${U} and dedupe_key like 'gradebook:removed:%' order by created_at desc limit 1`)[0])
       .toEqual({ title: 'A grade was taken out of the gradebook: Biology', body: 'Microscope Lab- Classifying Cells [3.4, 4.3]. Inklein took it out too.' });
+  });
+  it('a Bio standards gradebook: every score the teacher entered, on its standard and its work, and the grade the gradebook gives', async () => {
+    g.courses.push({ id: 'abio', name: 'E- Accelerated Biology' });
+    g.works.set('abio', [work('abio', 'a1', 'Microscope Lab- Classifying Cells [3.4, 4.3]', { maxPoints: 8 }), work('abio', 'a2', 'Classification Project (1.1, 4.2)', { maxPoints: 8 }),
+      work('abio', 'a3', 'Individual Model and Explanation [2.1]', { maxPoints: 4 })]);
+    await syncClassroom(sql, U, 'manual', g.deps());
+    const ab = await cid('abio');
+    await q`insert into grading_policies (course_id, user_id, method, skill_system, source) values (${ab}, ${U}, 'skills', 'bio', 'document')
+      on conflict (course_id) do update set method = 'skills', skill_system = 'bio'`;
+    await q`update courses set gradebook_url = ${`https://docs.google.com/spreadsheets/d/${STD_SHEET}/edit?gid=0`}, gradebook_checked_at = null where id = ${ab}`;
+    // What an older reading of this sheet added as whole assignments goes.
+    await q`insert into assignments (user_id, course_id, source, source_id, title, status) values (${U}, ${ab}, 'gradebook', 'gb:skill-1-collaboration', 'Skill 1: Collaboration', 'done')`;
+    await checkGradebooks(sql, U, g.deps());
+    const scores = async () => (await q`select s.standard, s.level, a.title as work, a.source from skill_scores s join assignments a on a.id = s.assignment_id
+      where s.course_id = ${ab} and s.source = 'gradebook' order by s.source_key`).map(r => `${r.standard} ${r.level} ${r.work} (${r.source})`);
+    const all = await scores();
+    expect(all).toHaveLength(16);
+    expect(all).toEqual(expect.arrayContaining([
+      'Investigation 4 Microscope Lab- Classifying Cells [3.4, 4.3] (classroom)', 'Data Analysis 3 Microscope Lab- Classifying Cells [3.4, 4.3] (classroom)',
+      'Data Analysis 3 Classification Project (1.1, 4.2) (classroom)', 'Problem Solving 4 Individual Model and Explanation [2.1] (classroom)',
+      'Collaboration 4 Reflection on LC #2 (gradebook)', 'Problem Solving 2 Microscope Plan (gradebook)', 'Investigation 3 Learning Check 3 (gradebook)',
+    ]));
+    // "Learning Check 3" (Problem Solving) and "Learning Check #3" (Investigation) are one piece of work.
+    expect((await q`select title from assignments where course_id = ${ab} and source = 'gradebook' and not hidden`).map(r => r.title).sort())
+      .toEqual(['Class Discussion #1', 'Group Presentation', 'Learning Check #2', 'Learning Check #4', 'Learning Check 3', 'Microscope Plan', 'Reflection on LC #2']);
+    expect((await q`select gradebook_summary from courses where id = ${ab}`)[0].gradebook_summary)
+      .toEqual({ levels: { Collaboration: '4', 'Problem Solving': '4', Investigation: '4', 'Data Analysis': '3' }, letter: 'A', from: 'the gradebook\'s skill modes' });
+
+    // The teacher changes one score and deletes another: Inklein follows on the next sync, and nothing doubles up.
+    stdCsv = stdCsv.replace(/^("?Student, Sam"?),4,3,4,/m, '$1,,3,4,').replace(/(Student, Sam"?,,3,4,(?:[^,\n]*,){10})4,2,/, '$14,3,');
+    await q`update courses set gradebook_checked_at = null where id = ${ab}`;
+    await checkGradebooks(sql, U, g.deps());
+    const after = await scores();
+    expect(after).toHaveLength(15);
+    expect(after).toContain('Problem Solving 3 Microscope Plan (gradebook)');
+    expect(after.some(x => x.includes('Reflection on LC #2'))).toBe(false);
+    expect((await q`select title from assignments where course_id = ${ab} and title = 'Reflection on LC #2' and not hidden`)).toHaveLength(0);
+    expect((await q`select title from notifications where user_id = ${U} and dedupe_key like ${'gradebook:std:' + ab + '%'} order by created_at`).map(r => r.title))
+      .toEqual(['Gradebook: 16 new scores in E- Accelerated Biology', 'Gradebook: 1 changed, 1 taken out in E- Accelerated Biology']);
   });
 });

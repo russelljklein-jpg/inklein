@@ -1,6 +1,7 @@
 /** A stand-in for Google's token, Classroom and Calendar APIs, so sync can be tested end to end without real accounts. */
 import type { Deps } from '../../supabase/functions/_shared/google';
 import type { GCourse, GSub, GWork } from '../../supabase/functions/_shared/classroom';
+import { parseCsv } from '../../supabase/functions/_shared/core/paste';
 
 export interface FakeEvent { id: string; summary?: string; start: { dateTime?: string; date?: string }; end: { dateTime?: string; date?: string }; status?: string; htmlLink?: string; extendedProperties?: { private?: Record<string, string> } }
 
@@ -113,7 +114,7 @@ export function fakeDocsApis(files: Record<string, FakeFile>, input: RequestInfo
     if (!f) return missing();
     if (f.mimeType !== 'application/vnd.google-apps.spreadsheet') return wrong();
     if (!m[2]) return json({ properties: { title: f.name }, sheets: [{ properties: { sheetId: 0, title: 'Sheet1' } }] });
-    return json({ values: (f.text ?? '').trim().split('\n').map(r => r.split(',')) });
+    return json({ values: parseCsv((f.text ?? '').trim()) });   // a real sheet's cells, quoted commas and line breaks included
   }
   return null;
 }

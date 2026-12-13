@@ -182,7 +182,7 @@ function scoreCell(c: string, scale?: SheetScale): { earned: number; possible?: 
 /** Who the student is, to find their own row in a teacher's sheet: names as written in Google and Inklein, and emails. */
 export interface Who { names: string[]; emails: string[] }
 
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@.]+/g, ' ').trim();
+export const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@.]+/g, ' ').trim();
 
 /** Every way a sheet might write the student: "Russell Klein", "Klein, Russell", "Klein Russell", the email, the email's name part. */
 export function whoForms(who: Who): Set<string> {
@@ -203,7 +203,7 @@ export function whoForms(who: Who): Set<string> {
 }
 
 /** A row is the student's when a cell (or a last-name cell next to a first-name cell) is one of their forms. */
-function rowIsMine(row: string[], forms: Set<string>): boolean {
+export function rowIsMine(row: string[], forms: Set<string>): boolean {
   const cells = row.map(plain);
   if (cells.some(c => c && forms.has(c))) return true;
   for (let i = 0; i + 1 < cells.length; i++) if (cells[i] && cells[i + 1] && (forms.has(`${cells[i]} ${cells[i + 1]}`) || forms.has(`${cells[i + 1]} ${cells[i]}`))) return true;

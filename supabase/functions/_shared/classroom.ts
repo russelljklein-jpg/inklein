@@ -168,7 +168,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
   const gradeRows = new Map((await sql`select assignment_id, id, state, points_earned, points_possible, source, classroom_earned, classroom_possible from grades
     where user_id = ${userId} and course_id = ${course.id}`).map(r => [r.assignment_id as string, r]));
   // Work Classroom hasn't changed since the last sync: only its "last synced" time moves, all at once at the end.
-  const untouched: string[] = [];
+  const untouched: string[] = [], merged = new Set<string>();
   const cats = await sql`select id, name, weight, match_terms, is_extra_credit from grading_categories where course_id = ${course.id}`;
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
   // Work Inklein added from a course document or the teacher's gradebook: when the teacher posts the same thing in
@@ -218,7 +218,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       const twin = gb ?? fromSyllabus.find(x => x.source !== 'gradebook' && sameItem(x.title, w.title) >= 0.75 && near(x.due));
       if (twin) {
         fromSyllabus.splice(fromSyllabus.indexOf(twin), 1);
-        if (twin.source === 'gradebook') await mergeTwin(sql, twin.id, assignmentId);
+        if (twin.source === 'gradebook') { await mergeTwin(sql, twin.id, assignmentId); merged.add(assignmentId); }
         else {
           await sql`update assignments set hidden = true, last_synced_at = now() where id = ${twin.id}`;
           if (!turnedIn && (twin.status !== 'todo' || twin.planned_on))
@@ -259,7 +259,8 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
       if (ex.source_removed) await sql`insert into changes (user_id, assignment_id, course_id, kind, source) values (${userId}, ${assignmentId}, ${course.id}, 'restored', 'sync')`;
       if (autoDone) await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'turned_in', ${sql.json({ state: sub?.state } as never)}, 'sync')`;
     }
-    await syncGrade(sql, userId, course, assignmentId, w, sub, due, quiet, stats, now, ex ? gradeRows.get(assignmentId) ?? null : null);
+    // New work has no grade row yet, unless its gradebook twin just handed its grade over (then read it fresh).
+    await syncGrade(sql, userId, course, assignmentId, w, sub, due, quiet, stats, now, ex ? gradeRows.get(assignmentId) ?? null : merged.has(assignmentId) ? undefined : null);
   }
   if (untouched.length) await sql`update assignments set last_synced_at = now() where id = any(${untouched})`;
 
@@ -288,8 +289,8 @@ async function syncGrade(sql: Sql, userId: string, course: { id: string; name: s
       stats.graded++;
       await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'graded', ${sql.json({ earned, possible: max } as never)}, 'sync')`;
       if (!quiet) await notify(sql, userId, 'graded', `Graded: ${w.title}`, `${course.name}: ${await scoreFor(sql, course.id, earned, max)}`, `/grades/${course.id}`, `graded:${assignmentId}:${earned}/${max}`);
-    } else if (g.source === 'student') {
-      // The student's own entry wins. Keep what Classroom says beside it.
+    } else if (g.source === 'student' || g.source === 'gradebook') {
+      // The student's own entry wins, and so does the teacher's gradebook. Keep what Classroom says beside it.
       if (num(g.classroom_earned) !== earned || num(g.classroom_possible) !== max)
         await sql`update grades set classroom_earned = ${earned}, classroom_possible = ${max} where id = ${g.id}`;
     } else if (g.state !== 'graded' || num(g.points_earned) !== earned || num(g.points_possible) !== max) {

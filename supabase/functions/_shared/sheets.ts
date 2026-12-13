@@ -9,8 +9,10 @@ import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from 
 import { aiCapped } from './reader.ts';
 import { redact } from './core/coursedocs.ts';
 import { HttpError } from './http.ts';
-import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, publishedCsvOf, SheetError, whoForms, type Pasted, type SheetScale, type Who } from './core/paste.ts';
-import { SAME_WORK, guessKind, sameWork } from './core/work.ts';
+import { googleFileOf, gradebookScore, looksLikeGradebook, parseGrades, parseSheet, plain, publishedCsvOf, SheetError, whoForms, type Pasted, type SheetScale, type Who } from './core/paste.ts';
+import { SAME_WORK, guessKind, sameWork, titleMatch } from './core/work.ts';
+import { codesIn, parseStandardsSheet, type StdSheet } from './core/stdsheet.ts';
+import { SKILL_SYSTEMS, type SkillSystem, type SystemKey } from './core/skills.ts';
 import { mergeTwins } from './twins.ts';
 import { categoryExamples, guessCategory } from './core/grades.ts';
 import { notify, scoreFor } from './classroom.ts';
@@ -87,7 +89,10 @@ export async function scaleOf(sql: Sql, courseId: string): Promise<SheetScale> {
 }
 
 /** Read the teacher's linked Google Sheet (or Doc, or a sheet published to the web) and line its rows up with this class's work. */
-export async function readGradebook(sql: Sql, userId: string, courseId: string, d: Deps): Promise<{ rows: GradebookRow[]; title: string }> {
+interface Fetched { who: Who; title: string; text: string; tabs: { title: string; text: string }[]; kind: 'sheet' | 'doc' }
+
+/** The class's gradebook, opened: each tab's text, as CSV for a Sheet. */
+async function fetchGradebook(sql: Sql, userId: string, courseId: string, d: Deps): Promise<Fetched> {
   const c = await course(sql, userId, courseId);
   const f = googleFileOf(c.gradebook_url), pub = publishedCsvOf(c.gradebook_url);
   if (!f && !pub) throw new HttpError(422, 'Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
@@ -113,9 +118,14 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
       throw e;
     }
   }
+  return { who, title, text, tabs: tabs ?? [{ title, text }], kind };
+}
+
+export async function readGradebook(sql: Sql, userId: string, courseId: string, d: Deps, got?: Fetched): Promise<{ rows: GradebookRow[]; title: string }> {
+  const { who, title, text, tabs, kind } = got ?? await fetchGradebook(sql, userId, courseId, d);
   let parsed: Pasted[];
   const scale = await scaleOf(sql, courseId);
-  try { parsed = kind === 'sheet' ? gradesInSheet(tabs ?? [{ title, text }], who, scale) : parseGrades(text); }
+  try { parsed = kind === 'sheet' ? gradesInSheet(tabs, who, scale) : parseGrades(text); }
   catch (e) { if (e instanceof SheetError) throw new HttpError(422, e.message); throw e; }
   // A Doc in a layout the reader can't follow goes to the reading service (never a Sheet: it may hold other students' grades).
   if (!parsed.length && kind === 'doc' && text.trim().length > 20) parsed = await aiGrades(sql, userId, text, d).catch(() => []);
@@ -150,16 +160,34 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
   // aside; the background schedule keeps to every 30 minutes.
   const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
     where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived
-      and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - (case when ${!!o.all} then interval '1 minute' else interval '30 minutes' end)) limit 12`;
+      and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - (case when ${!!o.all} then interval '1 minute' else interval '9 minutes' end)) limit 12`;
   let n = 0;
   for (const c of due) {
     try {
-      const { rows, title } = await readGradebook(sql, userId, c.id, d);
+      const got = await fetchGradebook(sql, userId, c.id, d);
+      // A standards class's sheet (Bio's: a column per standard score under Skill 1-4) is read score by score.
+      const sys = await systemOf(sql, c.id);
+      if (sys && got.kind === 'sheet') {
+        let std: StdSheet | null = null;
+        for (const t of got.tabs) { const r = parseStandardsSheet(t.text, sys, got.who); if (r && (r.scores.length || r.official)) { std = r; break; } }
+        if (std) {
+          const res = await applyStandards(sql, userId, c.id, std, got.title);
+          await sql`update courses set gradebook_checked_at = now() where id = ${c.id}`;
+          const what = [res.added && `${res.added} new score${res.added === 1 ? '' : 's'}`, res.changed && `${res.changed} changed`, res.removed && `${res.removed} taken out`].filter(Boolean).join(', ');
+          if (what) {
+            n++;
+            await notify(sql, userId, 'graded', `Gradebook: ${what} in ${c.name}`, res.titles.slice(0, 4).join(', ') + (res.titles.length > 4 ? ', and more' : ''), '/grades/' + c.id,
+              `gradebook:std:${c.id}:${res.digest}`);
+          }
+          continue;
+        }
+      }
+      const { rows, title } = await readGradebook(sql, userId, c.id, d, got);
       const applied: string[] = [];
       for (const r of rows) {
         if (!r.match || r.change === 'same' || !(r.possible > 0)) continue;
         const [g] = await sql`select id, source, state, classroom_earned from grades where assignment_id = ${r.match.id}`;
-        if (g && (g.source === 'student' || g.classroom_earned != null)) continue;   // the student's entry, or Classroom has graded it
+        if (g?.source === 'student') continue;   // the student's own entry; the gradebook wins over Classroom's
         if (g) await sql`update grades set state = 'graded', points_earned = ${r.earned}, points_possible = ${r.possible}, source = 'gradebook', graded_at = coalesce(graded_at, now()), updated_at = now() where id = ${g.id}`;
         else await sql`insert into grades (user_id, course_id, assignment_id, state, points_earned, points_possible, source, graded_at) values (${userId}, ${c.id}, ${r.match.id}, 'graded', ${r.earned}, ${r.possible}, 'gradebook', now())`;
         await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${r.match.id}, ${c.id}, ${g?.state === 'graded' ? 'regraded' : 'graded'}, ${sql.json({ earned: r.earned, possible: r.possible, from: title } as never)}, 'gradebook')`;
@@ -170,16 +198,17 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
         await notify(sql, userId, 'graded', `${applied.length === 1 ? 'New grade' : `${applied.length} new grades`} from the gradebook: ${c.name}`,
           applied.slice(0, 4).join(', ') + (applied.length > 4 ? ', and more' : ''), '/grades/' + c.id, `gradebook:applied:${c.id}:${applied.join('|').slice(0, 300)}`);
       }
-      // A grade the teacher took out of the sheet comes out of Inklein too. Only grades the sheet gave: never one the
-      // student typed or Classroom's own. A sheet Inklein can't read any grades from removes nothing.
+      // A grade the teacher took out of the sheet comes out of Inklein too (back to Classroom's, if Classroom has one).
+      // Only grades the sheet gave: never one the student typed. A sheet Inklein can't read any grades from removes nothing.
       if (rows.length) {
         const kept = new Set(rows.filter(r => r.match).map(r => r.match!.id));
-        const had = await sql`select g.id, g.assignment_id, g.points_earned, g.points_possible, a.title from grades g join assignments a on a.id = g.assignment_id
-          where g.course_id = ${c.id} and a.user_id = ${userId} and g.source = 'gradebook' and g.state = 'graded' and g.classroom_earned is null and not a.hidden`;
+        const had = await sql`select g.id, g.assignment_id, g.points_earned, g.points_possible, g.classroom_earned, g.classroom_possible, a.title from grades g join assignments a on a.id = g.assignment_id
+          where g.course_id = ${c.id} and a.user_id = ${userId} and g.source = 'gradebook' and g.state = 'graded' and not a.hidden`;
         const removed: string[] = [];
         for (const x of had) {
           if (kept.has(x.assignment_id)) continue;
-          await sql`update grades set state = 'ungraded', points_earned = null, updated_at = now() where id = ${x.id}`;
+          if (x.classroom_earned != null) await sql`update grades set points_earned = classroom_earned, points_possible = classroom_possible, source = 'classroom', updated_at = now() where id = ${x.id}`;
+          else await sql`update grades set state = 'ungraded', points_earned = null, updated_at = now() where id = ${x.id}`;
           await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${x.assignment_id}, ${c.id}, 'grade_removed',
             ${sql.json({ earned: x.points_earned == null ? null : Number(x.points_earned), possible: x.points_possible == null ? null : Number(x.points_possible), from: title } as never)}, 'gradebook')`;
           removed.push(x.title as string);
@@ -206,6 +235,88 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
   // Work added from a gradebook that Classroom also lists (posted later, or under a longer title): one copy.
   await mergeTwins(sql, userId);
   return n;
+}
+
+/** The department standards a class is graded on, when it is. */
+async function systemOf(sql: Sql, courseId: string): Promise<SkillSystem | null> {
+  const [p] = await sql`select method, skill_system from grading_policies where course_id = ${courseId}`;
+  return p?.method === 'skills' && p.skill_system ? SKILL_SYSTEMS[p.skill_system as SystemKey] ?? null : null;
+}
+
+/** Words two titles share that name something ("microscope"), not just a kind of work ("lab"). */
+const sharesWord = (a: string, b: string) => {
+  const w = (t: string) => new Set(plain(t).split(' ').filter(x => x.length > 3 && !/^(learning|check|quiz|test|project|reflection|unit|class|group|skill|individual)$/.test(x)));
+  const B = w(b);
+  return [...w(a)].some(x => B.has(x) || [...B].some(y => (x.length >= 6 && y.startsWith(x.slice(0, 6))) || (y.length >= 6 && x.startsWith(y.slice(0, 6)))));
+};
+
+/**
+ * Keep a standards class in step with its gradebook: every score the teacher entered is a gradebook skill score,
+ * tied to its assignment (Classroom's, matched by title and standard code, or one added from the gradebook); a score
+ * changed in the sheet changes here, one taken out goes. The teacher's summary is saved for the grade to follow.
+ */
+async function applyStandards(sql: Sql, userId: string, courseId: string, sheet: StdSheet, from: string):
+  Promise<{ added: number; changed: number; removed: number; titles: string[]; digest: string }> {
+  const work = await sql`select id, title, source, source_id, coalesce(due_date, due_at::date)::text as due from assignments
+    where course_id = ${courseId} and user_id = ${userId} and not hidden and not (source = 'gradebook' and source_id like 'gb:%')`;
+  // One piece of work per title: "Microscope Lab" is scored on Investigation twice and on Data Analysis twice.
+  const groups = new Map<string, { title: string; codes: Set<string>; stds: Set<string>; id?: string; due?: string | null }>();
+  for (const x of sheet.scores) {
+    const k = plain(x.title);
+    const g = groups.get(k) ?? { title: x.title, codes: new Set<string>(), stds: new Set<string>() };
+    if (x.code) g.codes.add(x.code);
+    g.stds.add(x.standard);
+    groups.set(k, g);
+  }
+  // Each to at most one assignment, best pairs first: its own copy from an earlier sync, then a close title, or a
+  // title sharing a word and one of its standard codes ("4.2 Classification" and "Classification Project (1.1, 4.2)").
+  const pairs: { k: string; w: typeof work[number]; s: number }[] = [];
+  for (const [k, g] of groups) for (const w of work) {
+    let s = w.source === 'gradebook' && w.source_id === 'gbs:' + slugOf(g.title) ? 2 : titleMatch(g.title, w.title);
+    const codes = codesIn(w.title);
+    if ([...g.codes].some(c => codes.has(c)) && sharesWord(g.title, w.title)) s = Math.max(s, 0.85);
+    if (s >= SAME_WORK) pairs.push({ k, w, s: s + (w.source === 'classroom' ? 0.001 : 0) });
+  }
+  pairs.sort((a, b) => b.s - a.s);
+  const taken = new Set<string>();
+  for (const p of pairs) { const g = groups.get(p.k)!; if (g.id || taken.has(p.w.id)) continue; g.id = p.w.id; g.due = p.w.due; taken.add(p.w.id); }
+  // Work only the gradebook has comes into the class, done and scored.
+  for (const g of groups.values()) {
+    if (g.id) continue;
+    const [a] = await sql`insert into assignments (user_id, course_id, source, source_id, title, description, status, completed_at, counts_for_grade, kind, standards)
+      values (${userId}, ${courseId}, 'gradebook', ${'gbs:' + slugOf(g.title)}, ${g.title.slice(0, 500)}, ${`From the teacher's gradebook "${from}".`}, 'done', now(), true,
+        ${guessKind(g.title).kind}, ${[...g.stds]})
+      on conflict (user_id, source, source_id) do update set hidden = false, standards = excluded.standards returning id`;
+    g.id = a.id;
+  }
+  // The scores themselves, kept in step with the sheet.
+  const had = await sql`select id, source_key, level, assignment_id from skill_scores where course_id = ${courseId} and user_id = ${userId} and source = 'gradebook'`;
+  const byKey = new Map(had.map(x => [x.source_key as string, x]));
+  let added = 0, changed = 0, removed = 0;
+  const titles: string[] = [];
+  for (const x of sheet.scores) {
+    const g = groups.get(plain(x.title))!;
+    const ex = byKey.get(x.key);
+    if (!ex) {
+      await sql`insert into skill_scores (user_id, course_id, assignment_id, title, standard, level, scored_on, source, source_key)
+        values (${userId}, ${courseId}, ${g.id!}, ${x.title.slice(0, 200)}, ${x.standard}, ${x.level}, ${g.due ?? null}, 'gradebook', ${x.key})`;
+      added++; titles.push(`${x.title} (${x.standard} ${x.level})`);
+    } else {
+      byKey.delete(x.key);
+      if (ex.level !== x.level || ex.assignment_id !== g.id) {
+        await sql`update skill_scores set level = ${x.level}, assignment_id = ${g.id!}, title = ${x.title.slice(0, 200)}, scored_on = ${g.due ?? null} where id = ${ex.id}`;
+        if (ex.level !== x.level) { changed++; titles.push(`${x.title} (${x.standard} ${ex.level} to ${x.level})`); }
+      }
+    }
+  }
+  // Scores the teacher took out. (A sheet with none at all, perhaps mid-edit, takes nothing out.)
+  if (sheet.scores.length) for (const ex of byKey.values()) { await sql`delete from skill_scores where id = ${ex.id}`; removed++; }
+  // Work added from the gradebook that no longer has any score in it goes too; so does anything an older reading
+  // of this sheet added as whole assignments ("Skill 1: Collaboration").
+  if (sheet.scores.length) await sql`update assignments set hidden = true where course_id = ${courseId} and user_id = ${userId} and source = 'gradebook' and not hidden
+    and (source_id like 'gb:%' or (source_id like 'gbs:%' and not exists (select 1 from skill_scores s where s.assignment_id = assignments.id)))`;
+  await sql`update courses set gradebook_summary = ${sheet.official ? sql.json(sheet.official as never) : null} where id = ${courseId}`;
+  return { added, changed, removed, titles, digest: titles.join('|').slice(0, 200) + `:${added}:${changed}:${removed}` };
 }
 
 const slugOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'item';

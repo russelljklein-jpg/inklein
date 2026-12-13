@@ -44,7 +44,9 @@ export interface Course {
   id: string; user_id: string; source: 'classroom' | 'manual'; source_id: string | null; name: string; nickname: string | null;
   section: string | null; teacher: string | null; link: string | null; gradebook_url: string | null; color: string; term: string | null;
   /** 'found': Inklein found it in the class; 'student': set by the student. */
-  gradebook_source?: 'found' | 'student' | null; gradebook_title?: string | null;
+  gradebook_source?: 'found' | 'student' | null; gradebook_title?: string | null; gradebook_checked_at?: string | null;
+  /** What the teacher's gradebook says each standard is, and the letter (Bio's "4443" and "A"). The grade follows it. */
+  gradebook_summary?: { levels: Record<string, string>; letter: string | null; from: string } | null;
   hidden: boolean; archived: boolean; created_at: string; updated_at: string; last_seen_at: string | null;
 }
 
@@ -156,4 +158,6 @@ export interface Note { id: string; user_id: string; title: string; body: string
 export interface UserPhoto { id: string; user_id: string; label: string; thumb: string; data?: string; created_at: string }
 
 /** One score on one standard (e.g. Lab 3, Investigation: 3) in a department standards-based class. */
-export interface SkillScoreRow { id: string; user_id: string; course_id: string; assignment_id: string | null; title: string; standard: string; level: string; scored_on: string | null; created_at: string }
+export interface SkillScoreRow { id: string; user_id: string; course_id: string; assignment_id: string | null; title: string; standard: string; level: string; scored_on: string | null; created_at: string;
+  /** 'gradebook': the teacher entered it in the class's gradebook sheet, and Inklein keeps it in step. */
+  source?: 'student' | 'gradebook'; source_key?: string | null }

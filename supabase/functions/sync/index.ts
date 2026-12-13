@@ -57,7 +57,7 @@ serve('sync', async (req, sql, path) => {
       const owners = await sql`select distinct c.user_id from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
         join profiles p on p.id = c.user_id and p.status = 'active'
         where c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived
-          and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - interval '30 minutes') limit 10`;
+          and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - interval '9 minutes') limit 10`;
       for (const o of owners) {
         if (Date.now() - started > 100_000) break;
         try { sheets += await checkGradebooks(sql, o.user_id, d); } catch (e) { await logError(sql, { category: 'job', service: 'drive', userId: o.user_id, message: (e as Error).message }); }

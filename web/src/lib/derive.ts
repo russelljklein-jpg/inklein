@@ -117,7 +117,15 @@ export const chosenPeriods = computed(() => new Map(assignments.value.filter(a =
 /** Standard scores for one class, as the skills engine wants them. */
 export function skillScoresFor(courseId: string): SkillScore[] {
   return skillScores.value.filter(x => x.course_id === courseId)
-    .map(x => ({ id: x.id, standard: x.standard, level: x.level, title: x.title, date: x.scored_on ?? x.created_at.slice(0, 10), assignmentId: x.assignment_id }));
+    // A gradebook score is dated by its work, never by the day Inklein read it.
+    .map(x => ({ id: x.id, standard: x.standard, level: x.level, title: x.title, date: x.scored_on ?? (x.source === 'gradebook' ? null : x.created_at.slice(0, 10)), assignmentId: x.assignment_id,
+      from: x.source === 'gradebook' ? 'gradebook' as const : 'student' as const }));
+}
+
+/** The teacher's standards gradebook's own summary for a class, when Inklein reads one: the grade follows it. */
+export function officialSkills(courseId: string) {
+  const c = courses.value.find(x => x.id === courseId);
+  return c?.gradebook_summary && skillScores.value.some(x => x.course_id === courseId && x.source === 'gradebook') ? c.gradebook_summary : null;
 }
 
 /**
@@ -129,8 +137,11 @@ export function skillScoresFor(courseId: string): SkillScore[] {
  * count for (`upcoming`), so each standard lists its work before there are scores.
  */
 export function skillsOf(courseId: string, system: SkillSystem): { scores: SkillScore[]; unsorted: { a: Assignment; level: string }[]; upcoming: Map<string, Assignment[]>; unplaced: Assignment[] } {
-  const own = skillScoresFor(courseId).map(x => ({ ...x, from: 'student' as const }));
+  const own = skillScoresFor(courseId);
   const entered = new Set(own.map(x => x.assignmentId).filter(Boolean));
+  // With the teacher's standards gradebook in, its scores are the class's: a Classroom grade (Bio's are preparedness
+  // points) never adds a standard score of its own. Graded work the gradebook doesn't have yet is still to come.
+  const fromBook = own.some(x => x.from === 'gradebook');
   const gm = gradeByAssignment.value, cats = new Map(categories.value.filter(c => c.course_id === courseId).map(c => [c.id, c.name]));
   const scores: SkillScore[] = [...own], unsorted: { a: Assignment; level: string }[] = [];
   const upcoming = new Map<string, Assignment[]>(system.standards.map(s => [s, []])), unplaced: Assignment[] = [];
@@ -138,8 +149,9 @@ export function skillsOf(courseId: string, system: SkillSystem): { scores: Skill
     if (a.course_id !== courseId || a.hidden || !a.counts_for_grade || entered.has(a.id)) continue;
     const sts = standardsOf(system, a, a.category_id ? cats.get(a.category_id) ?? null : null);
     const g = gm.get(a.id);
-    if (!g || g.state !== 'graded') {
+    if (!g || g.state !== 'graded' || fromBook) {
       if (g?.state === 'exempt') continue;
+      if (fromBook && a.source === 'gradebook') continue;
       // Posted in Classroom as ungraded (no points): nothing will be scored, so it waits under no standard.
       if (a.source === 'classroom' && a.max_points == null && g?.state !== 'missing') continue;
       if (sts.length) for (const st of sts) upcoming.get(st)!.push(a); else unplaced.push(a);
@@ -239,7 +251,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
     if (p?.method === 'skills' && p.skill_system && SKILL_SYSTEMS[p.skill_system]) {
       const system = SKILL_SYSTEMS[p.skill_system];
       const { scores, unsorted, upcoming, unplaced } = skillsOf(c.id, system);
-      const sk = skillGrade(system, scores, engine.scale);
+      const sk = skillGrade(system, scores, engine.scale, officialSkills(c.id));
       const eng = { ...engine, manualPercent: sk.percent, manualLetter: sk.letter };
       const result = { ...calculate(eng, items), explanation: sk.explanation, warnings: [], ifMissingCountsAsZero: null };
       const hasGrades = sk.standards.some(s => s.scores.length > 0);
