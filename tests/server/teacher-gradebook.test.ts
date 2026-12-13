@@ -237,6 +237,9 @@ describe('teacher gradebooks', () => {
     // "Learning Check 3" (Problem Solving) and "Learning Check #3" (Investigation) are one piece of work.
     expect((await q`select title from assignments where course_id = ${ab} and source = 'gradebook' and not hidden`).map(r => r.title).sort())
       .toEqual(['Class Discussion #1', 'Group Presentation', 'Learning Check #2', 'Learning Check #4', 'Learning Check 3', 'Microscope Plan', 'Reflection on LC #2']);
+    // Each score keeps its code and its place in the sheet, left to right.
+    expect((await q`select code, position from skill_scores where course_id = ${ab} and source = 'gradebook' order by position limit 3`).map(r => [r.code, r.position]))
+      .toEqual([['1.4', 0], ['1.1', 1], ['1.1', 2]]);
     expect((await q`select gradebook_summary from courses where id = ${ab}`)[0].gradebook_summary)
       .toEqual({ levels: { Collaboration: '4', 'Problem Solving': '4', Investigation: '4', 'Data Analysis': '3' }, letter: 'A', from: 'the gradebook\'s skill modes' });
 

@@ -695,3 +695,13 @@ details.fine[open] > summary { margin-bottom: 8px; }
 .title-edit:focus { outline: none; border-color: var(--accent); background: var(--surface); }
 .link.plain { text-decoration: none; color: inherit; font: inherit; text-align: left; }
 .link.plain:hover { text-decoration: underline; }
+
+/* A standard's code beside a score ("1.4"), and a tied standard (multi-mode). */
+.std-code { display: inline-block; margin-right: 7px; padding: 1px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--ink-2); background: color-mix(in oklab, var(--c, var(--accent)) 10%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c, var(--accent)) 22%, transparent); vertical-align: 1px; }
+.lv.big.tie { font-size: 15px; padding: 0 10px; white-space: nowrap; }
+.std-tie { margin: -2px 0 4px; color: var(--ink-2); line-height: 1.45; }
+.sk-lv.tie b { font-size: 17px; }
+.sk-est { color: var(--warn, var(--ink-2)); font-weight: 650; }
+.sk-tie-note { line-height: 1.5; }
+html .big-grade .letter.two, html[data-look] .big-grade .letter.two { font-size: clamp(36px, 6vw, 58px); white-space: nowrap; }

@@ -56,6 +56,10 @@ export function suggestSystem(courseName: string): SystemKey | null {
 
 export interface SkillScore {
   id: string; standard: string; level: string; title: string; date: string | null; assignmentId: string | null;
+  /** The standard's code for this score ("1.4"), from the gradebook column or the work's title. */
+  code?: string | null;
+  /** Its place in the teacher's gradebook, left to right: the order the work came in when there are no dates. */
+  order?: number | null;
   /** Where it came from: the student's own entry, a score in the teacher's standards gradebook, or read from a grade. */
   from?: 'student' | 'gradebook' | 'grade';
 }
@@ -156,8 +160,46 @@ export function scoreText(sys: SkillSystem | null, earned: number | null, possib
   const lv = sys && sys.rule !== 'bio' ? levelFromPoints(sys, earned, possible) : null;
   return lv ? levelName(sys!, lv) : `${earned ?? '–'}/${possible ?? '–'}`;
 }
-export interface StandardResult { name: string; level: string | null; pct: number | null; scores: SkillScore[] }
-export interface SkillResult { percent: number | null; letter: string | null; partial: boolean; standards: StandardResult[]; explanation: string[]; next: string | null }
+export interface StandardResult {
+  name: string; level: string | null; pct: number | null; scores: SkillScore[];
+  /** A multi-mode: two levels tied for most common (two 4s, two 3s). The teacher decides; `level` is the lower until they do. */
+  tie?: string[] | null;
+  /** Inklein's guess at how the tie goes, and why. A guess, always shown as one. */
+  estimate?: { level: string; why: string } | null;
+}
+export interface SkillResult {
+  percent: number | null; letter: string | null; partial: boolean; standards: StandardResult[]; explanation: string[]; next: string | null;
+  /** Every letter the ties could give, best first (only when a standard is tied). `letter` is the lowest of them. */
+  letters?: string[] | null;
+  /** The letter if every estimate holds, and why. */
+  estimated?: { letter: string; why: string } | null;
+}
+
+/** The order scores came in: the gradebook's left-to-right when it has one, else by date. */
+const chrono = (a: SkillScore, b: SkillScore) =>
+  a.order != null && b.order != null ? a.order - b.order : (a.date ?? '').localeCompare(b.date ?? '') || (a.order ?? 0) - (b.order ?? 0);
+
+/**
+ * A Bio standard's most common level, and whether it's a multi-mode. On a tie Inklein never picks for the teacher:
+ * it keeps both, counts the lower, and estimates from the trend of the last three scores (up: the higher, down: the
+ * lower, flat: no guess). The gradebook's own number, when the teacher has one in for a tied standard, is the estimate.
+ */
+export function bioMode(sys: SkillSystem, scores: SkillScore[], official?: string | null): { level: string; tie: string[] | null; estimate: { level: string; why: string } | null } {
+  const vals = [...scores].sort(chrono).map(s => levelOf(sys, s.level)!.value);
+  const count = new Map<number, number>();
+  for (const v of vals) count.set(v, (count.get(v) ?? 0) + 1);
+  const top = Math.max(...count.values());
+  const tied = [...count].filter(([, n]) => n === top).map(([v]) => v).sort((a, b) => a - b);
+  const label = (v: number) => sys.levels.find(l => l.value === v)!.label;
+  if (tied.length === 1) return { level: label(tied[0]), tie: null, estimate: null };
+  const last = vals.slice(-3);
+  let estimate: { level: string; why: string } | null = null;
+  const o = official ? levelOf(sys, official) : null;
+  if (o && tied.includes(o.value)) estimate = { level: o.label, why: `the gradebook shows ${o.label} right now` };
+  else if (last.length >= 2 && last[last.length - 1] > last[0]) estimate = { level: label(tied[tied.length - 1]), why: `your last ${last.length} scores went up (${last.join(', ')})` };
+  else if (last.length >= 2 && last[last.length - 1] < last[0]) estimate = { level: label(tied[0]), why: `your last ${last.length} scores went down (${last.join(', ')})` };
+  return { level: label(tied[0]), tie: tied.map(label), estimate };
+}
 
 /** A level's name for people: "3, Meets" in Bio, "ME, Meets" in World Language. */
 export const levelName = (sys: SkillSystem, label: string): string => { const l = levelOf(sys, label); return l?.name ? `${l.label}, ${l.name}` : label; };
@@ -225,15 +267,17 @@ export function skillGrade(sys: SkillSystem, scores: SkillScore[], scale: ScaleR
   const said = (name: string) => (official?.levels[name] && levelOf(sys, official.levels[name])) || null;
   const standards: StandardResult[] = sys.standards.map(name => {
     const mine = known.filter(s => s.standard === name).sort(byDate);
-    // The gradebook's own level for a standard is the one that counts.
     const o = sys.rule === 'bio' ? said(name) : null;
-    if (o) return { name, level: o.label, pct: o.pct, scores: mine };
-    if (!mine.length) return { name, level: null, pct: null, scores: [] };
-    if (sys.rule === 'bio') {
-      const v = modeRecent(mine.map(s => ({ v: levelOf(sys, s.level)!.value, date: s.date })));
-      const lv = sys.levels.find(l => l.value === v)!;
+    if (sys.rule === 'bio' && mine.length) {
+      const m = bioMode(sys, mine, o?.label);
+      // A tie stays a tie, even with the gradebook's number in (that number is the estimate). Otherwise the
+      // gradebook's own level for the standard is the one that counts.
+      if (m.tie) { const lv = levelOf(sys, m.level)!; return { name, level: lv.label, pct: lv.pct, scores: mine, tie: m.tie, estimate: m.estimate }; }
+      const lv = o ?? levelOf(sys, m.level)!;
       return { name, level: lv.label, pct: lv.pct, scores: mine };
     }
+    if (o) return { name, level: o.label, pct: o.pct, scores: mine };
+    if (!mine.length) return { name, level: null, pct: null, scores: [] };
     const pct = mine.reduce((t, s) => t + levelOf(sys, s.level)!.pct, 0) / mine.length;
     return { name, level: null, pct: Math.round(pct * 100) / 100, scores: mine };
   });
@@ -241,15 +285,30 @@ export function skillGrade(sys: SkillSystem, scores: SkillScore[], scale: ScaleR
   const partial = scored.length < sys.standards.length;
   const explanation: string[] = [];
   let percent: number | null = null, letter: string | null = null, next: string | null = null;
+  let letters: string[] | null = null, estimated: SkillResult['estimated'] = null;
   if (!scored.length) {
     explanation.push('No standard has a score yet.');
   } else if (sys.rule === 'bio') {
     const levels = scored.map(s => Number(s.level));
-    letter = (official?.letter && ORDER.includes(official.letter) ? official.letter : null) ?? bioLetter(levels);
+    const tied = scored.filter(s => s.tie);
+    if (tied.length) {
+      // Every way the ties could go, and the letter each gives. Counted at the lowest until the teacher decides.
+      let combos: number[][] = [levels];
+      scored.forEach((s, i) => { if (s.tie) combos = combos.flatMap(c => s.tie!.map(t => c.map((x, j) => (j === i ? Number(t) : x)))); });
+      letters = [...new Set(combos.map(c => bioLetter(c)!))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+      letter = letters[letters.length - 1];
+      if (tied.every(s => s.estimate)) {
+        const est = bioLetter(scored.map(s => Number(s.estimate?.level ?? s.level)))!;
+        estimated = { letter: est, why: tied.map(s => `${s.name} ${s.estimate!.level}, since ${s.estimate!.why}`).join('; ') };
+      }
+      if (letters.length === 1) letters = null;
+    } else letter = (official?.letter && ORDER.includes(official.letter) ? official.letter : null) ?? bioLetter(levels);
     percent = letter ? letterMid(letter, scale) : null;
     const c = (x: number) => levels.filter(y => y === x).length;
-    if (official) explanation.push(`From ${official.from}: ${scored.map(s => `${s.name} ${s.level}`).join(', ')}${official.letter ? `, ${official.letter}` : ''}.`);
-    else explanation.push(`Each standard counts as its most common score: ${scored.map(s => `${s.name} ${s.level}`).join(', ')}.`);
+    if (official) explanation.push(`From ${official.from}: ${scored.map(s => `${s.name} ${s.tie ? s.tie.join(' or ') : s.level}`).join(', ')}${official.letter && !tied.length ? `, ${official.letter}` : ''}.`);
+    else explanation.push(`Each standard counts as its most common score: ${scored.map(s => `${s.name} ${s.tie ? s.tie.join(' or ') : s.level}`).join(', ')}.`);
+    for (const s of tied) explanation.push(`${s.name} is a multi-mode (${s.tie!.join(' and ')} tie), so your teacher decides. ${s.estimate ? `Estimated ${s.estimate.level}: ${s.estimate.why}. That's a guess, not a grade.` : 'No clear trend, so no guess.'}`);
+    if (letters) explanation.push(`Depending on how ${tied.length === 1 ? 'it goes' : 'they go'}, your grade is ${letters.slice().reverse().join(' or ')}. Inklein counts ${letter} until it's decided${estimated ? `; if the estimate holds, ${estimated.letter}` : ''}.`);
     explanation.push(`${c(4)} at 4, ${c(3)} at 3, ${c(2)} at 2, ${c(1)} at 1 gives ${letter}. With no 1s or 2s it's an A- (A with three or more 4s); each 2 or 1 brings it down.`);
     if (percent != null) explanation.push(`For your GPA and averages it counts as ${fmt(percent)}%, the middle of the ${letter} range.`);
     // The smallest single change that raises the letter, and how far that standard could take it.
@@ -271,5 +330,5 @@ export function skillGrade(sys: SkillSystem, scores: SkillScore[], scale: ScaleR
     if (low && scored.length > 1 && low.pct! < 96) next = `${low.name} is your lowest skill. Raising it helps the most.`;
   }
   if (partial && scored.length) explanation.push(`${sys.standards.length - scored.length} standard${sys.standards.length - scored.length > 1 ? 's have' : ' has'} no scores yet, so this will change.`);
-  return { percent, letter, partial, standards, explanation, next };
+  return { percent, letter, partial, standards, explanation, next, letters, estimated };
 }

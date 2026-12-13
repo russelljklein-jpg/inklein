@@ -160,4 +160,6 @@ export interface UserPhoto { id: string; user_id: string; label: string; thumb: 
 /** One score on one standard (e.g. Lab 3, Investigation: 3) in a department standards-based class. */
 export interface SkillScoreRow { id: string; user_id: string; course_id: string; assignment_id: string | null; title: string; standard: string; level: string; scored_on: string | null; created_at: string;
   /** 'gradebook': the teacher entered it in the class's gradebook sheet, and Inklein keeps it in step. */
-  source?: 'student' | 'gradebook'; source_key?: string | null }
+  source?: 'student' | 'gradebook'; source_key?: string | null;
+  /** The standard's code ("1.4") and the score's place in the gradebook, left to right. */
+  code?: string | null; position?: number | null }

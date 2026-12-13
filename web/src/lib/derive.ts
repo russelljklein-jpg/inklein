@@ -5,6 +5,7 @@ import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, undated,
 import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs } from '@core/dates';
 import { policySig } from '@core/coursedocs';
+import { codesIn } from '@core/stdsheet';
 import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
 import type { Assignment, ClassDoc, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
@@ -119,7 +120,16 @@ export function skillScoresFor(courseId: string): SkillScore[] {
   return skillScores.value.filter(x => x.course_id === courseId)
     // A gradebook score is dated by its work, never by the day Inklein read it.
     .map(x => ({ id: x.id, standard: x.standard, level: x.level, title: x.title, date: x.scored_on ?? (x.source === 'gradebook' ? null : x.created_at.slice(0, 10)), assignmentId: x.assignment_id,
-      from: x.source === 'gradebook' ? 'gradebook' as const : 'student' as const }));
+      from: x.source === 'gradebook' ? 'gradebook' as const : 'student' as const, code: x.code ?? codeFor(x.standard, assignments.value.find(a => a.id === x.assignment_id)?.title), order: x.position ?? null }));
+}
+
+/**
+ * The standard's code a piece of work carries for one standard ("1.1" for Collaboration in "Classification Project
+ * (1.1, 4.2)"), in a numbered department system (Bio). Null when its title has none.
+ */
+export function codeFor(standard: string, title: string | null | undefined): string | null {
+  const n = SKILL_SYSTEMS.bio.standards.indexOf(standard) + 1;
+  return n && title ? [...codesIn(title)].find(c => c.startsWith(n + '.')) ?? null : null;
 }
 
 /** The teacher's standards gradebook's own summary for a class, when Inklein reads one: the grade follows it. */
@@ -161,7 +171,7 @@ export function skillsOf(courseId: string, system: SkillSystem): { scores: Skill
     if (!level) continue;
     if (!sts.length) { unsorted.push({ a, level }); continue; }
     const date = dueDayOf(a) ?? g.graded_at?.slice(0, 10) ?? null;
-    sts.forEach((standard, i) => scores.push({ id: 'g-' + a.id + (i ? ':' + standard : ''), standard, level, title: a.title, date, assignmentId: a.id, from: 'grade' }));
+    sts.forEach((standard, i) => scores.push({ id: 'g-' + a.id + (i ? ':' + standard : ''), standard, level, title: a.title, date, assignmentId: a.id, from: 'grade', code: codeFor(standard, a.title) }));
   }
   const byDue = (x: Assignment, y: Assignment) => (dueDayOf(x) ?? '9').localeCompare(dueDayOf(y) ?? '9');
   for (const list of upcoming.values()) list.sort(byDue);

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, syncNow, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -99,6 +99,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const st = shown.percent != null ? standing(shown.percent, g.engine.scale) : null;
   const rst = r.percent != null ? standing(r.percent, g.engine.scale) : null;
   const gb = c.gradebook_url;
+  const skNow = g.skills ? (vk && vk !== 'all' && g.skills.byLeaf?.get(vk)) || g.skills.result : null;
   const su = setupOf(courseId);
   const hasWork = assignments.value.some(a => a.course_id === courseId);
   const hasCats = g.engine.categories.length > 0;
@@ -130,11 +131,11 @@ function ClassGrade({ courseId }: { courseId: string }) {
 
       <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
         <div class={'big-grade' + (shown.percent == null ? ' none' : '')}>
-          <span class="letter">{shown.letter ?? (shown.percent == null ? 'No grade yet' : '–')}</span>
-          {shown.percent != null && <span class="pc num" data-count>{pct(shown.percent, 2)}</span>}
+          <span class={'letter' + (skNow?.letters ? ' two' : '')}>{skNow?.letters ? skNow.letters.slice().reverse().join(' or ') : shown.letter ?? (shown.percent == null ? 'No grade yet' : '–')}</span>
+          {shown.percent != null && !skNow?.letters && <span class="pc num" data-count>{pct(shown.percent, 2)}</span>}
           {g.tree && shown.label && <span class="gh-period">{shown.label}</span>}
         </div>
-        {g.skills ? <SkillsSummary sk={(vk && vk !== 'all' && g.skills.byLeaf?.get(vk)) || g.skills.result} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
+        {g.skills ? <SkillsSummary sk={skNow!} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
         {(g.tree ? g.flat : r).warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
         <DocsLine courseId={courseId} onOpen={() => setReading(true)} />
       </div>
@@ -554,14 +555,22 @@ function DeptPrompt({ initial, onUse, onSkip, skipLabel }: { initial: SystemKey;
 }
 
 /** Bio: each standard's level and what would raise the letter. Language: the skill averages. */
+/** A Bio standard's name with its skill number: "Skill 1: Collaboration". Other systems aren't numbered. */
+export const skillTitle = (system: SkillSystem, name: string, sep = ': ') => system.rule === 'bio' ? `Skill ${system.standards.indexOf(name) + 1}${sep}${name}` : name;
+
 function SkillsSummary({ sk, system }: { sk: SkillResult; system: SkillSystem }) {
   return (
     <div class="sk-sum">
       <div class="sk-levels">{sk.standards.map(s => (
-        <span key={s.name} class={'sk-lv' + (s.pct == null ? ' none' : '')}>
-          <b class="num">{s.pct == null ? '–' : system.rule === 'bio' ? s.level : fmt(s.pct, 0)}</b><small>{s.name}</small>
+        <span key={s.name} class={'sk-lv' + (s.pct == null ? ' none' : '') + (s.tie ? ' tie' : '')}>
+          <b class="num">{s.pct == null ? '–' : s.tie ? s.tie.join(' or ') : system.rule === 'bio' ? s.level : fmt(s.pct, 0)}</b>
+          <small>{skillTitle(system, s.name, ' · ')}</small>
+          {s.tie && <small class="sk-est">{s.estimate ? `est. ${s.estimate.level}` : 'tied, no guess'}</small>}
         </span>
       ))}</div>
+      {/* A tie (multi-mode) is the teacher's call: every letter it could give, and Inklein's labeled guess. */}
+      {sk.letters && <p class="small sk-tie-note"><b>{sk.letters.slice().reverse().join(' or ')}</b>, depending on how your teacher breaks the tie{sk.standards.filter(x => x.tie).length > 1 ? 's' : ''}.
+        {sk.estimated ? <> Estimated <b>{sk.estimated.letter}</b>: {sk.estimated.why}.</> : ' No clear trend to guess from.'} Counted as {sk.letter} until it's decided.</p>}
       {sk.next && <p class="small">{sk.next}</p>}
     </div>
   );
@@ -597,12 +606,14 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
         {result.standards.map(s => (
           <div key={s.name} class="card std" style={{ '--c': courseColor(courseId) }}>
             <div class="std-head">
-              <span class="grow"><b>{s.name}</b><small>{s.scores.length ? `${s.scores.length} score${s.scores.length === 1 ? '' : 's'}${s.scores.every(x => x.from === 'gradebook') ? ' from the gradebook' : ''}${system.rule === 'bio' ? ', most common counts' : ', averaged'}` : 'No scores yet'}{(upcoming.get(s.name)?.length ?? 0) > 0 ? ` · ${upcoming.get(s.name)!.length} coming` : ''}</small></span>
-              {s.pct != null && <span class={'lv big ' + (system.rule === 'bio' ? levelTone(system, s.level!) : s.pct >= 95 ? 'top' : s.pct >= 88 ? 'ok' : s.pct >= 78 ? 'mid' : 'low')}>{system.rule === 'bio' ? s.level : `${fmt(s.pct, 0)}%`}</span>}
+              <span class="grow"><b>{skillTitle(system, s.name)}</b><small>{s.scores.length ? `${s.scores.length} score${s.scores.length === 1 ? '' : 's'}${s.scores.every(x => x.from === 'gradebook') ? ' from the gradebook' : ''}${system.rule === 'bio' ? ', most common counts' : ', averaged'}` : 'No scores yet'}{(upcoming.get(s.name)?.length ?? 0) > 0 ? ` · ${upcoming.get(s.name)!.length} coming` : ''}</small></span>
+              {s.pct != null && <span class={'lv big ' + (s.tie ? 'tie ' : '') + (system.rule === 'bio' ? levelTone(system, s.level!) : s.pct >= 95 ? 'top' : s.pct >= 88 ? 'ok' : s.pct >= 78 ? 'mid' : 'low')}>{s.tie ? s.tie.join(' or ') : system.rule === 'bio' ? s.level : `${fmt(s.pct, 0)}%`}</span>}
             </div>
+            {s.tie && <p class="std-tie xs">Multi-mode: {s.tie.join(' and ')} are tied, and your teacher decides which counts.{' '}
+              {s.estimate ? <>Estimated <b>{s.estimate.level}</b>: {s.estimate.why}. A guess, not a grade.</> : 'No clear trend in your last three, so no guess.'}</p>}
             {s.scores.length > 0 && <ul class="std-list">{s.scores.map(x => (
               <li key={x.id}>
-                <span class="grow">{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
+                <span class="grow">{x.code && <span class="std-code" title={`Standard ${x.code}`}>{x.code}</span>}{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
                   {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' ? <small class="faint"> · from its grade</small> : x.from === 'gradebook' ? <small class="faint"> · gradebook</small> : null}</span>
                 <span class={'lv ' + levelTone(system, x.level)} title={levelOf(system, x.level)?.name}>{levelOf(system, x.level)?.label ?? x.level}</span>
                 {/* The teacher's own score stays as the gradebook has it: it changes or goes when the teacher changes it there. */}
@@ -613,7 +624,7 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
             ))}</ul>}
             {(upcoming.get(s.name)?.length ?? 0) > 0 && <ul class="std-list std-next" aria-label={`${s.name}: not graded yet`}>{upcoming.get(s.name)!.map(a => (
               <li key={a.id}>
-                <span class="grow"><button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>
+                <span class="grow">{codeFor(s.name, a.title) && <span class="std-code" title={`Standard ${codeFor(s.name, a.title)}`}>{codeFor(s.name, a.title)}</span>}<button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>
                   {due(a) && <small> {due(a)}</small>}{state(a) && <small class="faint"> · {state(a)}</small>}</span>
                 <span class="lv none" title="Not graded yet">–</span>
                 <button class="iconbtn sm" aria-label={`${a.title} doesn't count`} title="Doesn't count" onClick={() => setCounts(a, false)}><Icon name="close" /></button>

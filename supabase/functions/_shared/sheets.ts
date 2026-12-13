@@ -290,21 +290,21 @@ async function applyStandards(sql: Sql, userId: string, courseId: string, sheet:
     g.id = a.id;
   }
   // The scores themselves, kept in step with the sheet.
-  const had = await sql`select id, source_key, level, assignment_id from skill_scores where course_id = ${courseId} and user_id = ${userId} and source = 'gradebook'`;
+  const had = await sql`select id, source_key, level, assignment_id, code, position from skill_scores where course_id = ${courseId} and user_id = ${userId} and source = 'gradebook'`;
   const byKey = new Map(had.map(x => [x.source_key as string, x]));
   let added = 0, changed = 0, removed = 0;
   const titles: string[] = [];
-  for (const x of sheet.scores) {
+  for (const [i, x] of sheet.scores.entries()) {
     const g = groups.get(plain(x.title))!;
     const ex = byKey.get(x.key);
     if (!ex) {
-      await sql`insert into skill_scores (user_id, course_id, assignment_id, title, standard, level, scored_on, source, source_key)
-        values (${userId}, ${courseId}, ${g.id!}, ${x.title.slice(0, 200)}, ${x.standard}, ${x.level}, ${g.due ?? null}, 'gradebook', ${x.key})`;
+      await sql`insert into skill_scores (user_id, course_id, assignment_id, title, standard, level, scored_on, source, source_key, code, position)
+        values (${userId}, ${courseId}, ${g.id!}, ${x.title.slice(0, 200)}, ${x.standard}, ${x.level}, ${g.due ?? null}, 'gradebook', ${x.key}, ${x.code}, ${i})`;
       added++; titles.push(`${x.title} (${x.standard} ${x.level})`);
     } else {
       byKey.delete(x.key);
-      if (ex.level !== x.level || ex.assignment_id !== g.id) {
-        await sql`update skill_scores set level = ${x.level}, assignment_id = ${g.id!}, title = ${x.title.slice(0, 200)}, scored_on = ${g.due ?? null} where id = ${ex.id}`;
+      if (ex.level !== x.level || ex.assignment_id !== g.id || ex.code !== x.code || ex.position !== i) {
+        await sql`update skill_scores set level = ${x.level}, assignment_id = ${g.id!}, title = ${x.title.slice(0, 200)}, scored_on = ${g.due ?? null}, code = ${x.code}, position = ${i} where id = ${ex.id}`;
         if (ex.level !== x.level) { changed++; titles.push(`${x.title} (${x.standard} ${ex.level} to ${x.level})`); }
       }
     }

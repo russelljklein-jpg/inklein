@@ -293,17 +293,22 @@ async def main():
       await pg.locator('.modal').get_by_role('group', name='Collaboration', exact=True).get_by_role('button', name='4').click()
       await pg.locator('.modal').get_by_role('group', name='Investigation', exact=True).get_by_role('button', name='3').click()
       await pg.get_by_role('button', name=re.compile(r'^Save 2')).click(); await pg.wait_for_timeout(400)
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Collaboration$'))).locator('.std-list')).to_contain_text('Unit 3 Test')
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Investigation$'))).locator('.lv.big')).to_have_text('3')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 1: Collaboration$'))).locator('.std-list')).to_contain_text('Unit 3 Test')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 3: Investigation$'))).locator('.lv.big')).to_have_text('3')
       await expect(pg.locator('h2', has_text='Every grade')).to_have_count(0)
       # Chemistry already uses it: four standards, each with what falls under it.
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(500)
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list:not(.std-next) li')).to_have_count(5)
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 4: Data Analysis$'))).locator('.std-list:not(.std-next) li')).to_have_count(5)
       # A title's standard numbers place it: "[3.4, 4.3]" counts for Investigation and Data Analysis; "[2.1]" waits under Problem Solving until it's graded.
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Investigation$'))).locator('.std-list')).to_contain_text('Molar mass lab [3.4, 4.3]')
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-next')).to_contain_text('Model and explanation [2.1]')
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-head small')).to_contain_text('1 coming')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 3: Investigation$'))).locator('.std-list')).to_contain_text('Molar mass lab [3.4, 4.3]')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 2: Problem Solving$'))).locator('.std-next')).to_contain_text('Model and explanation [2.1]')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 2: Problem Solving$'))).locator('.std-head small')).to_contain_text('1 coming')
+      # Skill numbers on every standard, each score's code beside it, and a tie (multi-mode) shown as a tie with a labeled guess.
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 3: Investigation$'))).locator('li', has_text='Molar mass lab').locator('.std-code')).to_have_text('3.4')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 2: Problem Solving$'))).locator('.lv.big')).to_have_text('3 or 4')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 2: Problem Solving$'))).locator('.std-tie')).to_contain_text('A guess, not a grade')
+      await expect(pg.locator('.sk-lv', has_text='Skill 2 · Problem Solving')).to_contain_text('3 or 4')
       # Its grade reads as a level, out of 4, not a percentage.
       await pg.locator('.std-list button', has_text='Molar mass lab').first.dispatch_event('click'); await pg.wait_for_timeout(500)
       await expect(pg.locator('.grade-now')).to_contain_text('4/4: 4, Exceeds')
@@ -313,7 +318,7 @@ async def main():
       await pg.locator('.std-pick .chip', has_text='Problem Solving').click(); await pg.wait_for_timeout(300)
       await expect(pg.locator('.sk-for')).to_have_text('Problem Solving · Investigation · Data Analysis')
       await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Molar mass lab')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 2: Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Molar mass lab')
       await expect(pg.locator('.std-move')).to_have_count(0)
       # Work that won't be graded comes off the standards in one tap.
       await pg.get_by_role('button', name="Model and explanation [2.1] doesn't count").click(); await pg.wait_for_timeout(300)
@@ -323,10 +328,10 @@ async def main():
       await expect(pg.locator('.sk-for')).to_have_text('Investigation · Data Analysis')
       await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
       # Work Classroom scored out of 4 counts as standards scores; every assignment is listed with its standard.
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Data Analysis$'))).locator('.std-list')).to_contain_text('Graphing gas laws')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 4: Data Analysis$'))).locator('.std-list')).to_contain_text('Graphing gas laws')
       await expect(pg.locator('h2', has_text='Every assignment')).to_be_visible()
       await pg.get_by_role('combobox', name='Standard for Ionic bonding').select_option('Problem Solving')
-      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Ionic bonding')
+      await expect(pg.locator('.std').filter(has=pg.locator('.std-head b', has_text=re.compile(r'^Skill 2: Problem Solving$'))).locator('.std-list:not(.std-next)')).to_contain_text('Ionic bonding')
       await expect(pg.locator('.big-grade .letter')).to_have_text('A')
       # Spanish (summative/formative) lists the work under each kind.
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)

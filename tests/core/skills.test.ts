@@ -130,3 +130,27 @@ describe('World Language work, in Spanish and out of 100', () => {
     expect([100, 96, 90, 86, 80, 76, 70, 55, 0, 93].map(n => levelFromPoints(lang, n, 100))).toEqual(['EE+', 'EE', 'ME', 'AE+', 'AE', 'DS+', 'DS', 'IE', 'NTI', 'ME']);
   });
 });
+
+describe('a Bio multi-mode (a tie for most common)', () => {
+  const bio = SKILL_SYSTEMS.bio;
+  const sc = (standard: string, levels: string[]) => levels.map((level, i) => ({ id: standard + i, standard, level, title: 'w' + i, date: null, assignmentId: null, order: i }));
+  const scale = [{ letter: 'A', min: 93 }, { letter: 'A-', min: 90 }, { letter: 'B+', min: 87 }, { letter: 'B', min: 83 }, { letter: 'B-', min: 80 }, { letter: 'C+', min: 77 }, { letter: 'C', min: 73 }];
+  it('never picks for the teacher: both levels, the lower counted, a labeled estimate from the last three', () => {
+    const up = skillGrade(bio, [...sc('Collaboration', ['4', '4', '4']), ...sc('Problem Solving', ['3', '3', '4', '4']), ...sc('Investigation', ['4']), ...sc('Data Analysis', ['3'])], scale as never);
+    const ps = up.standards.find(s => s.name === 'Problem Solving')!;
+    expect([ps.level, ps.tie, ps.estimate?.level]).toEqual(['3', ['3', '4'], '4']);
+    expect(ps.estimate!.why).toBe('your last 3 scores went up (3, 4, 4)');
+    expect([up.letter, up.letters, up.estimated?.letter]).toEqual(['A-', ['A', 'A-'], 'A']);
+    expect(up.explanation.join(' ')).toMatch(/multi-mode.*guess, not a grade.*A- or A\. Inklein counts A- until it's decided; if the estimate holds, A/);
+    const down = skillGrade(bio, sc('Problem Solving', ['4', '4', '3', '3']), scale as never).standards.find(s => s.name === 'Problem Solving')!;
+    expect([down.level, down.estimate?.level]).toEqual(['3', '3']);
+    const flat = skillGrade(bio, sc('Problem Solving', ['4', '3', '3', '4', '3', '4']), scale as never).standards.find(s => s.name === 'Problem Solving')!;
+    expect([flat.tie, flat.estimate]).toEqual([['3', '4'], null]);
+  });
+  it('the gradebook\'s own number for a tied standard is the estimate, and the tie still shows', () => {
+    const r = skillGrade(bio, sc('Problem Solving', ['4', '4', '3', '3']), [] as never, { levels: { 'Problem Solving': '4' }, letter: null, from: 'the gradebook' });
+    const ps = r.standards.find(s => s.name === 'Problem Solving')!;
+    expect([ps.level, ps.tie, ps.estimate?.level]).toEqual(['3', ['3', '4'], '4']);
+    expect(ps.estimate!.why).toContain('the gradebook shows 4 right now');
+  });
+});
