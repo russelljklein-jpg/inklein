@@ -312,8 +312,12 @@ async function syncGrade(sql: Sql, userId: string, course: { id: string; name: s
     await sql`insert into grades (user_id, course_id, assignment_id, state, points_possible, source, classroom_possible)
       values (${userId}, ${course.id}, ${assignmentId}, ${state}, ${max}, 'classroom', ${max})`;
   } else if (g.source === 'classroom' && (g.state !== state || num(g.points_possible) !== max)) {
+    // Classroom's grade is gone (the teacher deleted it): so is Inklein's.
     await sql`update grades set state = ${state}, points_earned = null, points_possible = ${max}, classroom_earned = null, classroom_possible = ${max} where id = ${g.id}`;
     if (g.state === 'graded') await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${assignmentId}, ${course.id}, 'grade_removed', ${sql.json({ earned: num(g.points_earned), possible: num(g.points_possible) } as never)}, 'sync')`;
+  } else if (g.classroom_earned != null) {
+    // The student's own entry (or the gradebook's) stays, but Classroom no longer says anything beside it.
+    await sql`update grades set classroom_earned = null where id = ${g.id}`;
   }
 }
 

@@ -170,6 +170,27 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
         await notify(sql, userId, 'graded', `${applied.length === 1 ? 'New grade' : `${applied.length} new grades`} from the gradebook: ${c.name}`,
           applied.slice(0, 4).join(', ') + (applied.length > 4 ? ', and more' : ''), '/grades/' + c.id, `gradebook:applied:${c.id}:${applied.join('|').slice(0, 300)}`);
       }
+      // A grade the teacher took out of the sheet comes out of Inklein too. Only grades the sheet gave: never one the
+      // student typed or Classroom's own. A sheet Inklein can't read any grades from removes nothing.
+      if (rows.length) {
+        const kept = new Set(rows.filter(r => r.match).map(r => r.match!.id));
+        const had = await sql`select g.id, g.assignment_id, g.points_earned, g.points_possible, a.title from grades g join assignments a on a.id = g.assignment_id
+          where g.course_id = ${c.id} and a.user_id = ${userId} and g.source = 'gradebook' and g.state = 'graded' and g.classroom_earned is null and not a.hidden`;
+        const removed: string[] = [];
+        for (const x of had) {
+          if (kept.has(x.assignment_id)) continue;
+          await sql`update grades set state = 'ungraded', points_earned = null, updated_at = now() where id = ${x.id}`;
+          await sql`insert into changes (user_id, assignment_id, course_id, kind, old, source) values (${userId}, ${x.assignment_id}, ${c.id}, 'grade_removed',
+            ${sql.json({ earned: x.points_earned == null ? null : Number(x.points_earned), possible: x.points_possible == null ? null : Number(x.points_possible), from: title } as never)}, 'gradebook')`;
+          removed.push(x.title as string);
+        }
+        if (removed.length) {
+          n++;
+          await notify(sql, userId, 'graded', `${removed.length === 1 ? 'A grade was' : `${removed.length} grades were`} taken out of the gradebook: ${c.name}`,
+            removed.slice(0, 4).join(', ') + (removed.length > 4 ? ', and more' : '') + (removed.length === 1 ? '. Inklein took it out too.' : '. Inklein took them out too.'), '/grades/' + c.id,
+            `gradebook:removed:${c.id}:${removed.join('|').slice(0, 300)}:${new Date().toISOString().slice(0, 13)}`);
+        }
+      }
       const added = await importLoose(sql, userId, c.id, rows, title);
       if (added.length) {
         n++;

@@ -174,7 +174,7 @@ describe('teacher gradebooks', () => {
     // Classroom has the long title with its standard codes; the gradebook has the short one.
     g.works.set('bio', [...g.works.get('bio')!, work('bio', 'b3', 'Microscope Lab- Classifying Cells [3.4, 4.3]', { maxPoints: 4 }), work('bio', 'b4', 'Osmosis Lab', { maxPoints: 20 })]);
     await syncClassroom(sql, U, 'manual', g.deps());
-    csv = 'Assignment,Score,Out of\nLab 1: Enzymes,17,20\nQuiz 2,8,10\nMicroscope Lab,3,4\n';
+    csv = 'Assignment,Score,Out of\nLab 1: Enzymes,17,20\nQuiz 2,8,10\nMicroscope Lab,3,4\nOsmosis Lab Report,18,20\n';
     // A copy added from the gradebook before this fix, still sitting next to Classroom's.
     const [old] = await q`insert into assignments (user_id, course_id, source, source_id, title, status, counts_for_grade, max_points, category_source, standards)
       values (${U}, ${bio}, 'gradebook', 'gb:osmosis-lab-report', 'Osmosis Lab Report', 'done', true, 20, null, ${['Investigation']}) returning id`;
@@ -193,5 +193,16 @@ describe('teacher gradebooks', () => {
     await checkGradebooks(sql, U, g.deps());
     expect((await q`select count(*)::int as n from assignments where course_id = ${bio} and not hidden and (title ilike '%microscope%' or title ilike '%osmosis%')`)[0].n).toBe(2);
     expect(await grade('Osmosis Lab')).toEqual({ e: 18, p: 20, source: 'gradebook' });
+
+    // The teacher deletes the Microscope Lab grade from the sheet: Inklein takes it out too.
+    csv = 'Assignment,Score,Out of\nLab 1: Enzymes,17,20\nQuiz 2,8,10\nMicroscope Lab,,4\nOsmosis Lab Report,18,20\n';
+    await q`update courses set gradebook_checked_at = null where id = ${bio}`;
+    await checkGradebooks(sql, U, g.deps());
+    const [ml] = await q`select g.state, g.points_earned from grades g join assignments a on a.id = g.assignment_id where a.title like 'Microscope Lab-%' and a.user_id = ${U}`;
+    expect(ml).toEqual({ state: 'ungraded', points_earned: null });
+    expect(await grade('Osmosis Lab')).toEqual({ e: 18, p: 20, source: 'gradebook' });
+    // (Field trip form went too: this sheet doesn't list it any more.)
+    expect((await q`select title, body from notifications where user_id = ${U} and dedupe_key like 'gradebook:removed:%' order by created_at desc limit 1`)[0])
+      .toEqual({ title: 'A grade was taken out of the gradebook: Biology', body: 'Microscope Lab- Classifying Cells [3.4, 4.3]. Inklein took it out too.' });
   });
 });

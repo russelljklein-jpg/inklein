@@ -15,3 +15,6 @@ alter table public.assignments add column if not exists counts_source text check
 -- Course documents read before Inklein looked for work that doesn't count: read again on the next sync.
 update public.class_docs set text_hash = null, next_check_at = now()
   where grading is not null and not ignored and not (grading ? 'uncounted');
+
+-- The API sees the new column right away.
+notify pgrst, 'reload schema';

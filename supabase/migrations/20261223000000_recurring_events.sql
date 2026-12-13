@@ -3,10 +3,10 @@
 -- rows unchanged. recurrence_rule is kept on every occurrence of a series (small, and simplest for "edit the
 -- series" to find and redraw all of them without a second table).
 alter table public.study_sessions
-  add column recurrence_id uuid,
-  add column recurrence_rule jsonb;
+  add column if not exists recurrence_id uuid,
+  add column if not exists recurrence_rule jsonb;
 
-create index on public.study_sessions (recurrence_id) where recurrence_id is not null;
+create index if not exists study_sessions_recurrence_id_idx on public.study_sessions (recurrence_id) where recurrence_id is not null;
 
 comment on column public.study_sessions.recurrence_id is
   'Shared by every occurrence generated from one recurrence rule. Null for a one-off session or event.';
