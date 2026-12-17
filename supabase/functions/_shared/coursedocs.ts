@@ -233,6 +233,11 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const w = await wordsOf(sql, doc, d);
   if ('problem' in w) {
     const mins = w.problem === 'needs_copy' ? CHECK_COPY_MIN : CHECK_OTHER_MIN;
+    // A file the student hasn't chosen in Google's picker yet (drive.file): tell them once, per class and day.
+    if (w.problem === 'no_access' && doc.status === 'new') {
+      await notify(sql, userId, 'syllabus', `New class files in ${c.name}`, 'Choose them in Google so Inklein can read them. They\'re already selected: just press Select.',
+        `/grades/${c.id}`, `pick:${c.id}:${today(d)}`);
+    }
     await sql`update class_docs set status = ${w.problem}, kind = case when ${w.problem} = 'needs_copy' and kind = 'other' then 'pdf' else kind end, checked_at = now(),
       next_check_at = now() + make_interval(mins => ${mins}), last_error = null where id = ${doc.id}`;
     return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'Inklein can\'t read this kind of file. Upload a PDF copy to read it.' : 'Choose this file in Google\'s file picker so Inklein can open it.' } };

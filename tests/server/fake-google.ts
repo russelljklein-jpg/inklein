@@ -120,7 +120,7 @@ export function fakeDocsApis(files: Record<string, FakeFile>, input: RequestInfo
     const f = files[decodeURIComponent(m[1])];
     // A PDF or Word file with no bytes stands for one the student hasn't picked: drive.file can't see it.
     if (!f || (!f.bytes && !f.mimeType.startsWith('application/vnd.google-apps.'))) return missing();
-    if (url.searchParams.get('alt') === 'media') return new Response(f.bytes ?? new TextEncoder().encode(f.text ?? ''), { status: 200 });
+    if (url.searchParams.get('alt') === 'media') return new Response((f.bytes ?? new TextEncoder().encode(f.text ?? '')) as unknown as BodyInit, { status: 200 });
     return json({ name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, md5Checksum: f.modifiedTime });
   }
   return null;

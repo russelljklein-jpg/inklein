@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, syncNow, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, syncNow, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
@@ -43,8 +43,13 @@ export function Grades({ courseId }: { courseId?: string }) {
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
-          <span class="grow"><b>Let Inklein read your course documents</b><span>With Google Docs connected, Inklein reads each class's course expectations and syllabi, sets up its grading, and adds homework and due dates from them by itself. Read-only, and only files shared with you.</span></span>
+          <span class="grow"><b>Let Inklein read your course documents</b><span>Choose your class files in Google once, and Inklein reads each class's course expectations and syllabi, sets up its grading, and adds homework and due dates from them. Read-only, and only the files you choose.</span></span>
           <button class="btn primary" onClick={() => connectGoogle('drive', '/grades')}><Icon name="drive" />Connect Google Docs</button>
+        </div>}
+        {!driveMissing() && waitingDocs() > 0 && <div class="drive-ask card">
+          <span class="su-ico"><Icon name="drive" /></span>
+          <span class="grow"><b>{waitingDocs() === 1 ? 'One class file needs' : `${waitingDocs()} class files need`} your OK</b><span>Inklein found {waitingDocs() === 1 ? 'it' : 'them'} in your classes. Google asks you to choose the files Inklein may read: they're already selected, so just press Select.</span></span>
+          <button class="btn primary" onClick={() => chooseDocs()}><Icon name="drive" />Choose files</button>
         </div>}
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
           <div class="class-list">
@@ -78,6 +83,7 @@ export function Grades({ courseId }: { courseId?: string }) {
 }
 
 /** Classroom is connected but Docs isn't, so course documents can't be read. The one thing worth asking for. */
+const waitingDocs = () => new Set(docs.value.filter(d => !d.ignored && d.status === 'no_access').map(d => d.file_id)).size;
 const driveMissing = () => integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
 
 function ClassGrade({ courseId }: { courseId: string }) {

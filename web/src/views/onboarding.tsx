@@ -71,7 +71,7 @@ function Connect({ err, missed, next, skip }: { err: string | null; missed: stri
       <div class="stack" style={{ gap: 6 }}><h1>Connect Google</h1><p class="muted">Inklein builds everything from your school Google account: classes, assignments, grades, syllabi and your calendar. There's nothing to type in.</p></div>
       <div class="card pad perms">
         <div><Icon name="classroom" /><span><b>Classroom</b><small>Reads your classes, assignments, materials and your own grades. Can't see classmates' work, post, or turn anything in.</small></span></div>
-        <div><Icon name="drive" /><span><b>Docs and Sheets</b><small>Opens the syllabi, course expectations and gradebooks your teachers post, when they're Google Docs, Sheets or Slides. Read-only, and Inklein opens only what's in your classes.</small></span></div>
+        <div><Icon name="drive" /><span><b>Class files in Drive</b><small>Opens only the class files you choose, like the syllabi, course expectations and gradebooks your teachers post. Inklein finds them and has them ready to select. Read-only, and it can't see anything else in your Drive.</small></span></div>
         <div><Icon name="calendar" /><span><b>Calendar</b><small>Reads your events so study time fits around them, and finds when each class meets. Writes only to a new “Inklein study plan” calendar.</small></span></div>
         <p class="xs faint">Course documents are read only to set up grading and due dates. Your grades and name are never sent anywhere. Disconnect any part in Settings. Details are in the <a href={import.meta.env.BASE_URL + 'privacy.html'} target="_blank" rel="noopener">Privacy Policy</a>.</p>
       </div>
