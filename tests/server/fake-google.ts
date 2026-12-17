@@ -83,7 +83,7 @@ export const work = (courseId: string, id: string, title: string, more: Partial<
   ({ id, courseId, title, alternateLink: `https://classroom.google.com/c/${courseId}/a/${id}`, workType: 'ASSIGNMENT', updateTime: '2026-11-20T00:00:00Z', ...more });
 
 /** A fake file a teacher shared: a Google Doc, Sheet or Slides file (read by those APIs) or anything else (a PDF). */
-export interface FakeFile { name: string; mimeType: string; text?: string; modifiedTime: string }
+export interface FakeFile { name: string; mimeType: string; text?: string; bytes?: Uint8Array; modifiedTime: string }
 
 /**
  * Google's Docs, Sheets and Slides APIs over a set of fake files. Returns a Response for their hosts, or null for
@@ -115,6 +115,13 @@ export function fakeDocsApis(files: Record<string, FakeFile>, input: RequestInfo
     if (f.mimeType !== 'application/vnd.google-apps.spreadsheet') return wrong();
     if (!m[2]) return json({ properties: { title: f.name }, sheets: [{ properties: { sheetId: 0, title: 'Sheet1' } }] });
     return json({ values: parseCsv((f.text ?? '').trim()) });   // a real sheet's cells, quoted commas and line breaks included
+  }
+  if (url.host === 'www.googleapis.com' && (m = /^\/drive\/v3\/files\/([^/]+)$/.exec(p))) {
+    const f = files[decodeURIComponent(m[1])];
+    // A PDF or Word file with no bytes stands for one the student hasn't picked: drive.file can't see it.
+    if (!f || (!f.bytes && !f.mimeType.startsWith('application/vnd.google-apps.'))) return missing();
+    if (url.searchParams.get('alt') === 'media') return new Response(f.bytes ?? new TextEncoder().encode(f.text ?? ''), { status: 200 });
+    return json({ name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, md5Checksum: f.modifiedTime });
   }
   return null;
 }
