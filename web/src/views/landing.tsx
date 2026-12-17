@@ -1,5 +1,6 @@
 /**
  * The public home page at inklein.app: what Inklein is, what it reads from Google and why, and the way in.
+ * Kept visual and short: a picture of the app, four features in a few words, the film, three steps, and the data notice.
  * Google's verification asks for exactly this: a home page that isn't only a sign-in box, on Inklein's own
  * domain, linking the same Privacy Policy as the consent screen. index.html carries a plain-HTML copy of the
  * essentials for anything that reads the page without running scripts.
@@ -8,39 +9,35 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
-import { Mark, Wordmark } from '../ui/brand';
+import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
 const BASE = import.meta.env.BASE_URL;
 
-// The problem, stated plainly, then the specific way Inklein answers each one. Order matches: PROBLEMS[i] <-> SOLUTIONS[i].
-const PROBLEMS: { title: string; body: string }[] = [
-  { title: 'Your work is scattered', body: 'Classroom has some of it. A syllabus PDF has the rest. A teacher’s own site has whatever didn’t make it into either.' },
-  { title: 'Grades are a black box', body: 'A percentage shows up with no explanation of the categories, weights or math that produced it.' },
-  { title: 'Your calendar and your workload don’t talk', body: 'Deadlines pile up without any sense of what else is already on your schedule that week.' },
-  { title: 'Nobody reads the syllabus twice', body: 'The grading policy and late-work rules get skimmed once in September and then forgotten.' },
+// Four things Inklein does, each said in a few words with a picture. The detail lives in the app and the film.
+const FEATURES: { icon: string; title: string; line: string }[] = [
+  { icon: 'list', title: 'Every assignment', line: 'Pulled in from Classroom on its own.' },
+  { icon: 'grades', title: 'Grades with the math', line: 'See exactly how each one adds up.' },
+  { icon: 'calendar', title: 'One calendar', line: 'Deadlines, events and study time together.' },
+  { icon: 'doc', title: 'Syllabus, read for you', line: 'Grading rules and due dates, found.' },
 ];
 
-const SOLUTIONS: { title: string; body: string }[] = [
-  { title: 'Every assignment, already there', body: 'Work comes in from Google Classroom and your class syllabi on its own. Official deadlines stay exactly as your teacher set them, apart from your own plan.' },
-  { title: 'Grades you can check', body: 'Weighted categories, quarters and semesters, missing and excused work. Every grade shows the math behind it, and what-if tools never touch your real grades.' },
-  { title: 'One calendar', body: 'Google Calendar events, deadlines and study sessions side by side, plus study times that fit around what’s already on your schedule.' },
-  { title: 'Course documents, read for you', body: 'Inklein finds each class’s syllabus and course expectations, pulls out the grading policy and due dates, and lets you check them before they count.' },
+// Getting started, in three steps.
+const STEPS: { icon: string; label: string }[] = [
+  { icon: 'google', label: 'Sign in with Google' },
+  { icon: 'drive', label: 'Choose your class files' },
+  { icon: 'check', label: 'Your school year, sorted' },
 ];
 
-const MORE: { title: string; body: string }[] = [
-  { title: 'A week you can plan', body: 'Drag work onto days, get study times that fit around your schedule, and spread out a heavy week in one tap.' },
-  { title: 'Insights', body: 'See how each grade moved and why, where the workload piles up, and what to work on next.' },
+// What Inklein reads from Google and why. Google's verification needs this on the home page, so it stays visible:
+// a short line each, with the full wording one tap away.
+const DATA: { icon: string; name: string; short: string; what: string }[] = [
+  { icon: 'user', name: 'Google sign-in', short: 'Your name, email and photo.', what: 'Your name, email address and profile picture, to create your account.' },
+  { icon: 'classroom', name: 'Classroom, read-only', short: 'Classes, assignments and your grades.', what: 'Your classes, assignments, class materials and announcements, and your own submissions and grades. Used to build your assignment list and calculate your grades. Inklein never changes anything in Classroom.' },
+  { icon: 'calendar', name: 'Calendar', short: 'Reads the calendars you pick. Writes only to its own.', what: 'Reads the calendars you choose so study times don\'t overlap your events. Creates one calendar of its own, "Inklein study plan", and writes only to that one.' },
+  { icon: 'drive', name: 'Drive, files you choose', short: 'Only the class files you pick.', what: 'Opens only the class files you pick in Google\'s file picker, such as a syllabus, course expectations or a gradebook sheet, to find grading policies and due dates. It can\'t see anything else in your Drive.' },
 ];
-
-const DATA: { name: string; what: string }[] = [
-  { name: 'Google sign-in', what: 'Your name, email address and profile picture, to create your account.' },
-  { name: 'Google Classroom (read-only)', what: 'Your classes, assignments, class materials and announcements, and your own submissions and grades. Used to build your assignment list and calculate your grades. Inklein never changes anything in Classroom.' },
-  { name: 'Google Calendar', what: 'Reads the calendars you choose so study times don\'t overlap your events. Creates one calendar of its own, "Inklein study plan", and writes only to that one.' },
-  { name: 'Google Drive, files you choose (read-only)', what: 'Opens only the class files you pick in Google\'s file picker, such as a syllabus, course expectations or a gradebook sheet, to find grading policies and due dates. It can\'t see anything else in your Drive.' },
-];
-
 
 // The 55-second film: wide on computers, tall on phones. Nothing downloads until someone presses play.
 const FILM = {
@@ -93,6 +90,35 @@ function Film() {
   );
 }
 
+/** A small picture of the app: today's work, a grade and the week. Decoration only, so screen readers skip it. */
+function Preview() {
+  const work = [['#3b6fd8', 'Lab report', 'Bio'], ['#d8873b', 'Chapter 6 problems', 'Math'], ['#3ba87a', 'Essay outline', 'English'], ['#8a5bd0', 'Vocab quiz', 'Spanish']];
+  const week = [[2, 1], [3], [1, 2], [2], [3, 1]];
+  return (
+    <div class="lp-preview" aria-hidden="true">
+      <div class="lp-card lp-card-today">
+        <span class="lp-card-h">Due today</span>
+        {work.map(([c, t, k], i) => (
+          <div class={'lp-row' + (i === 0 ? ' done' : '')} key={t}>
+            <span class="lp-tick">{i === 0 && <Icon name="check" />}</span>
+            <span class="lp-row-t">{t}</span>
+            <span class="lp-chip" style={{ '--c': c }}>{k}</span>
+          </div>
+        ))}
+      </div>
+      <div class="lp-card lp-card-grade">
+        <svg viewBox="0 0 36 36" class="lp-ring"><circle cx="18" cy="18" r="15.5" /><circle cx="18" cy="18" r="15.5" class="on" pathLength="100" stroke-dasharray="92 100" /></svg>
+        <div><b>A−</b><span>92.4%</span></div>
+      </div>
+      <div class="lp-card lp-card-week">
+        {['M', 'T', 'W', 'T', 'F'].map((d, i) => (
+          <div class="lp-day" key={i}><span>{d}</span>{week[i].map((h, j) => <i key={j} style={{ flexGrow: h }} class={'b' + ((i + j) % 3)} />)}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Landing() {
   const [busy, setBusy] = useState(false);
   // A sign-in that came back from Google but didn't finish leaves its reason here.
@@ -119,43 +145,53 @@ export function Landing() {
       <main>
         <section class="lp-hero">
           <div class="lp-hero-text">
-            <span class="lp-mark"><Mark /></span>
-            <h1>School runs on five tabs. Inklein is the one that matters.</h1>
-            <p class="lp-lede">Classroom has some of your work. A syllabus PDF has the rest. Your grade is a percentage with no math behind it. Inklein connects to Google Classroom, Calendar and your class documents, then quietly puts all three in one place, worked out the way your teachers actually grade.</p>
+            <h1>All of school. One place.</h1>
+            <p class="lp-lede">Assignments, grades and your week, set up for you from Google Classroom.</p>
             {cta('hero')}
-            {busy && isDesktop && <p class="small muted">Google opened in your browser. Sign in there and Inklein opens again by itself. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
+            {busy && isDesktop && <p class="small muted">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
             {err && <Callout tone="bad">{err}</Callout>}
           </div>
+          <Preview />
         </section>
 
-        <Reveal as="section" class="lp-problem" aria-labelledby="lp-problem-h">
-          <h2 id="lp-problem-h">The part of school nobody designed</h2>
-          <div class="lp-pair-grid">
-            {PROBLEMS.map((p, i) => (
-              <div class="lp-pair" key={p.title}>
-                <p class="lp-pair-problem"><span class="lp-pair-tag">The problem</span>{p.title}. <span class="muted">{p.body}</span></p>
-                <p class="lp-pair-solution"><span class="lp-pair-tag accent">How Inklein helps</span>{SOLUTIONS[i].title}. <span class="muted">{SOLUTIONS[i].body}</span></p>
-              </div>
-            ))}
-          </div>
+        <Reveal as="section" class="lp-features" aria-label="What Inklein does">
+          {FEATURES.map(f => (
+            <div class="lp-feature" key={f.title}>
+              <span class="lp-ico"><Icon name={f.icon} /></span>
+              <b>{f.title}</b>
+              <span>{f.line}</span>
+            </div>
+          ))}
         </Reveal>
 
         <section class="lp-film" id="film" aria-label="Inklein in 55 seconds">
           <Film />
         </section>
 
-        <Reveal as="section" class="lp-more" aria-labelledby="lp-more-h">
-          <h2 id="lp-more-h">Built past the basics</h2>
-          <ul class="lp-list lp-more-list">
-            {MORE.map(f => <li key={f.title}><b>{f.title}.</b> {f.body}</li>)}
-          </ul>
+        <Reveal as="section" class="lp-steps" aria-labelledby="lp-steps-h">
+          <h2 id="lp-steps-h">Ready in a minute</h2>
+          <ol>
+            {STEPS.map((st, i) => (
+              <li key={st.label}><span class="lp-ico"><Icon name={st.icon} /></span><span class="lp-step-n">{i + 1}</span>{st.label}</li>
+            ))}
+          </ol>
+          {cta('steps')}
         </Reveal>
 
         <section class="lp-about" id="about" aria-labelledby="lp-about-h">
-          <h2 id="lp-about-h">How Inklein uses your Google data</h2>
-          <ul class="lp-list">
-            {DATA.map(d => <li key={d.name}><b>{d.name}:</b> {d.what}</li>)}
-            <li>Your data is shown only to you. It's never sold, never used for ads, and you can disconnect Google or delete your account at any time.</li>
+          <h2 id="lp-about-h">Your Google data</h2>
+          <div class="lp-data">
+            {DATA.map(d => (
+              <details class="lp-datum" key={d.name}>
+                <summary><span class="lp-ico small"><Icon name={d.icon} /></span><span><b>{d.name}</b><span class="muted">{d.short}</span></span><Icon name="down" /></summary>
+                <p>{d.what}</p>
+              </details>
+            ))}
+          </div>
+          <ul class="lp-promises">
+            <li><Icon name="eyeoff" />Only you see it</li>
+            <li><Icon name="lock" />Never sold or used for ads</li>
+            <li><Icon name="trash" />Disconnect or delete any time</li>
           </ul>
           <p class="lp-limited">Inklein's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. See the <a href={BASE + 'privacy.html'}>Privacy Policy</a>.</p>
         </section>
