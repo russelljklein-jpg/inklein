@@ -12,14 +12,67 @@
 .lp-signin { background: var(--ink); color: var(--bg); }
 .lp-signin:hover { background: color-mix(in oklab, var(--ink) 82%, var(--bg)); }
 
-.lp-hero { max-width: 760px; margin: 0 auto; padding: clamp(40px, 10vh, 120px) var(--page-x) clamp(36px, 7vh, 72px); }
+/* Hero: the line and the way in on the left, a picture of the app on the right. Stacks on phones. */
+.lp-hero { max-width: 1120px; margin: 0 auto; padding: clamp(40px, 10vh, 112px) var(--page-x) clamp(36px, 7vh, 72px);
+  display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(28px, 5vw, 64px); align-items: center; }
 .lp-hero-text { display: grid; gap: 22px; justify-items: start; }
-.lp-mark .ik-mark { height: 46px; width: auto; }
-.lp h1 { font: var(--display-weight) clamp(40px, 6.2vw, 74px)/.98 var(--font-display); letter-spacing: var(--display-tracking); max-width: 15ch; }
-.lp-lede { font-size: clamp(16px, 1.5vw, 19px); line-height: 1.5; color: var(--ink-2); max-width: 54ch; }
+.lp h1 { font: var(--display-weight) clamp(44px, 6.6vw, 80px)/.96 var(--font-display); letter-spacing: var(--display-tracking); max-width: 11ch; }
+.lp-lede { font-size: clamp(17px, 1.6vw, 20px); line-height: 1.45; color: var(--ink-2); max-width: 34ch; }
 .lp-cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .lp-google { padding: 0 26px; min-width: 240px; }
 .lp-demo { min-height: 50px; padding: 0 22px; font-size: var(--t-md); }
+@media (max-width: 860px) { .lp-hero { grid-template-columns: minmax(0, 1fr); } }
+.lp-hero > * { min-width: 0; }
+
+/* The app picture (views/landing.tsx Preview): three cards, slightly overlapped. */
+.lp-preview { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-rows: auto auto; gap: 14px; }
+.lp-card { background: var(--surface-solid, var(--surface)); border-radius: var(--r-lg); padding: 16px 18px;
+  box-shadow: 0 24px 60px rgba(20, 16, 14, .14), 0 2px 8px rgba(20, 16, 14, .08), inset 0 0 0 1px var(--line); }
+.lp-card-today { grid-row: span 2; display: grid; gap: 10px; align-content: start; }
+.lp-card-h { font-size: var(--t-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+.lp-row { display: flex; align-items: center; gap: 10px; font-size: var(--t-sm); font-weight: 600; }
+.lp-row-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-row.done .lp-row-t { color: var(--ink-3); text-decoration: line-through; }
+.lp-tick { width: 20px; height: 20px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-2, var(--line)); display: grid; place-items: center; }
+.lp-row.done .lp-tick { background: var(--accent); box-shadow: none; color: var(--accent-ink); }
+.lp-tick svg { width: 13px; height: 13px; }
+.lp-chip { font-size: var(--t-xs); font-weight: 700; padding: 3px 9px; border-radius: 999px; color: var(--c); background: color-mix(in oklab, var(--c) 14%, transparent); }
+.lp-card-grade { display: flex; align-items: center; gap: 14px; }
+.lp-ring { width: 58px; height: 58px; transform: rotate(-90deg); flex: none; }
+.lp-ring circle { fill: none; stroke: var(--sunk, var(--line)); stroke-width: 4; }
+.lp-ring circle.on { stroke: var(--accent); stroke-linecap: round; }
+.lp-card-grade div { display: grid; }
+.lp-card-grade b { font: var(--display-weight) 30px/1 var(--font-display); }
+.lp-card-grade span { font-size: var(--t-xs); color: var(--ink-3); font-weight: 600; }
+.lp-card-week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; height: 120px; }
+.lp-day { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; color: var(--ink-3); text-align: center; }
+.lp-day i { display: block; border-radius: 5px; min-height: 8px; }
+.lp-day i.b0 { background: var(--accent); opacity: .85; }
+.lp-day i.b1 { background: color-mix(in oklab, #3b6fd8 70%, var(--surface)); }
+.lp-day i.b2 { background: color-mix(in oklab, #3ba87a 70%, var(--surface)); }
+@media (max-width: 860px) { .lp-preview { max-width: 520px; } }
+@media (max-width: 520px) { .lp-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .lp-card-today { grid-column: 1 / -1; grid-row: auto; } .lp-card-week { height: 84px; } .lp-card-grade { padding: 12px 14px; } }
+
+/* Four features, a few words each. */
+.lp-features { max-width: 1120px; margin: 0 auto; padding: 0 var(--page-x) clamp(40px, 8vh, 80px); display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.lp-feature { display: grid; gap: 6px; align-content: start; padding: 20px; border-radius: var(--r-lg); background: var(--surface-solid, var(--surface)); box-shadow: inset 0 0 0 1px var(--line); }
+.lp-feature b { font-size: var(--t-md); }
+.lp-feature span:last-child { font-size: var(--t-sm); color: var(--ink-2); line-height: 1.4; }
+.lp-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 6px; }
+.lp-ico svg { width: 22px; height: 22px; }
+.lp-ico.small { width: 34px; height: 34px; border-radius: 11px; margin: 0; flex: none; }
+.lp-ico.small svg { width: 18px; height: 18px; }
+@media (max-width: 900px) { .lp-features { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 480px) { .lp-features { gap: 10px; } .lp-feature { padding: 14px; } .lp-feature b { font-size: var(--t-sm); } .lp-ico { width: 38px; height: 38px; border-radius: 12px; } }
+
+/* Three steps to get going. */
+.lp-steps { max-width: 1120px; margin: 0 auto; padding: 0 var(--page-x) clamp(48px, 9vh, 96px); display: grid; gap: 24px; justify-items: center; text-align: center; }
+.lp-steps h2 { font: 650 clamp(26px, 3.2vw, 36px)/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+.lp-steps ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; counter-reset: none; }
+.lp-steps li { position: relative; display: grid; justify-items: center; gap: 8px; padding: 22px 16px; font-weight: 650; border-radius: var(--r-lg); background: var(--surface-solid, var(--surface)); box-shadow: inset 0 0 0 1px var(--line); }
+.lp-steps li .lp-ico { margin: 0; }
+.lp-step-n { position: absolute; top: 12px; left: 14px; font-size: var(--t-xs); color: var(--ink-3); font-weight: 700; }
+@media (max-width: 620px) { .lp-steps ol { gap: 8px; } .lp-steps li { padding: 16px 8px 14px; font-size: var(--t-sm); line-height: 1.3; } .lp-step-n { top: 8px; left: 10px; } }
 
 /* The film: wide on computers, tall on phones (views/landing.tsx Film). */
 .lp-film { max-width: 1180px; margin: 0 auto; padding: 0 var(--page-x) clamp(48px, 9vh, 96px); }
@@ -44,29 +97,23 @@
 .lp-reveal.in { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .lp-reveal { opacity: 1; transform: none; transition: none; } }
 
-/* The problem, then how Inklein answers it, paired side by side. */
-.lp-problem { max-width: 1040px; margin: 0 auto; padding: clamp(32px, 7vh, 64px) var(--page-x) clamp(24px, 5vh, 48px); }
-.lp-problem h2, .lp-more h2 { font: 650 clamp(24px, 3vw, 32px)/1.15 var(--font-display); letter-spacing: var(--display-tracking); max-width: 20ch; margin: 0 0 clamp(20px, 4vh, 36px); }
-.lp-pair-grid { display: grid; gap: 18px; grid-template-columns: repeat(2, 1fr); }
-.lp-pair { display: grid; gap: 10px; padding: 20px 22px; border-radius: var(--r-lg); background: var(--surface-solid, var(--surface)); box-shadow: inset 0 0 0 1px var(--line); }
-.lp-pair-tag { display: block; font-size: var(--t-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 4px; }
-.lp-pair-tag.accent { color: var(--accent); }
-.lp-pair-problem, .lp-pair-solution { font-size: var(--t-sm); line-height: 1.5; font-weight: 650; color: var(--ink); }
-.lp-pair-problem .muted, .lp-pair-solution .muted { display: block; font-weight: 450; color: var(--ink-2); margin-top: 2px; }
-.lp-pair-solution { padding-top: 10px; border-top: 1px dashed var(--line); }
-@media (max-width: 760px) { .lp-pair-grid { grid-template-columns: 1fr; } }
-
-.lp-more { max-width: 760px; margin: 0 auto; padding: 0 var(--page-x) clamp(32px, 6vh, 64px); }
-.lp-more-list { font-size: var(--t-sm); line-height: 1.6; color: var(--ink-2); }
-.lp-more-list b { color: var(--ink); }
-
 /* About: required by Google's verification (what Inklein does, how it uses Google data), kept quiet. */
-.lp-about { max-width: 760px; margin: 0 auto; padding: 28px var(--page-x) 40px; border-top: 1px solid var(--line); display: grid; gap: 12px;
+.lp-about { max-width: 900px; margin: 0 auto; padding: 28px var(--page-x) 40px; border-top: 1px solid var(--line); display: grid; gap: 12px;
   color: var(--ink-2); font-size: var(--t-sm); line-height: 1.6; }
-.lp-about h2 { font-size: var(--t-md); font-weight: 700; color: var(--ink); }
-.lp-about h3 { font-size: var(--t-sm); font-weight: 700; color: var(--ink); margin-top: 8px; }
-.lp-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
-.lp-list b { color: var(--ink); font-weight: 650; }
+.lp-about h2 { font-size: var(--t-lg); font-weight: 700; color: var(--ink); }
+.lp-data { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.lp-datum { border-radius: var(--r); background: var(--surface-solid, var(--surface)); box-shadow: inset 0 0 0 1px var(--line); }
+.lp-datum summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
+.lp-datum summary::-webkit-details-marker { display: none; }
+.lp-datum summary > span:nth-child(2) { flex: 1; display: grid; line-height: 1.35; }
+.lp-datum summary b { color: var(--ink); font-weight: 650; }
+.lp-datum summary > svg { width: 16px; height: 16px; color: var(--ink-3); transition: transform .2s var(--ease); flex: none; }
+.lp-datum[open] summary > svg { transform: rotate(180deg); }
+.lp-datum p { padding: 0 14px 14px 60px; margin: 0; }
+.lp-promises { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.lp-promises li { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; background: var(--surface-2, var(--sunk)); color: var(--ink); font-weight: 600; font-size: var(--t-xs); }
+.lp-promises svg { width: 15px; height: 15px; color: var(--accent-text); }
+@media (max-width: 620px) { .lp-data { grid-template-columns: 1fr; } }
 .lp-limited { font-size: var(--t-xs); color: var(--ink-3); }
 
 .lp-foot { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; padding: 24px var(--page-x) max(24px, env(safe-area-inset-bottom));
