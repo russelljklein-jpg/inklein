@@ -1,4 +1,5 @@
 import { isDesktop, onAppLink, openExternal, rememberReturn, takeReturn } from '../lib/desktop';
+import { openPicker, type PickerSetup } from '../lib/picker';
 import { signal } from '@preact/signals';
 /**
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
@@ -484,8 +485,36 @@ export function outcomeText(r: DocOutcome): string {
 }
 
 export async function addDocLink(courseId: string, url: string): Promise<DocOutcome | null> {
-  try { const r = await backend.fn<DocOutcome>('docs', '/add', { courseId, url }); await reload(); backend.track('docs.add', { via: 'link' }); return r; }
+  try {
+    let r = await backend.fn<DocOutcome & { docId: string }>('docs', '/add', { courseId, url });
+    // Inklein opens only files the student picked for it (drive.file): a new link goes through the picker once.
+    if (r.status === 'no_access') {
+      const id = docs.value.find(d => d.id === r.docId)?.file_id ?? googleIdOf(url);
+      if (id && await chooseDocs(courseId, [id])) r = { ...r, status: 'read', message: 'Read it.' };
+    }
+    await reload(); backend.track('docs.add', { via: 'link' }); return r;
+  }
   catch (e) { fail(e); return null; }
+}
+const googleIdOf = (url: string) => /\/d\/([\w-]{10,})/.exec(url)?.[1] ?? null;
+
+/**
+ * Google's file picker: the student shares class files with Inklein (drive.file), the ones Inklein found already
+ * selected. With onlyIds, the picker shows just those. Returns true when files were picked and read.
+ */
+export async function chooseDocs(courseId?: string, onlyIds?: string[]): Promise<boolean> {
+  try {
+    const setup = await backend.fn<PickerSetup & { token: string | null }>('docs', '/picker', { courseId });
+    const files = onlyIds ? onlyIds.map(id => ({ id, title: setup.files.find(f => f.id === id)?.title ?? null })) : setup.files;
+    // The demo has no Google: it acts as if every file was picked.
+    const chosen = setup.token ? await openPicker({ ...setup, token: setup.token, files }) : files.map(f => ({ id: f.id, name: f.title ?? undefined }));
+    if (!chosen.length) return false;
+    const r = await backend.fn<{ matched: number; added: number; read: number; work: number }>('docs', '/picked', { courseId, files: chosen });
+    await reload();
+    backend.track('docs.picked', { n: chosen.length });
+    toast(`Inklein can read ${chosen.length} file${chosen.length === 1 ? '' : 's'} now${r.work ? `. ${r.work} assignment${r.work === 1 ? '' : 's'} added` : ''}.`);
+    return true;
+  } catch (e) { fail(e); return false; }
 }
 
 async function fileData(f: File): Promise<string> {

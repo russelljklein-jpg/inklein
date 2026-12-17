@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * A Content Security Policy for the built page (GitHub Pages can't send headers, so it goes in a meta tag):
- * scripts only from this site plus the hashed inline look script, network only to Supabase.
+ * scripts only from this site, the hashed inline look script and Google's file picker; network only to Supabase and Google.
  */
 function csp(): Plugin {
   return {
@@ -14,10 +14,10 @@ function csp(): Plugin {
       const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
         .map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
       const policy = [
-        "default-src 'self'", `script-src 'self' ${inline.join(' ')}`, "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob: https://*.googleusercontent.com", "font-src 'self'",
-        "connect-src 'self' https://*.supabase.co wss://*.supabase.co ipc: http://ipc.localhost", "manifest-src 'self'", "worker-src 'self'",
-        "frame-src https://drive.google.com https://docs.google.com https://www.youtube-nocookie.com",
+        "default-src 'self'", `script-src 'self' https://apis.google.com ${inline.join(' ')}`, "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com https://*.google.com", "font-src 'self'",
+        "connect-src 'self' https://*.googleapis.com https://*.supabase.co wss://*.supabase.co ipc: http://ipc.localhost", "manifest-src 'self'", "worker-src 'self'",
+        "frame-src https://drive.google.com https://docs.google.com https://content.googleapis.com https://accounts.google.com https://www.youtube-nocookie.com",
         "object-src 'none'", "base-uri 'self'", "form-action 'self'",
       ].join('; ');
       return html.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="${policy}">`);

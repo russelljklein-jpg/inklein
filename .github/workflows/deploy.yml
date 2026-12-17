@@ -34,6 +34,7 @@ jobs:
             APP_URL="${{ vars.APP_URL }}"
           if [ -n "${{ secrets.TOKEN_ENCRYPTION_KEY }}" ]; then supabase secrets set --project-ref "$REF" TOKEN_ENCRYPTION_KEY="${{ secrets.TOKEN_ENCRYPTION_KEY }}"; fi
           if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then supabase secrets set --project-ref "$REF" GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}"; fi
+          if [ -n "${{ vars.GOOGLE_PICKER_API_KEY }}" ]; then supabase secrets set --project-ref "$REF" GOOGLE_PICKER_API_KEY="${{ vars.GOOGLE_PICKER_API_KEY }}"; fi
       - name: Deploy edge functions
         run: supabase functions deploy --project-ref "$REF"
 

@@ -70,7 +70,7 @@ describe('connecting Google', () => {
   it('connects everything on one Google screen, and still connects what was allowed when some boxes are left unchecked', async () => {
     const url = new URL(await startConnect(sql, { id: U, email: null }, 'all', '/onboarding', cfg, 'cid'));
     const scopes = url.searchParams.get('scope')!.split(' ');
-    expect(scopes).toEqual(expect.arrayContaining(['https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/documents.readonly', 'https://www.googleapis.com/auth/spreadsheets.readonly']));
+    expect(scopes).toEqual(expect.arrayContaining(['https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/drive.file']));
     expect(scopes).not.toContain('https://www.googleapis.com/auth/calendar.readonly');   // narrower ones instead
     const r = await finishConnect(sql, new URLSearchParams({ state: stateOf(url.toString()), code: 'good' }), g.deps(), cfg);   // the fake grants Classroom only
     expect(r).toMatchObject({ ok: true, services: ['classroom'] });
