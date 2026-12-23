@@ -36,12 +36,13 @@ export async function exchangeCode(code: string, redirectUri: string, d: Deps): 
   return j;
 }
 
-export async function refreshAccess(refreshToken: string, d: Deps): Promise<TokenResponse> {
+/** A fresh access token. With scope, one that carries only those permissions (a subset of what was granted). */
+export async function refreshAccess(refreshToken: string, d: Deps, scope?: string): Promise<TokenResponse> {
   let last: unknown;
   for (let i = 0; i < 3; i++) {
     try {
       const r = await d.fetch(TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ refresh_token: refreshToken, client_id: d.clientId, client_secret: d.clientSecret, grant_type: 'refresh_token' }) });
+        body: new URLSearchParams({ refresh_token: refreshToken, client_id: d.clientId, client_secret: d.clientSecret, grant_type: 'refresh_token', ...(scope ? { scope } : {}) }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok) return j;
       if (j.error === 'invalid_grant') throw new GoogleError('Google access expired or was removed. Reconnect to keep syncing.', 'auth', r.status, 'invalid_grant');
@@ -144,6 +145,17 @@ export async function accessToken(sql: Sql, userId: string, d: Deps): Promise<st
     }
     throw e;
   }
+}
+
+/**
+ * A short-lived token for Google's file picker in the student's browser. It carries drive.file alone (Google
+ * narrows a refreshed token to the scopes asked for), so the page never holds Classroom or Calendar access.
+ */
+export async function pickerToken(sql: Sql, userId: string, d: Deps): Promise<{ token: string; expiresIn: number }> {
+  const [row] = await sql`select refresh_token_enc from google_tokens where user_id = ${userId}`;
+  if (!row) throw new GoogleError('Google isn\'t connected.', 'auth', 0, 'no_token');
+  const t = await refreshAccess(await open(row.refresh_token_enc), d, 'https://www.googleapis.com/auth/drive.file');
+  return { token: t.access_token, expiresIn: t.expires_in };
 }
 
 /** The email and Google id inside an id_token we just received from Google's token endpoint over TLS. */

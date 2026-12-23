@@ -298,6 +298,14 @@ function mockDoc(o: Partial<ClassDoc> & { course_id: string }): ClassDoc {
 // ---------------------------------------------------------------------------
 // Stage 2 and 3 in the preview: fake syllabus reads, teacher sheets and an admin overview.
 function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unknown {
+  // Google's file picker: the demo has no Google token, so the app treats every waiting file as picked.
+  if (path === '/picker') return { token: null, apiKey: null, appId: null, files: (snap.docs ?? []).filter(d => d.status === 'no_access' && !d.ignored && (!b.courseId || d.course_id === b.courseId)).map(d => ({ id: d.file_id, title: d.title })) };
+  if (path === '/picked') {
+    const ids = new Set(((b as unknown as { files: { id: string }[] }).files ?? []).map(f => f.id));
+    let n = 0;
+    for (const d of snap.docs ?? []) if (ids.has(d.file_id)) { d.status = 'read'; d.read_at = d.checked_at = iso(Date.now()); n++; }
+    return { matched: n, added: 0, read: n, work: 0 };
+  }
   const c = snap.courses.find(x => x.id === b.courseId);
   if (!c) throw new BackendError('Class not found.');
   const docs = snap.docs ?? (snap.docs = []);
