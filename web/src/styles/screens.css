@@ -541,15 +541,20 @@ button.gb-link:hover { color: var(--accent-text); }
 .sk-lv b { font-size: 19px; line-height: 1.1; }
 .sk-lv small { font-size: 11px; color: var(--ink-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sk-lv.none b { color: var(--ink-3); }
-.stds { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-items: start; }
-.std { padding: 14px 16px; display: grid; gap: 10px; border-left: 4px solid var(--c, var(--accent)); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+/* Two across at most, so four standards make an even 2 by 2, and cards side by side are the same height. */
+.stds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(280px, (100% - 12px) / 2)), 1fr)); gap: 12px; }
+.std { padding: 14px 16px; display: grid; align-content: start; gap: 10px; border-left: 4px solid var(--c, var(--accent)); min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .std > * { min-width: 0; }
-.std-head { display: flex; align-items: center; gap: 10px; }
+.std-head { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 .std-head .grow { display: grid; gap: 1px; min-width: 0; }
 .std-head small { color: var(--ink-3); font-size: 12px; }
 .std-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* Graded and upcoming work read as one list, and the last row's own padding doesn't add to the card's. */
+.std > .std-list + .std-list { margin-top: -10px; }
+.std > .std-list:last-child { margin-bottom: -6px; }
 .std-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; min-height: 36px; }
 .std-list li .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.std-list li .grow > .link.plain { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .std-list li small { color: var(--ink-3); font-size: 12px; }
 .std-list li.excluded { color: var(--ink-3); text-decoration: line-through; }
 .std-list .iconbtn.sm { width: 28px; height: 28px; color: var(--ink-3); }
