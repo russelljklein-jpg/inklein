@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list the database migrations that would run
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
@@ -21,24 +26,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 3.8.0 }  # pinned: "latest" calls the GitHub API and hits its rate limit
       - name: Link project
-        run: supabase link --project-ref "$REF" --password "$SUPABASE_DB_PASSWORD"
+        run: supabase link --project-ref "$REF"
+      - name: List pending database migrations
+        run: supabase db push --remote --dry-run --password "$SUPABASE_DB_PASSWORD"
       - name: Apply database migrations
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD"
+        if: ${{ !inputs.dry_run }}
+        run: supabase db push --remote --yes --password "$SUPABASE_DB_PASSWORD"
       - name: Set function secrets
+        if: ${{ !inputs.dry_run }}
+        # Only values that are set here are sent, so a secret kept only in Supabase is never blanked.
+        env:
+          V_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          V_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          V_APP_URL: ${{ vars.APP_URL }}
+          V_TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+          V_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          V_GOOGLE_PICKER_API_KEY: ${{ vars.GOOGLE_PICKER_API_KEY }}
         run: |
-          supabase secrets set --project-ref "$REF" \
-            GOOGLE_CLIENT_ID="${{ vars.GOOGLE_CLIENT_ID }}" \
-            GOOGLE_CLIENT_SECRET="${{ secrets.GOOGLE_CLIENT_SECRET }}" \
-            APP_URL="${{ vars.APP_URL }}"
-          if [ -n "${{ secrets.TOKEN_ENCRYPTION_KEY }}" ]; then supabase secrets set --project-ref "$REF" TOKEN_ENCRYPTION_KEY="${{ secrets.TOKEN_ENCRYPTION_KEY }}"; fi
-          if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then supabase secrets set --project-ref "$REF" GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}"; fi
-          if [ -n "${{ vars.GOOGLE_PICKER_API_KEY }}" ]; then supabase secrets set --project-ref "$REF" GOOGLE_PICKER_API_KEY="${{ vars.GOOGLE_PICKER_API_KEY }}"; fi
+          set --
+          for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET APP_URL TOKEN_ENCRYPTION_KEY GEMINI_API_KEY GOOGLE_PICKER_API_KEY; do
+            v="$(printenv "V_$n" || true)"
+            if [ -n "$v" ]; then set -- "$@" "$n=$v"; fi
+          done
+          if [ "$#" -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "$@"; fi
       - name: Deploy edge functions
-        run: supabase functions deploy --project-ref "$REF"
+        if: ${{ !inputs.dry_run }}
+        run: supabase functions deploy --yes --project-ref "$REF"
 
   web:
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-24.04
     environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
     steps:

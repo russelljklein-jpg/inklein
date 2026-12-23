@@ -1,5 +1,5 @@
 import { isDesktop, onAppLink, openExternal, rememberReturn, takeReturn } from '../lib/desktop';
-import { openPicker, type PickerSetup } from '../lib/picker';
+import { openPicker, selectAllKeys, type PickerSetup } from '../lib/picker';
 import { signal } from '@preact/signals';
 /**
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
@@ -11,8 +11,10 @@ import { zonedTime } from '@core/dates';
 import { DEFAULT_SCALE, TEMPLATES, categoryExamples, guessCategory } from '@core/grades';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
 import { dayLabel } from '../lib/format';
+import { capture } from '../lib/motion';
 import { dueDayOf, today } from '../lib/derive';
 import { askConfirm } from '../ui/kit';
+import { pickerIntro } from '../ui/pickintro';
 
 const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 
@@ -23,7 +25,7 @@ export async function updateAssignment(id: string, patch: Partial<Assignment>, o
   put(assignments, { ...prev, ...patch });
   try {
     put(assignments, await backend.update<Assignment>('assignments', { id }, patch));
-    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => updateAssignment(id, before) }, choices: opts.choices, ms: opts.choices ? 9000 : undefined });
+    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => { capture(document.querySelector('.page'), id); return updateAssignment(id, before); } }, choices: opts.choices, ms: opts.choices ? 9000 : undefined });
   } catch (e) { put(assignments, prev); fail(e); }
 }
 
@@ -506,6 +508,14 @@ export async function chooseDocs(courseId?: string, onlyIds?: string[]): Promise
   try {
     const setup = await backend.fn<PickerSetup & { token: string | null }>('docs', '/picker', { courseId });
     const files = onlyIds ? onlyIds.map(id => ({ id, title: setup.files.find(f => f.id === id)?.title ?? null })) : setup.files;
+    if (setup.token && files.length) {
+      const n = files.length, keys = selectAllKeys();
+      const go = await askConfirm(n === 1 ? 'Give Inklein access to this file' : `Give Inklein access to ${n} class files`, {
+        body: pickerIntro(n, keys),
+        ok: 'Open Google',
+      });
+      if (!go) return false;
+    }
     // The demo has no Google: it acts as if every file was picked.
     const chosen = setup.token ? await openPicker({ ...setup, token: setup.token, files }) : files.map(f => ({ id: f.id, name: f.title ?? undefined }));
     if (!chosen.length) return false;
