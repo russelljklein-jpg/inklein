@@ -33,7 +33,7 @@ jobs:
         run: supabase db push --remote --dry-run --password "$SUPABASE_DB_PASSWORD"
       - name: Apply database migrations
         if: ${{ !inputs.dry_run }}
-        run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD"
+        run: supabase db push --remote --yes --password "$SUPABASE_DB_PASSWORD"
       - name: Set function secrets
         if: ${{ !inputs.dry_run }}
         # Only values that are set here are sent, so a secret kept only in Supabase is never blanked.
@@ -50,10 +50,10 @@ jobs:
             v="$(printenv "V_$n" || true)"
             if [ -n "$v" ]; then set -- "$@" "$n=$v"; fi
           done
-          if [ "$#" -gt 0 ]; then supabase secrets set --project-ref "$REF" "$@"; fi
+          if [ "$#" -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "$@"; fi
       - name: Deploy edge functions
         if: ${{ !inputs.dry_run }}
-        run: supabase functions deploy --project-ref "$REF"
+        run: supabase functions deploy --yes --project-ref "$REF"
 
   web:
     if: ${{ !inputs.dry_run }}
