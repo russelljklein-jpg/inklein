@@ -10,6 +10,7 @@ import { zonedTime } from '@core/dates';
 import { DEFAULT_SCALE, TEMPLATES, categoryExamples, guessCategory } from '@core/grades';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
 import { dayLabel } from '../lib/format';
+import { capture } from '../lib/motion';
 import { dueDayOf, today } from '../lib/derive';
 import { askConfirm } from '../ui/kit';
 
@@ -22,7 +23,7 @@ export async function updateAssignment(id: string, patch: Partial<Assignment>, o
   put(assignments, { ...prev, ...patch });
   try {
     put(assignments, await backend.update<Assignment>('assignments', { id }, patch));
-    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => updateAssignment(id, before) }, choices: opts.choices, ms: opts.choices ? 9000 : undefined });
+    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => { capture(document.querySelector('.page'), id); return updateAssignment(id, before); } }, choices: opts.choices, ms: opts.choices ? 9000 : undefined });
   } catch (e) { put(assignments, prev); fail(e); }
 }
 

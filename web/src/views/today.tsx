@@ -16,7 +16,7 @@ import { courseById, courseColor, courseGrades, courseShort, lastSync, skillInfo
 import { addDays, ago, clock, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
 import { attachSortable } from '../lib/drag';
 import { openBeside } from '../lib/side';
-import { capture, play } from '../lib/motion';
+import { capture, play, reduced } from '../lib/motion';
 import { buildPlan, dayLoad, daysLoad, naturalDay, rows, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
 import { Icon } from '../ui/icons';
@@ -193,7 +193,7 @@ function TodayBlock({ plan, t }: { plan: ReturnType<typeof buildPlan>; t: string
   const list = plan.today, done = plan.doneToday, total = list.length + done.length;
   const l = dayLoad(list, t);
   return (
-    <section class={'day today' + (l.level === 4 ? ' heavy' : '')} data-drop={t} style={{ '--i': 0 }}>
+    <section class={'day today' + (l.level === 4 ? ' heavy' : '')} data-drop={t} data-flip="today" style={{ '--i': 0 }}>
       <div class="day-head">
         <span class="dinfo">
           <span class="dline"><span class="d1">Today</span><span class="ddate">{monthDay(t)}</span></span>
@@ -206,7 +206,7 @@ function TodayBlock({ plan, t }: { plan: ReturnType<typeof buildPlan>; t: string
         <Items list={list} t={t} />
       </div>
       {!list.length && <p class="list-empty">{done.length ? `All ${done.length} done for today.` : 'Nothing to do today.'}</p>}
-      <button class="add-row" onClick={() => (addOpen.value = { planned_on: t })}><Icon name="plus" />Add a task for today</button>
+      <button class="add-row" data-flip="add" onClick={() => (addOpen.value = { planned_on: t })}><Icon name="plus" />Add a task for today</button>
       {done.length > 0 && <DoneToday done={done} t={t} />}
     </section>
   );
@@ -216,7 +216,7 @@ function TodayBlock({ plan, t }: { plan: ReturnType<typeof buildPlan>; t: string
 function DoneToday({ done, t }: { done: Row[]; t: string }) {
   const open = !!shut.value['done:today:open'];
   return (
-    <div class={'done-today' + (open ? '' : ' shut')}>
+    <div class={'done-today' + (open ? '' : ' shut')} data-flip="done-today">
       <button class="done-toggle" onClick={() => { capture(document.querySelector('.page')); toggleShut('done:today:open'); }} aria-expanded={open}>
         <span class="done-pip"><Icon name="check" /></span>{done.length} done today<Icon name="down" class="chev" />
       </button>
@@ -232,7 +232,7 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
   const loads = days.map(d => (plan.byDay.get(d) ?? []).reduce((m, r) => m + r.minutes, 0));
   const uneven = Math.max(...loads) > 90 && Math.max(...loads) > 2 * (loads.reduce((a, b) => a + b, 0) / days.length);
   return (
-    <section class={'week' + (isShut ? ' shut' : '')}>
+    <section class={'week' + (isShut ? ' shut' : '')} data-flip={k}>
       <div class="week-head">
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{inWeek.length || ''}</span><Icon name="down" class="chev" /></button>
         <span class="week-load"><Meter level={l.level} large /><span><b>{l.label}</b>{l.minutes > 0 && <>, {mins(l.minutes)}</>}</span></span>
@@ -250,7 +250,7 @@ function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
   const l = dayLoad(list, d);
   const free = !list.length;
   return (
-    <div class={'day' + (free ? ' free' : '') + (isShut ? ' shut' : '') + (l.level === 4 ? ' heavy' : '')} data-drop={d}>
+    <div class={'day' + (free ? ' free' : '') + (isShut ? ' shut' : '') + (l.level === 4 ? ' heavy' : '')} data-drop={d} data-flip={d}>
       <button class="day-head" onClick={() => !free && toggleShut(k)} aria-expanded={!isShut} disabled={free}>
         <span class="dinfo">
           <span class="dline"><span class="d1">{dayName(d, t)}</span><span class="ddate">{monthDay(d)}</span></span>
@@ -268,7 +268,7 @@ function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[
   const isShut = !!shut.value[k];
   const total = list.reduce((m, r) => m + r.minutes, 0);
   return (
-    <section class={'week' + (isShut ? ' shut' : '') + (k === 'done' ? ' done-list' : '')}>
+    <section class={'week' + (isShut ? ' shut' : '') + (k === 'done' ? ' done-list' : '')} data-flip={k}>
       <div class="week-head">
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{list.length}</span><Icon name="down" class="chev" /></button>
         {k !== 'done' && total > 0 && <span class="week-load">{mins(total)}</span>}
@@ -298,16 +298,21 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const a = r.a, done = a.status === 'done';
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   const [leaving, setLeaving] = useState(false);
+  const leave = useRef(0);
   const lp = useLongPress(e => openMenu(e, assignmentMenu(a), true));
   const test = testFlag(r, t);
   const shown = done || leaving;
   const late = !done && !!a.planned_on && !!r.day && !!r.due && r.day > r.due && !r.overdue;
   const sel = selected.value.has(a.id);
   const toggle = () => {
-    if (done) { setDone(a, false); return; }
+    const page = document.querySelector('.page');
+    if (done) { capture(page, a.id); setDone(a, false); return; }
+    // Tapped again before it left: it was a slip, so it stays.
+    if (leaving) { clearTimeout(leave.current); setLeaving(false); return; }
     setLeaving(true);
     haptic('success');
-    setTimeout(() => { capture(document.querySelector('.page')); setDone(a, true); setLeaving(false); }, 560);
+    // Long enough for the check, the strike and the fade in motion.css.
+    leave.current = window.setTimeout(() => { capture(page, a.id); setDone(a, true); setLeaving(false); }, reduced() ? 300 : 700);
   };
   const click = (e: MouseEvent) => {
     if (selecting.value || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggleSelect(a.id); return; }
@@ -319,7 +324,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
       onContextMenu={e => openMenu(e, assignmentMenu(a))} {...lp}>
       <button class="check" role="checkbox" aria-checked={shown} aria-label={`${shown ? 'Mark not done' : 'Mark done'}: ${a.title}`} onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="check" /></button>
       <button class="t-body" onClick={click} aria-label={`${a.title}. Edit`}>
-        <span class="t-title">{a.title}</span>
+        <span class="t-title"><span class="t-ink">{a.title}</span></span>
         <span class="t-meta">
           {c ? <span class="t-cls">{courseShort(c)}</span> : <span class="t-cls" style={{ color: 'var(--ink-2)' }}>Personal</span>}
           {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
