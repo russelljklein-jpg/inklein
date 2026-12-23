@@ -59,7 +59,7 @@ html[data-mode="dark"] .knote.tinted { background: color-mix(in oklab, var(--nc)
 /* The rich note body (a contentEditable div, not a textarea): resize by dragging its corner like any other
    resizable box, a scrollbar once it's past its own max-height, and its own placeholder since :placeholder-shown
    doesn't apply to contentEditable. Bulleted/numbered lists keep a normal list's indent and marker. */
-.kn-body[contenteditable] { overflow: auto; resize: vertical; max-height: 60vh; border-radius: 6px; }
+.kn-body[contenteditable] { overflow: auto; max-height: 60vh; border-radius: 6px; }
 .kn-body[contenteditable]:focus { background: color-mix(in oklab, var(--ink) 3%, transparent); }
 .kn-body[contenteditable]:empty:before { content: attr(data-placeholder); color: var(--ink-3); pointer-events: none; }
 .kn-body ul, .kn-body ol { margin: 4px 0; padding-left: 22px; }
@@ -68,13 +68,18 @@ html[data-mode="dark"] .knote.tinted { background: color-mix(in oklab, var(--nc)
 .knote:not(.compose):not(:focus-within) .kn-title:placeholder-shown { display: none; }
 .knote:not(.compose):not(:focus-within) .kn-title:placeholder-shown + .kn-body { padding-top: 12px; }
 .knote:not(.compose):not(:focus-within) .kn-title:not(:placeholder-shown) + .kn-body:empty { display: none; }
-/* The width handle: the gap just past a note's right edge. A short bar shows there on hover, and while dragging. */
-.kn-wgrip { position: absolute; top: 8px; bottom: 8px; right: -9px; width: 9px; cursor: ew-resize; touch-action: none; outline: none; z-index: 1; }
-.kn-wgrip::after { content: ""; position: absolute; left: 3px; top: 50%; width: 3px; height: 28px; margin-top: -14px; border-radius: 2px; background: var(--line-2); opacity: 0; transition: opacity .15s, background .15s; }
-.knote:hover .kn-wgrip::after, .kn-wgrip:focus-visible::after { opacity: 1; }
-.kn-wgrip:hover::after, .knote.resizing .kn-wgrip::after, .kn-wgrip:focus-visible::after { opacity: 1; background: var(--accent); }
+/* The resize corner: three short diagonal lines in the note's own bottom-right corner, like a window's.
+   Drag it sideways for width, up and down for height. Faint until you're over the note, accented while dragging. */
+.kn-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; outline: none; z-index: 1;
+  border-bottom-right-radius: var(--r-sm); color: var(--ink-3); opacity: .45; transition: opacity .15s, color .15s;
+  background: linear-gradient(135deg, transparent 0 46%, currentColor 46% 52%, transparent 52% 62%, currentColor 62% 68%, transparent 68% 78%, currentColor 78% 84%, transparent 84%)
+    no-repeat right 3px bottom 3px / 11px 11px; }
+.knote:hover .kn-grip, .kn-grip:focus-visible { opacity: 1; }
+.kn-grip:hover, .kn-grip:focus-visible, .knote.resizing .kn-grip { color: var(--accent); opacity: 1; }
+.kn-grip:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .knote.resizing { user-select: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
-@media (max-width: 640px) { .kn-wgrip { display: none; } }
+.knote:has(.kn-grip) .kn-foot { padding-right: 18px; }
+@media (max-width: 640px) { .kn-grip { display: none; } .knote:has(.kn-grip) .kn-foot { padding-right: 6px; } }
 /* Collapsed: just the title and footer, so a long note doesn't crowd out the rest of the window. */
 .knote.collapsed .kn-title { padding-bottom: 12px; }
 .kn-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 4px 14px; flex-wrap: wrap; }

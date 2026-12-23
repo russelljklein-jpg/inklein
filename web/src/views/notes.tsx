@@ -96,15 +96,16 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 /** An older note's body was saved as plain text; show it the same way in the rich body (one <br> per line). */
 const asBodyHtml = (body: string) => (/<[a-z][\s\S]*>/i.test(body) ? body : escapeHtml(body).split('\n').map(l => l || '<br>').join('<br>'));
 
-/** The narrowest a note can be dragged, and how far one arrow-key press on the width handle moves it. */
-const MIN_W = 180, STEP_W = 20;
+/** The narrowest and shortest a note can be dragged, and how far one arrow-key press on the corner moves it. */
+const MIN_W = 180, MIN_H = 30, STEP = 20;
 
 /**
- * Drag a note's right edge to make it wider or narrower. A note with a chosen width keeps it, and the notes
- * beside it on the same row stretch or shrink to fill what's left (they wrap to the next row when there's no
- * room). Double-click the edge, or choose "Fit width to the row", to go back to sharing the row evenly.
+ * Drag a note's bottom-right corner to resize it: sideways for its width, up and down for how tall its text is.
+ * A note with a chosen width keeps it, and the notes beside it on the same row stretch or shrink to fill what's
+ * left (they wrap to the next row when there's no room). Double-click the corner, or choose "Fit width to the
+ * row", to go back to sharing the row evenly.
  */
-function useWidth(n: Note, root: { current: HTMLElement | null }) {
+function useResize(n: Note, root: { current: HTMLElement | null }, body: { current: HTMLElement | null }) {
   const [w, setW] = useState<number | null>(n.width ?? null);
   const [resizing, setResizing] = useState(false);
   useEffect(() => { if (!resizing) setW(n.width ?? null); }, [n.width]);
@@ -119,11 +120,15 @@ function useWidth(n: Note, root: { current: HTMLElement | null }) {
     if (e.button !== 0 || !root.current) return;
     e.preventDefault();
     const grip = e.currentTarget as HTMLElement;
-    const x0 = e.clientX, w0 = root.current.getBoundingClientRect().width;
+    const x0 = e.clientX, y0 = e.clientY, w0 = root.current.getBoundingClientRect().width;
+    const b = body.current, h0 = b?.getBoundingClientRect().height ?? 0;
     let last = w0;
     grip.setPointerCapture(e.pointerId);
     setResizing(true);
-    const move = (ev: PointerEvent) => { last = clamp(w0 + ev.clientX - x0); setW(last); };
+    const move = (ev: PointerEvent) => {
+      last = clamp(w0 + ev.clientX - x0); setW(last);
+      if (b) b.style.height = Math.round(Math.max(MIN_H, h0 + ev.clientY - y0)) + 'px';
+    };
     const end = () => {
       grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
       setResizing(false);
@@ -133,14 +138,16 @@ function useWidth(n: Note, root: { current: HTMLElement | null }) {
   };
   const onKeyDown = (e: KeyboardEvent) => {
     const now = w ?? root.current?.getBoundingClientRect().width ?? MIN_W;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); commit(clamp(now + (e.key === 'ArrowRight' ? STEP_W : -STEP_W))); }
+    const b = body.current;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); commit(clamp(now + (e.key === 'ArrowRight' ? STEP : -STEP))); }
+    else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && b) { e.preventDefault(); b.style.height = Math.max(MIN_H, b.getBoundingClientRect().height + (e.key === 'ArrowDown' ? STEP : -STEP)) + 'px'; }
     else if (e.key === 'Home') { e.preventDefault(); commit(MIN_W); }
     else if (e.key === 'End') { e.preventDefault(); commit(clamp(room())); }
     else if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace') { if (w != null) { e.preventDefault(); e.stopPropagation(); commit(null); } }
   };
   const grip = (
-    <div class="kn-wgrip" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={`Width of ${n.title || 'note'}`}
-      aria-valuemin={MIN_W} aria-valuenow={w ?? undefined} aria-valuetext={w ? `${w} pixels` : 'Fits the row'}
+    <div class="kn-grip" role="slider" tabIndex={0} aria-label={`Resize ${n.title || 'note'}`}
+      aria-valuemin={MIN_W} aria-valuenow={w ?? undefined} aria-valuetext={w ? `${w} pixels wide` : 'Fits the row'}
       title="Drag to resize. Double-click to fit the row." onPointerDown={onPointerDown} onDblClick={() => commit(null)} onKeyDown={onKeyDown} />
   );
   return { w, resizing, grip };
@@ -198,7 +205,7 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
   const f = showFolder && n.folder_id ? folders.value.find(x => x.id === n.folder_id) : null;
   const hex = hexOf(n.color);
   const empty = !n.title && !textOf(n.body);
-  const { w, resizing, grip } = useWidth(n, root);
+  const { w, resizing, grip } = useResize(n, root, bodyRef);
   return (
     <article ref={root} class={'knote' + (hex ? ' tinted' : '') + (n.collapsed ? ' collapsed' : '') + (w ? ' sized' : '') + (resizing ? ' resizing' : '')}
       data-title={n.title} data-empty={empty || undefined} style={{ ...(hex ? { '--nc': hex } : {}), ...(w ? { '--kw': w + 'px' } : {}) }}
