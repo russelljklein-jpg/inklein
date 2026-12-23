@@ -73,6 +73,7 @@ function noteMenu(n: Note): MenuItem[] {
     { heading: true, label: 'Class' },
     { label: 'No class', on: !n.course_id, run: () => patchNote(n, { course_id: null }) },
     ...visibleCourses.value.map(c => ({ label: courseShort(c), on: n.course_id === c.id, run: () => patchNote(n, { course_id: c.id }) })),
+    ...(n.width ? [{ sep: true, label: '' }, { label: 'Fit width to the row', icon: 'expand', run: () => patchNote(n, { width: null }) }] : []),
     { sep: true, label: '' },
     { label: 'Delete note', icon: 'trash', danger: true, run: () => deleteNote(n) },
   ];
@@ -94,6 +95,63 @@ function useGrow(ref: { current: HTMLTextAreaElement | null }) {
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** An older note's body was saved as plain text; show it the same way in the rich body (one <br> per line). */
 const asBodyHtml = (body: string) => (/<[a-z][\s\S]*>/i.test(body) ? body : escapeHtml(body).split('\n').map(l => l || '<br>').join('<br>'));
+
+/** The narrowest and shortest a note can be dragged, and how far one arrow-key press on the corner moves it. */
+const MIN_W = 180, MIN_H = 30, STEP = 20;
+
+/**
+ * Drag a note's bottom-right corner to resize it: sideways for its width, up and down for how tall its text is.
+ * A note with a chosen width keeps it, and the notes beside it on the same row stretch or shrink to fill what's
+ * left (they wrap to the next row when there's no room). Double-click the corner, or choose "Fit width to the
+ * row", to go back to sharing the row evenly.
+ */
+function useResize(n: Note, root: { current: HTMLElement | null }, body: { current: HTMLElement | null }) {
+  const [w, setW] = useState<number | null>(n.width ?? null);
+  const [resizing, setResizing] = useState(false);
+  useEffect(() => { if (!resizing) setW(n.width ?? null); }, [n.width]);
+  const room = () => root.current?.parentElement?.clientWidth ?? Infinity;
+  const clamp = (x: number) => Math.round(Math.max(MIN_W, Math.min(room(), x)));
+  const commit = (x: number | null) => {
+    setW(x);
+    const cur = notes.value.find(v => v.id === n.id);
+    if (cur && (cur.width ?? null) !== x) patchNote(cur, { width: x });
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0 || !root.current) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    const x0 = e.clientX, y0 = e.clientY, w0 = root.current.getBoundingClientRect().width;
+    const b = body.current, h0 = b?.getBoundingClientRect().height ?? 0;
+    let last = w0;
+    grip.setPointerCapture(e.pointerId);
+    setResizing(true);
+    const move = (ev: PointerEvent) => {
+      last = clamp(w0 + ev.clientX - x0); setW(last);
+      if (b) b.style.height = Math.round(Math.max(MIN_H, h0 + ev.clientY - y0)) + 'px';
+    };
+    const end = () => {
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+      setResizing(false);
+      if (Math.abs(last - w0) >= 2) commit(last);
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const now = w ?? root.current?.getBoundingClientRect().width ?? MIN_W;
+    const b = body.current;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); commit(clamp(now + (e.key === 'ArrowRight' ? STEP : -STEP))); }
+    else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && b) { e.preventDefault(); b.style.height = Math.max(MIN_H, b.getBoundingClientRect().height + (e.key === 'ArrowDown' ? STEP : -STEP)) + 'px'; }
+    else if (e.key === 'Home') { e.preventDefault(); commit(MIN_W); }
+    else if (e.key === 'End') { e.preventDefault(); commit(clamp(room())); }
+    else if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace') { if (w != null) { e.preventDefault(); e.stopPropagation(); commit(null); } }
+  };
+  const grip = (
+    <div class="kn-grip" role="slider" tabIndex={0} aria-label={`Resize ${n.title || 'note'}`}
+      aria-valuemin={MIN_W} aria-valuenow={w ?? undefined} aria-valuetext={w ? `${w} pixels wide` : 'Fits the row'}
+      title="Drag to resize. Double-click to fit the row." onPointerDown={onPointerDown} onDblClick={() => commit(null)} onKeyDown={onKeyDown} />
+  );
+  return { w, resizing, grip };
+}
 
 // ---------- one note, editable in place ----------
 function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean }) {
@@ -147,8 +205,10 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
   const f = showFolder && n.folder_id ? folders.value.find(x => x.id === n.folder_id) : null;
   const hex = hexOf(n.color);
   const empty = !n.title && !textOf(n.body);
+  const { w, resizing, grip } = useResize(n, root, bodyRef);
   return (
-    <article ref={root} class={'knote' + (hex ? ' tinted' : '') + (n.collapsed ? ' collapsed' : '')} data-title={n.title} data-empty={empty || undefined} style={hex ? { '--nc': hex } : undefined}
+    <article ref={root} class={'knote' + (hex ? ' tinted' : '') + (n.collapsed ? ' collapsed' : '') + (w ? ' sized' : '') + (resizing ? ' resizing' : '')}
+      data-title={n.title} data-empty={empty || undefined} style={{ ...(hex ? { '--nc': hex } : {}), ...(w ? { '--kw': w + 'px' } : {}) }}
       onFocusIn={() => (editingRef.current = true)} onFocusOut={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) flush(); }}>
       <input class="kn-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
         onInput={e => { const v = (e.target as HTMLInputElement).value; setTitle(v); save(v, bodyHtml.current); }}
@@ -169,6 +229,7 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
           <button class="kn-btn" aria-label={`More for ${n.title || 'note'}`} title="More" onClick={e => openMenu(e, noteMenu(n))}><Icon name="more" /></button>
         </span>
       </footer>
+      {grip}
     </article>
   );
 }
@@ -224,7 +285,6 @@ export function NotesWindow() {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
-  const [wide, setWide] = useState(false);
   if (!notesOpen.value) return null;
   const words = norm(q).split(/\s+/).filter(Boolean);
   const hit = (n: Note) => { const h = norm(`${n.title} ${textOf(n.body)} ${courseShort(courseById.value.get(n.course_id ?? ''))}`); return words.every(w => h.includes(w)); };
@@ -232,7 +292,7 @@ export function NotesWindow() {
   const pinned = list.filter(n => n.pinned), rest = list.filter(n => !n.pinned);
   const usedFolders = folders.value.filter(f => notes.value.some(n => n.folder_id === f.id)).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <FloatWin name="notes" label="Notes" title="Notes" icon="note" class={wide ? 'wide' : ''} onClose={() => (notesOpen.value = false)} onWidth={w => setWide(w >= 560)}
+    <FloatWin name="notes" label="Notes" title="Notes" icon="note" onClose={() => (notesOpen.value = false)}
       def={() => { const w = 400, h = Math.min(620, innerHeight - 230); return { w, h, x: innerWidth - w - 24, y: 78 }; }}
       tools={<button class={'iconbtn' + (searching ? ' on' : '')} aria-label="Search notes" aria-pressed={searching} onClick={() => { const s2 = !searching; setSearching(s2); if (!s2) setQ(''); }}><Icon name="search" /></button>}
       below={<>
