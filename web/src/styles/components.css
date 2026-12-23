@@ -84,6 +84,8 @@ html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(12, 10, 10, .45); animation: fade .2s; }
 .modal { width: min(520px, 100%); max-height: 90dvh; overflow: auto; background: var(--surface-solid, var(--surface)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); animation: pop-in .24s var(--ease) both; }
 .modal.wide { width: min(760px, 100%); }
+.ask-body p { margin: 0 0 10px; } .ask-body p:last-child { margin: 0; color: var(--text); }
+.ask-body kbd { font: 600 12px/1 var(--font-mono, ui-monospace, monospace); padding: 3px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); }
 @keyframes pop-in { from { transform: translate3d(0, 10px, 0); opacity: 0; } }
 .modal-head { display: flex; align-items: center; gap: 8px; padding: 18px 14px 4px 22px; }
 .modal-head h2 { font: var(--display-weight) 22px/1.15 var(--font-display); letter-spacing: var(--display-tracking); }

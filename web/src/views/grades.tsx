@@ -48,7 +48,7 @@ export function Grades({ courseId }: { courseId?: string }) {
         </div>}
         {!driveMissing() && waitingDocs() > 0 && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
-          <span class="grow"><b>{waitingDocs() === 1 ? 'One class file needs' : `${waitingDocs()} class files need`} your OK</b><span>Inklein found {waitingDocs() === 1 ? 'it' : 'them'} in your classes. Google asks you to choose the files Inklein may read: they're already selected, so just press Select.</span></span>
+          <span class="grow"><b>{waitingDocs() === 1 ? 'One class file needs' : `${waitingDocs()} class files need`} your OK</b><span>Your teachers posted {waitingDocs() === 1 ? 'it' : 'them'} in Classroom. Google keeps Drive files private, so give Inklein access once and it reads each class's syllabus and grading for you.</span></span>
           <button class="btn primary" onClick={() => chooseDocs()}><Icon name="drive" />Choose files</button>
         </div>}
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (

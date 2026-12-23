@@ -1,6 +1,7 @@
 /**
  * Google's file picker (drive.file). Inklein can open only the Drive files a student picks here, so the picker
- * opens with the class files Inklein found already selected (setFileIds): one click on Select shares them all.
+ * opens showing just the class files Inklein found (setFileIds). Google doesn't tick them for the student, so the
+ * app tells them to select all (Ctrl+A / ⌘A) and press Select; see chooseDocs.
  * The token it uses carries drive.file alone (see pickerToken in _shared/google.ts).
  */
 
@@ -15,6 +16,9 @@ const MIMES = [
   'application/vnd.google-apps.document', 'application/vnd.google-apps.spreadsheet', 'application/vnd.google-apps.presentation',
   'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ].join(',');
+
+/** Google shows this above the files, so the instruction is in view while the student picks. */
+export const pickerTitle = (n: number) => n > 1 ? `Press ${selectAllKeys()} to select all ${n} files, then press Select` : n === 1 ? 'Click the file, then press Select' : 'Choose the class files Inklein can read';
 
 let loading: Promise<void> | null = null;
 /** Google's picker script, loaded once, only when a student opens the picker. */
@@ -32,10 +36,13 @@ function loadPicker(): Promise<void> {
 
 /**
  * Open the picker. Resolves with the files the student picked (none if they closed it). With preselected files the
- * picker shows just those, selected; "Browse Drive" (a second tab) lets the student pick any other Doc, Sheet,
+ * picker shows just those; "Browse Drive" (a second tab) lets the student pick any other Doc, Sheet,
  * Slides, PDF or Word file.
  */
-export async function openPicker(setup: PickerSetup, title = 'Choose the class files Inklein can read'): Promise<Picked[]> {
+/** The select-all shortcut as this computer spells it. */
+export const selectAllKeys = () => (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘A' : 'Ctrl+A');
+
+export async function openPicker(setup: PickerSetup, title = pickerTitle(setup.files.length)): Promise<Picked[]> {
   await loadPicker();
   const gp = w().google.picker;
   const ids = setup.files.map(f => f.id);

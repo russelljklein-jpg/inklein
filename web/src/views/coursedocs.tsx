@@ -104,7 +104,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
         </div>
       </section>
 
-      {docsOk && waiting.length > 0 && <Callout tone="warn">{waiting.length === 1 ? 'One class file needs' : `${waiting.length} class files need`} your OK before Inklein can read {waiting.length === 1 ? 'it' : 'them'}. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId))}>{busy === 'pick' ? 'Opening…' : 'Choose them in Google'}</button> (they're already selected; just press Select).</Callout>}
+      {docsOk && waiting.length > 0 && <Callout tone="warn">{waiting.length === 1 ? 'One class file needs' : `${waiting.length} class files need`} your OK before Inklein can read {waiting.length === 1 ? 'it' : 'them'}. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId))}>{busy === 'pick' ? 'Opening…' : 'Choose them in Google'}</button>. Google keeps Drive files private, so Inklein can read them only after you choose them.</Callout>}
       {!docsOk && <Callout tone="warn">Inklein can't open Google Docs in this class yet. <button class="link" onClick={() => connectGoogle('drive', `/grades/${courseId}`)}>Allow Inklein to read class documents</button></Callout>}
 
       <section>

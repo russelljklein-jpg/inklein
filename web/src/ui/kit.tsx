@@ -150,9 +150,9 @@ export function Empty({ title, children, action }: { title: string; children?: C
 // ---------------------------------------------------------------------------
 // In-app confirm and text questions (browser dialogs don't work everywhere Inklein runs)
 // ---------------------------------------------------------------------------
-interface Ask { title: string; body?: string; ok: string; danger?: boolean; text?: string; resolve: (v: string | boolean | null) => void }
+interface Ask { title: string; body?: ComponentChildren; ok: string; danger?: boolean; text?: string; resolve: (v: string | boolean | null) => void }
 const asking = signal<Ask | null>(null);
-export const askConfirm = (title: string, opts: { body?: string; ok?: string; danger?: boolean } = {}) =>
+export const askConfirm = (title: string, opts: { body?: ComponentChildren; ok?: string; danger?: boolean } = {}) =>
   new Promise<boolean>(r => { asking.value = { title, body: opts.body, ok: opts.ok ?? 'OK', danger: opts.danger, resolve: v => r(!!v) }; });
 export const askText = (title: string, initial = '', ok = 'Save') =>
   new Promise<string | null>(r => { asking.value = { title, ok, text: initial, resolve: v => r(typeof v === 'string' ? v : null) }; });
@@ -173,7 +173,7 @@ function AskBox({ a }: { a: Ask }) {
   const ok = () => done(a.text != null ? (v.trim() || null) : true);
   return (
     <Modal title={a.title} onClose={() => done(a.text != null ? null : false)} foot={<><button class="btn ghost" onClick={() => done(a.text != null ? null : false)}>Cancel</button><button class={'btn ' + (a.danger ? 'danger' : 'primary')} onClick={ok}>{a.ok}</button></>}>
-      {a.body && <p class="small muted">{a.body}</p>}
+      {a.body && (typeof a.body === 'string' ? <p class="small muted">{a.body}</p> : <div class="small muted ask-body">{a.body}</div>)}
       {a.text != null && <input class="input" value={v} onInput={e => setV((e.target as HTMLInputElement).value)} onKeyDown={e => e.key === 'Enter' && ok()} />}
     </Modal>
   );
