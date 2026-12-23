@@ -10,6 +10,7 @@ import { assignments, backend, drop, folders, notes, now, put, toast } from '../
 import type { Folder, Note, NoteColor } from '../data/types';
 import { courseById, courseColor, courseShort, today, visibleCourses } from '../lib/derive';
 import { ago } from '../lib/format';
+import { play } from '../lib/motion';
 import { rows } from '../lib/work';
 import { Hero } from '../ui/bits';
 import { FloatWin } from '../ui/floatwin';
@@ -313,16 +314,18 @@ async function setFolderClass(f: Folder, courseId: string | null) {
 /** A folder's tasks: what's left first, finished ones folded away. */
 function FolderTasks({ f }: { f: Folder }) {
   const [showDone, setShowDone] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { play(root.current); });
   const t = today.value;
   const mine = rows.value.filter(r => r.a.folder_id === f.id).sort((x, y) => (x.dueMs ?? 9e15) - (y.dueMs ?? 9e15));
   const open = mine.filter(r => r.a.status !== 'done'), done = mine.filter(r => r.a.status === 'done');
   return (
-    <section class="folder-tasks">
+    <section class="folder-tasks" ref={root}>
       <h2 class="notes-h">Tasks</h2>
       {mine.length === 0 ? <p class="small muted folder-empty">No tasks in this folder. On Today, choose Select, pick the parts of the job, then Folder.</p> : <>
         {open.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}
         {!open.length && <p class="small muted folder-empty">Everything in this folder is done.</p>}
-        {done.length > 0 && <div class={'done-today' + (showDone ? '' : ' shut')}><button class="done-toggle" onClick={() => setShowDone(!showDone)} aria-expanded={showDone}><span class="done-pip"><Icon name="check" /></span>{done.length} done<Icon name="down" class="chev" /></button></div>}
+        {done.length > 0 && <div class={'done-today' + (showDone ? '' : ' shut')} data-flip="done"><button class="done-toggle" onClick={() => setShowDone(!showDone)} aria-expanded={showDone}><span class="done-pip"><Icon name="check" /></span>{done.length} done<Icon name="down" class="chev" /></button></div>}
         {showDone && done.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}
       </>}
     </section>
