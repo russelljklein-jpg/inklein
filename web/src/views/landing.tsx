@@ -1,6 +1,6 @@
 /**
  * The public home page at inklein.app: what Inklein is, what it reads from Google and why, and the way in.
- * Kept visual and short: a picture of the app, four features in a few words, the film, three steps, and the data notice.
+ * Kept visual and short: a maroon hero with the phone app, four features shown with real screens, the film, three steps, and the data notice.
  * Google's verification asks for exactly this: a home page that isn't only a sign-in box, on Inklein's own
  * domain, linking the same Privacy Policy as the consent screen. index.html carries a plain-HTML copy of the
  * essentials for anything that reads the page without running scripts.
@@ -14,13 +14,22 @@ import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
 const BASE = import.meta.env.BASE_URL;
+const MEDIA = BASE + 'media/home/';
 
-// Four things Inklein does, each said in a few words with a picture. The detail lives in the app and the film.
-const FEATURES: { icon: string; title: string; line: string }[] = [
-  { icon: 'list', title: 'Every assignment', line: 'Pulled in from Classroom on its own.' },
-  { icon: 'grades', title: 'Grades with the math', line: 'See exactly how each one adds up.' },
-  { icon: 'calendar', title: 'One calendar', line: 'Deadlines, events and study time together.' },
-  { icon: 'doc', title: 'Syllabus, read for you', line: 'Grading rules and due dates, found.' },
+// Four things Inklein does, each with a real screen from the demo (web/public/media/home).
+const FEATURES: { title: string; line: string; img: string; w: number; h: number }[] = [
+  { title: 'Every assignment', line: 'Pulled in from Classroom on its own.', img: 'today.webp', w: 1000, h: 1084 },
+  { title: 'Your week, weighed', line: 'See the heavy days and big tests coming.', img: 'week.webp', w: 1000, h: 1053 },
+  { title: 'Grades with the math', line: 'Every class worked out the way your teacher grades.', img: 'grades.webp', w: 900, h: 786 },
+  { title: 'One calendar', line: 'Deadlines, events and study time together.', img: 'calendar.webp', w: 1000, h: 734 },
+];
+
+// The little updates that float around the phone in the hero. Decoration only.
+const CHIPS: { tone: string; mark: string; title: string; sub: string }[] = [
+  { tone: '#2f7d4f', mark: '✓', title: 'Lab report turned in', sub: 'Biology · 2 days early' },
+  { tone: '#9e1631', mark: 'A−', title: 'Chemistry went up', sub: '91.5% after Friday’s quiz' },
+  { tone: '#3b6fd8', mark: '4P', title: 'Study time added', sub: 'Between practice and dinner' },
+  { tone: '#b8860b', mark: '!', title: 'Test Tuesday', sub: 'Found in your syllabus' },
 ];
 
 // Getting started, in three steps.
@@ -90,31 +99,17 @@ function Film() {
   );
 }
 
-/** A small picture of the app: today's work, a grade and the week. Decoration only, so screen readers skip it. */
-function Preview() {
-  const work = [['#3b6fd8', 'Lab report', 'Bio'], ['#d8873b', 'Chapter 6 problems', 'Math'], ['#3ba87a', 'Essay outline', 'English'], ['#8a5bd0', 'Vocab quiz', 'Spanish']];
-  const week = [[2, 1], [3], [1, 2], [2], [3, 1]];
+/** The phone in the hero: the real Today screen with a few updates floating around it. Decoration only. */
+function Phone() {
   return (
-    <div class="lp-preview" aria-hidden="true">
-      <div class="lp-card lp-card-today">
-        <span class="lp-card-h">Due today</span>
-        {work.map(([c, t, k], i) => (
-          <div class={'lp-row' + (i === 0 ? ' done' : '')} key={t}>
-            <span class="lp-tick">{i === 0 && <Icon name="check" />}</span>
-            <span class="lp-row-t">{t}</span>
-            <span class="lp-chip" style={{ '--c': c }}>{k}</span>
-          </div>
-        ))}
-      </div>
-      <div class="lp-card lp-card-grade">
-        <svg viewBox="0 0 36 36" class="lp-ring"><circle cx="18" cy="18" r="15.5" /><circle cx="18" cy="18" r="15.5" class="on" pathLength="100" stroke-dasharray="92 100" /></svg>
-        <div><b>A−</b><span>92.4%</span></div>
-      </div>
-      <div class="lp-card lp-card-week">
-        {['M', 'T', 'W', 'T', 'F'].map((d, i) => (
-          <div class="lp-day" key={i}><span>{d}</span>{week[i].map((h, j) => <i key={j} style={{ flexGrow: h }} class={'b' + ((i + j) % 3)} />)}</div>
-        ))}
-      </div>
+    <div class="lp-scene" aria-hidden="true">
+      {CHIPS.map((c, i) => (
+        <div class={'lp-chip c' + i} key={c.title}>
+          <span class="lp-chip-mark" style={{ background: c.tone }}>{c.mark}</span>
+          <span><b>{c.title}</b><span>{c.sub}</span></span>
+        </div>
+      ))}
+      <div class="lp-phone"><img src={MEDIA + 'phone-today.webp'} width={390} height={844} alt="" /></div>
     </div>
   );
 }
@@ -134,7 +129,7 @@ export function Landing() {
   );
   return (
     <div class="lp">
-      <header class="lp-top">
+      <header class="lp-top on-hero">
         <a class="lp-brand" href={BASE} aria-label="Inklein home"><Wordmark /></a>
         <nav class="lp-nav">
           <a href={BASE + 'privacy.html'}>Privacy</a>
@@ -145,22 +140,21 @@ export function Landing() {
       <main>
         <section class="lp-hero">
           <div class="lp-hero-text">
-            <h1>All of school. One place.</h1>
-            <p class="lp-lede">Assignments, grades and your week, set up for you from Google Classroom.</p>
+            <h1>School, handled.</h1>
+            <p class="lp-lede">Every assignment, grade and week, set up for you from Google Classroom.</p>
             {cta('hero')}
-            {busy && isDesktop && <p class="small muted">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
+            {busy && isDesktop && <p class="small">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
             {err && <Callout tone="bad">{err}</Callout>}
           </div>
-          <Preview />
+          <Phone />
         </section>
 
         <Reveal as="section" class="lp-features" aria-label="What Inklein does">
           {FEATURES.map(f => (
-            <div class="lp-feature" key={f.title}>
-              <span class="lp-ico"><Icon name={f.icon} /></span>
-              <b>{f.title}</b>
-              <span>{f.line}</span>
-            </div>
+            <figure class="lp-feature" key={f.title}>
+              <figcaption><b>{f.title}</b><span>{f.line}</span></figcaption>
+              <div class="lp-shot"><img src={MEDIA + f.img} width={f.w} height={f.h} loading="lazy" alt="" /></div>
+            </figure>
           ))}
         </Reveal>
 
