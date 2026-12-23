@@ -6,8 +6,8 @@
  */
 import { unzipSync, strFromU8 } from 'fflate';
 import type { Sql } from './db.ts';
-import { type Deps } from './google.ts';
-import { kindOfUrl, readGoogle } from './gdocs.ts';
+import { gbytes, gfetch, type Deps } from './google.ts';
+import { kindOfUrl, NotGoogleFile, readGoogle } from './gdocs.ts';
 import { optEnv } from './env.ts';
 import { AiBusy, AiRejected, askOther, logCall, providers, type Provider } from './ai.ts';
 import { HttpError } from './http.ts';
@@ -20,7 +20,7 @@ export const DAILY_AI_CALLS = 40;
 
 export interface FileMeta { id: string; name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string; rev?: string }
 
-export const UPLOAD_IT = 'This is a PDF or Word file, which Inklein can\'t open from Drive. Download it from Classroom and upload it here.';
+export const UPLOAD_IT = 'Inklein can only read PDF, Word (.docx) and Google files. Download this one and upload a PDF copy here.';
 
 /** The document's contents in a form Gemini can take: plain text, or the PDF itself. */
 /**
@@ -38,8 +38,34 @@ export async function pdfText(bytes: Uint8Array): Promise<string | null> {
 }
 
 export async function readFile(fileId: string, token: string, d: Deps, url?: string | null): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array; tabs?: { title: string; text: string }[] }> {
-  const g = await readGoogle(fileId, kindOfUrl(url), token, d);
-  return { meta: { id: g.id, name: g.name, mimeType: 'google/' + g.kind, webViewLink: url ?? g.url, rev: g.rev }, text: g.text, tabs: g.tabs };
+  try {
+    const g = await readGoogle(fileId, kindOfUrl(url), token, d);
+    return { meta: { id: g.id, name: g.name, mimeType: 'google/' + g.kind, webViewLink: url ?? g.url, rev: g.rev }, text: g.text, tabs: g.tabs };
+  } catch (e) {
+    if (!(e instanceof NotGoogleFile)) throw e;
+    return readDriveFile(fileId, token, d, url);
+  }
+}
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const PDF = 'application/pdf', DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DRIVE_MAX = 6_000_000;
+
+/**
+ * A PDF or Word file in Drive, downloaded with drive.file (so only one the student picked for Inklein). Throws
+ * NotGoogleFile for other kinds of file (an image, an old .doc) and GoogleError 403/404 when it wasn't picked.
+ */
+export async function readDriveFile(fileId: string, token: string, d: Deps, url?: string | null): Promise<{ meta: FileMeta; text?: string; pdf?: Uint8Array }> {
+  const e = encodeURIComponent(fileId);
+  const m = await gfetch<{ name: string; mimeType: string; size?: string; webViewLink?: string; modifiedTime?: string; md5Checksum?: string }>(
+    `${DRIVE}/${e}?fields=name,mimeType,size,webViewLink,modifiedTime,md5Checksum&supportsAllDrives=true`, token, d);
+  if (m.mimeType !== PDF && m.mimeType !== DOCX) throw new NotGoogleFile('Not a PDF, Word or Google file.');
+  const bytes = await gbytes(`${DRIVE}/${e}?alt=media&supportsAllDrives=true`, token, d, DRIVE_MAX);
+  const text = m.mimeType === DOCX ? docxText(bytes) : await pdfText(bytes);
+  return {
+    meta: { id: fileId, name: m.name, mimeType: m.mimeType, size: m.size, webViewLink: m.webViewLink ?? url ?? undefined, modifiedTime: m.modifiedTime, rev: m.md5Checksum ?? m.modifiedTime },
+    text: text ?? undefined, pdf: text ? undefined : bytes,
+  };
 }
 
 /** The text of a Word (.docx) file. Table rows stay on one line, cells separated by tabs. */

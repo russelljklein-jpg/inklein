@@ -1,6 +1,8 @@
 // Course documents (the two background systems in _shared/coursedocs.ts) and the teacher's gradebook.
 // Everything here is a last resort: Inklein finds and reads a class's documents by itself on every sync.
 //
+// POST /docs/picker    {courseId?}                           a drive.file-only token for Google's file picker, and the files to preselect
+// POST /docs/picked    {courseId?, files: [{id, name, mimeType, url}]} the student picked these in the picker: read them now
 // POST /docs/add       {courseId, url}                       a Google Doc/Sheet/Slides link the student adds; read now
 // POST /docs/upload    {courseId, name, mime, data, replaces?} a file the student uploads (or a copy of a Classroom PDF); read now
 // POST /docs/ignore    {courseId, docId, ignored}            don't use this document (its work leaves; grading settles again)
@@ -10,19 +12,34 @@
 // POST /docs/paste     {text}                                grades pasted in a layout the app couldn't read
 // POST /docs/retime    {courseId}                            class times changed: re-time the class's document work
 import { serve, requireUser, json, body, HttpError } from '../_shared/http.ts';
-import { defaultDeps } from '../_shared/google.ts';
+import { defaultDeps, pickerToken } from '../_shared/google.ts';
+import { optEnv } from '../_shared/env.ts';
 import { aiGrades, readGradebook } from '../_shared/sheets.ts';
-import { addLink, addUpload, findClassDocs, readClassDocs, setIgnored, useForGrading } from '../_shared/coursedocs.ts';
+import { addLink, addUpload, findClassDocs, needsPick, picked, readClassDocs, setIgnored, useForGrading, type PickedFile } from '../_shared/coursedocs.ts';
 import { retime } from '../_shared/classtimes.ts';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
 serve('docs', async (req, sql, path) => {
   const user = await requireUser(req, sql);
-  const b = await body<{ courseId?: string; docId?: string; url?: string; name?: string; mime?: string; data?: string; replaces?: string; ignored?: boolean; text?: string }>(req);
+  const b = await body<{ files?: PickedFile[]; courseId?: string; docId?: string; url?: string; name?: string; mime?: string; data?: string; replaces?: string; ignored?: boolean; text?: string }>(req);
   if (path === '/paste') {
     if (!b.text || typeof b.text !== 'string' || b.text.length > 60_000) throw new HttpError(400, 'Paste the grades first (up to about 60,000 characters).');
     return json({ rows: await aiGrades(sql, user.id, b.text, defaultDeps()) });
+  }
+  if (path === '/picker' || path === '/picked') {
+    const courseId = b.courseId && UUID.test(b.courseId) ? b.courseId : null;
+    const [i] = await sql`select status from integrations where user_id = ${user.id} and service = 'drive'`;
+    if (i?.status !== 'connected') throw new HttpError(409, 'Connect Google Docs so Inklein can open course documents.');
+    if (path === '/picker') {
+      const { token, expiresIn } = await pickerToken(sql, user.id, defaultDeps());
+      // The API key and the project number are public (Google's picker runs in the page); the key is limited to the Picker API and Inklein's sites.
+      return json({ token, expiresIn, apiKey: optEnv('GOOGLE_PICKER_API_KEY') ?? null, appId: (optEnv('GOOGLE_CLIENT_ID') ?? '').split('-')[0] || null, files: await needsPick(sql, user.id, courseId) });
+    }
+    const files = (Array.isArray(b.files) ? b.files : []).filter(f => f && typeof f.id === 'string' && /^[\w-]{10,200}$/.test(f.id)).slice(0, 100)
+      .map(f => ({ id: f.id, name: typeof f.name === 'string' ? f.name : undefined, mimeType: typeof f.mimeType === 'string' ? f.mimeType : undefined, url: typeof f.url === 'string' ? f.url : undefined }));
+    if (!files.length) throw new HttpError(400, 'Pick at least one file.');
+    return json(await picked(sql, user.id, files, courseId, defaultDeps()));
   }
   if (!b.courseId || !UUID.test(b.courseId)) throw new HttpError(400, 'Which class?');
   const [c] = await sql`select id, source from courses where id = ${b.courseId} and user_id = ${user.id}`;

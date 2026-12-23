@@ -38,7 +38,7 @@ const DATA: { name: string; what: string }[] = [
   { name: 'Google sign-in', what: 'Your name, email address and profile picture, to create your account.' },
   { name: 'Google Classroom (read-only)', what: 'Your classes, assignments, class materials and announcements, and your own submissions and grades. Used to build your assignment list and calculate your grades. Inklein never changes anything in Classroom.' },
   { name: 'Google Calendar', what: 'Reads the calendars you choose so study times don\'t overlap your events. Creates one calendar of its own, "Inklein study plan", and writes only to that one.' },
-  { name: 'Google Docs, Sheets and Slides (read-only)', what: 'Opens only documents posted in your classes, such as a syllabus, course expectations or a gradebook sheet, or one you pick, to find grading policies and due dates.' },
+  { name: 'Google Drive, files you choose (read-only)', what: 'Opens only the class files you pick in Google\'s file picker, such as a syllabus, course expectations or a gradebook sheet, to find grading policies and due dates. It can\'t see anything else in your Drive.' },
 ];
 
 

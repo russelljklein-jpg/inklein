@@ -38,6 +38,14 @@ async def main():
       await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
+    async def done_slip():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      row = pg.locator('.task', has_text='Read Act III')
+      await row.locator('.check').click(); await pg.wait_for_timeout(150)
+      await row.locator('.check').click(force=True); await pg.wait_for_timeout(1000)   # force: it's mid-animation
+      await expect(DAY('2026-12-01').locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
+    await step('a second tap before a finished task leaves keeps it', done_slip())
+
     async def plan_from_menu():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(400)
       row = pg.locator('.task', has_text='Problem set 9')

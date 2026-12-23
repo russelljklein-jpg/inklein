@@ -11,9 +11,17 @@ html.intro:not([data-look="glass"]) .day.today .task:nth-child(-n+6) { animation
 html.intro .tabs .tab-ind { animation: fade .5s .2s both; }
 @keyframes settle { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
 
-/* A finished task's card gives a brief nod. */
-.task.done-now { animation: done-nod .5s cubic-bezier(.2, .8, .2, 1); }
-@keyframes done-nod { 30% { transform: translate3d(3px, 0, 0); } }
+/* Finishing a task, about a second in all: the box fills and its check is drawn, one faint ring leaves it, the title is
+   struck through, and after a beat the card fades and the list closes up behind it (lib/motion). The card leaves on a
+   timer in TaskRow, so change the two together. Uses scale, not transform, which belongs to rows gliding past. */
+.task.done-now { opacity: 1; animation: done-leave .2s cubic-bezier(.4, 0, 1, 1) .5s forwards; }
+.task.done-now .check { animation: done-press .42s var(--ease); }
+.task.done-now .check::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--good); opacity: 0; pointer-events: none; animation: done-ring .5s var(--ease) .1s; }
+.task.done-now .t-ink { transition: background-size .36s cubic-bezier(.4, 0, .1, 1) .12s; }
+@media (prefers-reduced-motion: reduce) { .task.done-now { animation: none; } }   /* stays put, checked, until it moves */
+@keyframes done-leave { to { opacity: 0; scale: .985; } }
+@keyframes done-press { from { scale: .88; } 45% { scale: 1.07; } }
+@keyframes done-ring { from { opacity: .55; } to { opacity: 0; transform: scale(1.7); } }
 
 /* Counts that change (tab facts, folder counts) cross-fade instead of snapping. */
 .tab small { transition: opacity .25s; }

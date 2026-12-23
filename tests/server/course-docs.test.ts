@@ -6,7 +6,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { addLink, addUpload, findClassDocs, readClassDocs, recheckDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
+import { addLink, addUpload, findClassDocs, needsPick, picked, readClassDocs, recheckDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
 import { resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
@@ -136,8 +136,8 @@ describe('finding course documents', () => {
     // An untitled file posted as "Unit 1 Syllabus": named and ranked by its post.
     expect(await doc(UNIT)).toMatchObject({ title: 'Unit 1 Syllabus', status: 'new' });
     expect((await doc(UNIT)).rank_work).toBeGreaterThanOrEqual(90);
-    // A PDF in Drive can't be opened with Docs access: it waits for a copy.
-    expect(await doc('f-chem')).toMatchObject({ kind: 'pdf', status: 'needs_copy' });
+    // A PDF in Drive is read through Drive once the student picks it (drive.file); found, it's read like the rest.
+    expect(await doc('f-chem')).toMatchObject({ kind: 'pdf', status: 'new' });
   });
 });
 
@@ -415,5 +415,31 @@ describe('every sync looks at every course document again', () => {
     // Checked a moment ago: not again.
     await q`update class_docs set next_check_at = now() + interval '6 hours', checked_at = now() where user_id = ${U} and status = 'read'`;
     expect(await recheckDocs(sql, U)).toBe(0);
+  });
+});
+
+describe('Google\'s file picker (drive.file)', () => {
+  it('lists files Inklein can\'t open yet, and reads a PDF from Drive once the student picks it', async () => {
+    // Not picked yet: Drive says not found, so it waits for the student's OK.
+    await q`update class_docs set ignored = false, status = 'new', next_check_at = now() where user_id = ${U} and file_id = 'f-chem'`;
+    const saved = files['f-chem'];
+    delete files['f-chem'];
+    await read();
+    expect(await doc('f-chem')).toMatchObject({ status: 'no_access' });
+    expect((await needsPick(sql, U)).map(f => f.id)).toContain('f-chem');
+    expect((await needsPick(sql, U, await cid('hist'))).map(f => f.id)).not.toContain('f-chem');
+    // Picked: it's downloaded through Drive and read like any other document.
+    files['f-chem'] = { ...saved, bytes: new Uint8Array(readFileSync(new URL('./fixtures/biology-syllabus.pdf', import.meta.url))) };
+    const r = await picked(sql, U, [{ id: 'f-chem', name: saved.name, mimeType: 'application/pdf' }], null, g.deps());
+    expect(r.matched).toBe(1);
+    expect(['read', 'waiting']).toContain((await doc('f-chem')).status);
+    expect((await needsPick(sql, U)).map(f => f.id)).not.toContain('f-chem');
+  });
+
+  it('adds a picked file Inklein didn\'t know about to the class', async () => {
+    files['f-extra-000000000000000'] = { name: 'Extra credit list', mimeType: DOC, text: 'Extra credit: read chapter 4', modifiedTime: '2026-09-02T00:00:00Z' };
+    const r = await picked(sql, U, [{ id: 'f-extra-000000000000000', name: 'Extra credit list', mimeType: DOC }], await cid('hist'), g.deps());
+    expect(r.added).toBe(1);
+    expect(await doc('f-extra-000000000000000')).toMatchObject({ kind: 'doc', found_in: 'student' });
   });
 });

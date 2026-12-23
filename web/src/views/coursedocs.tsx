@@ -7,7 +7,7 @@
  *    (add a document, upload a copy of a PDF, don't use one, use one for grading, check again).
  */
 import { useRef, useState } from 'preact/hooks';
-import { addDocLink, connectGoogle, ignoreDoc, integrationFor, outcomeText, recheckDocs, uploadDoc, useDocForGrading, type DocOutcome } from '../data/actions';
+import { addDocLink, chooseDocs, connectGoogle, ignoreDoc, integrationFor, outcomeText, recheckDocs, uploadDoc, useDocForGrading, type DocOutcome } from '../data/actions';
 import { courses, docs, now } from '../data/store';
 import type { ClassDoc } from '../data/types';
 import { courseById, courseShort, setupOf } from '../lib/derive';
@@ -42,7 +42,7 @@ export function DocsLine({ courseId, onOpen }: { courseId: string; onOpen: () =>
 }
 
 const STATUS: Record<ClassDoc['status'], string> = {
-  new: 'Reading soon', reading: 'Reading now', read: '', waiting: 'Waiting to be read', needs_copy: 'PDF or Word file', no_access: 'Can\'t open', unreadable: 'Can\'t read',
+  new: 'Reading soon', reading: 'Reading now', read: '', waiting: 'Waiting to be read', needs_copy: 'Can\'t read this kind of file', no_access: 'Needs your OK', unreadable: 'Can\'t read',
 };
 
 function gradingSummary(g: Grading): string {
@@ -86,6 +86,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
     replacing.current = undefined;
   };
   const using = list.find(d => d.used_for.includes('grading'));
+  const waiting = list.filter(d => !d.ignored && d.status === 'no_access');
   const others = list.filter(d => !d.ignored && d !== using && d.grading && d.grading.confidence >= 0.8);
   return (
     <Modal wide title={`${c ? courseShort(c) : 'Class'} course documents`} onClose={onClose}
@@ -103,6 +104,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
         </div>
       </section>
 
+      {docsOk && waiting.length > 0 && <Callout tone="warn">{waiting.length === 1 ? 'One class file needs' : `${waiting.length} class files need`} your OK before Inklein can read {waiting.length === 1 ? 'it' : 'them'}. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId))}>{busy === 'pick' ? 'Opening…' : 'Choose them in Google'}</button>. Google keeps Drive files private, so Inklein can read them only after you choose them.</Callout>}
       {!docsOk && <Callout tone="warn">Inklein can't open Google Docs in this class yet. <button class="link" onClick={() => connectGoogle('drive', `/grades/${courseId}`)}>Allow Inklein to read class documents</button></Callout>}
 
       <section>
@@ -119,8 +121,8 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
                     <div class="cd-title">{d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.title ?? 'Untitled document'}</a> : <span>{d.title ?? 'Uploaded document'}</span>}
                       {st && <span class={'cd-tag' + (d.status === 'needs_copy' || d.status === 'no_access' || d.status === 'unreadable' ? ' warn' : '')}>{st}</span>}</div>
                     <div class="xs muted">{usedText(d)}{d.checked_at && !d.ignored ? `${usedText(d) ? ' · ' : ''}checked ${ago(d.checked_at, now.value)}` : ''}</div>
-                    {d.status === 'needs_copy' && !d.ignored && <div class="xs">Inklein can't open PDF and Word files straight from Classroom. <button class="link" disabled={!!busy} onClick={() => { replacing.current = d.id; pick.current?.click(); }}>Upload a copy</button></div>}
-                    {d.status === 'no_access' && !d.ignored && <div class="xs muted">It isn't shared with your account, so Inklein can't open it.</div>}
+                    {d.status === 'needs_copy' && !d.ignored && <div class="xs">Inklein can't read this kind of file. <button class="link" disabled={!!busy} onClick={() => { replacing.current = d.id; pick.current?.click(); }}>Upload a copy</button></div>}
+                    {d.status === 'no_access' && !d.ignored && <div class="xs">Inklein opens only the files you choose. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId, [d.file_id]))}>Choose it in Google</button></div>}
                   </div>
                   <button class="link small" disabled={!!busy} onClick={() => ignoreDoc(courseId, d.id, !d.ignored)}>{d.ignored ? 'Use it' : 'Don\'t use'}</button>
                 </li>
@@ -136,6 +138,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
           <input class="input" type="url" inputMode="url" placeholder="Paste a Google Docs, Sheets or Slides link" value={link} onInput={e => setLink((e.target as HTMLInputElement).value)} aria-label="Document link" />
           <button class="btn small" type="submit" disabled={!link.trim() || !!busy}>{busy === 'link' ? 'Reading…' : 'Add'}</button>
         </form>
+        {docsOk && <button class="btn ghost small" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId))}><Icon name="doc" />Choose from Google Drive</button>}
         <button class="btn ghost small" disabled={!!busy} onClick={() => { replacing.current = undefined; pick.current?.click(); }}><Icon name="upload" />{busy === 'upload' ? 'Reading…' : 'Upload a PDF or Word file'}</button>
         <input ref={pick} type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden onChange={onFile} />
         {said && <p class="small" role="status">{said}</p>}

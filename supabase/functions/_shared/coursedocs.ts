@@ -2,7 +2,7 @@
  * Course documents: two systems that run on every sync, with nothing for the student to do.
  *
  *  find   Every Classroom class's materials, announcements and assignment attachments are listed. Each Google
- *         Doc, Sheet, Slides file (and each PDF or Word file, which can't be opened without a copy) becomes a
+ *         Doc, Sheet, Slides, PDF or Word file becomes a
  *         class_docs row, ranked by title: course expectations first for grading, unit syllabi and homework
  *         calendars first for work.
  *  read   New documents are read straight away; read ones are checked again on a schedule (work documents
@@ -144,7 +144,7 @@ async function findInClass(sql: Sql, userId: string, c: { id: string; name: stri
     const kind = kindOf(f.url, f.title);
     const [r] = await sql`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, posted_at, rank_grading, rank_work, status)
       values (${userId}, ${c.id}, ${f.fileId}, ${kind}, ${title.slice(0, 300)}, ${f.url && /^https?:\/\//i.test(f.url) ? f.url.slice(0, 1000) : null}, ${f.foundIn},
-        ${f.postedAt}, ${rg}, ${rw}, ${kind === 'pdf' || kind === 'word' ? 'needs_copy' : 'new'})
+        ${f.postedAt}, ${rg}, ${rw}, 'new')
       on conflict (course_id, file_id) do update set title = excluded.title, url = coalesce(excluded.url, class_docs.url), posted_at = coalesce(excluded.posted_at, class_docs.posted_at),
         rank_grading = greatest(class_docs.rank_grading, excluded.rank_grading), rank_work = greatest(class_docs.rank_work, excluded.rank_work),
         next_check_at = case when excluded.posted_at is not null and excluded.posted_at is distinct from class_docs.posted_at then now() else class_docs.next_check_at end
@@ -152,7 +152,7 @@ async function findInClass(sql: Sql, userId: string, c: { id: string; name: stri
     if (r?.inserted) n++;
   }
   // A PDF or Word file the student already uploaded a copy of (same name) is covered by that copy.
-  await sql`update class_docs d set ignored = true where d.course_id = ${c.id} and d.status = 'needs_copy' and not d.ignored
+  await sql`update class_docs d set ignored = true where d.course_id = ${c.id} and d.status in ('needs_copy', 'no_access') and d.kind in ('pdf', 'word') and not d.ignored
     and exists (select 1 from class_docs u where u.course_id = d.course_id and starts_with(u.file_id, 'upload:') and not u.ignored and lower(u.title) = lower(d.title))`;
   return n;
 }
@@ -181,7 +181,7 @@ export async function readClassDocs(sql: Sql, d: Deps, o: { until: number; userI
       from (
         select x.id, x.status as was from class_docs x join profiles p on p.id = x.user_id and p.status = 'active'
         where not x.ignored and x.id <> all(${[...tried, '00000000-0000-0000-0000-000000000000']}::uuid[])
-          and (x.kind in ('doc', 'sheet', 'slides', 'other') or starts_with(x.file_id, 'upload:'))
+          and (x.kind in ('doc', 'sheet', 'slides', 'pdf', 'word', 'other') or starts_with(x.file_id, 'upload:'))
           and (${!!o.force} or x.status = 'new' or (x.status in ('waiting', 'reading', 'read', 'no_access', 'unreadable') and x.next_check_at <= now()))
           and (starts_with(x.file_id, 'upload:') or exists (select 1 from integrations i where i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'))
           ${o.userId ? sql`and x.user_id = ${o.userId}` : sql``} ${o.courseId ? sql`and x.course_id = ${o.courseId}` : sql``} ${o.docId ? sql`and x.id = ${o.docId}` : sql``}
@@ -217,7 +217,7 @@ async function wordsOf(sql: Sql, doc: DocRow, d: Deps): Promise<{ text: string |
   }
   try {
     const f = await readFile(doc.file_id, await accessToken(sql, doc.user_id, d), d, doc.url);
-    return { text: f.text ?? null, name: f.meta.name, url: f.meta.webViewLink ?? doc.url, kind: f.meta.mimeType.replace('google/', ''), tabs: f.tabs };
+    return { text: f.text ?? null, pdf: f.pdf, name: f.meta.name, url: f.meta.webViewLink ?? doc.url, kind: f.meta.mimeType === 'application/pdf' ? 'pdf' : /wordprocessingml/.test(f.meta.mimeType) ? 'word' : f.meta.mimeType.replace('google/', ''), tabs: f.tabs };
   } catch (e) {
     if (e instanceof NotGoogleFile) return { problem: 'needs_copy' };
     if (e instanceof GoogleError && e.kind !== 'auth' && (e.status === 403 || e.status === 404 || e.kind === 'permission')) return { problem: 'no_access' };
@@ -233,9 +233,14 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const w = await wordsOf(sql, doc, d);
   if ('problem' in w) {
     const mins = w.problem === 'needs_copy' ? CHECK_COPY_MIN : CHECK_OTHER_MIN;
+    // A file the student hasn't chosen in Google's picker yet (drive.file): tell them once, per class and day.
+    if (w.problem === 'no_access' && doc.status === 'new') {
+      await notify(sql, userId, 'syllabus', `New class files in ${c.name}`, 'Choose them in Google so Inklein can read them. They\'re already selected: just press Select.',
+        `/grades/${c.id}`, `pick:${c.id}:${today(d)}`);
+    }
     await sql`update class_docs set status = ${w.problem}, kind = case when ${w.problem} = 'needs_copy' and kind = 'other' then 'pdf' else kind end, checked_at = now(),
       next_check_at = now() + make_interval(mins => ${mins}), last_error = null where id = ${doc.id}`;
-    return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'This is a PDF or Word file. Add a copy to read it.' : 'Inklein can\'t open this file.' } };
+    return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'Inklein can\'t read this kind of file. Upload a PDF copy to read it.' : 'Choose this file in Google\'s file picker so Inklein can open it.' } };
   }
   const text = w.text?.trim() ?? null;
   const hash = await sha(text ?? `pdf:${w.pdf?.length ?? 0}`);
@@ -560,14 +565,62 @@ export async function addLink(sql: Sql, userId: string, courseId: string, url: s
   await own(sql, userId, courseId);
   const g = googleFileOf(url);
   if (!g) throw new HttpError(400, 'Paste a link to a Google Doc, Sheet or Slides file.');
-  if (g.kind === 'file') throw new HttpError(422, 'That\'s a PDF or Word file in Drive. Download it and upload it here instead.');
   const [i] = await sql`select status from integrations where user_id = ${userId} and service = 'drive'`;
   if (i?.status !== 'connected') throw new HttpError(409, 'Connect Google Docs so Inklein can open course documents.');
   const [row] = await sql`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, rank_grading, rank_work, status)
-    values (${userId}, ${courseId}, ${g.id}, ${g.kind}, ${'Added document'}, ${url.slice(0, 1000)}, 'student', 150, 150, 'new')
+    values (${userId}, ${courseId}, ${g.id}, ${g.kind === 'file' ? 'other' : g.kind}, ${'Added document'}, ${url.slice(0, 1000)}, 'student', 150, 150, 'new')
     on conflict (course_id, file_id) do update set ignored = false, rank_grading = greatest(class_docs.rank_grading, 150), rank_work = greatest(class_docs.rank_work, 150), status = 'new'
     returning id`;
   return { docId: row.id, ...(await readNow(sql, userId, row.id, d)) };
+}
+
+// ---------------------------------------------------------------------------
+// Google's file picker (drive.file)
+// ---------------------------------------------------------------------------
+
+/**
+ * Inklein can open only the Drive files a student picks for it. These are the ones it found (in Classroom, or a
+ * linked gradebook) and can't open yet: the picker opens with them already selected, so it's one click.
+ */
+export async function needsPick(sql: Sql, userId: string, courseId?: string | null): Promise<{ id: string; title: string | null }[]> {
+  const docs = await sql`select distinct on (file_id) file_id, title from class_docs
+    where user_id = ${userId} and not ignored and status = 'no_access' and not starts_with(file_id, 'upload:') ${courseId ? sql`and course_id = ${courseId}` : sql``}
+    order by file_id, greatest(rank_grading, rank_work) desc`;
+  const books = await sql`select gradebook_url, gradebook_title from courses where user_id = ${userId} and not archived and gradebook_url is not null
+    and gradebook_checked_at is null ${courseId ? sql`and id = ${courseId}` : sql``}`;
+  const out = new Map<string, string | null>(docs.map(r => [r.file_id as string, r.title as string | null]));
+  for (const b of books) { const f = googleFileOf(b.gradebook_url); if (f && f.kind !== 'file' && !out.has(f.id)) out.set(f.id, b.gradebook_title ?? 'Teacher\'s gradebook'); }
+  return [...out].slice(0, 100).map(([id, title]) => ({ id, title }));
+}
+
+export interface PickedFile { id: string; name?: string; mimeType?: string; url?: string }
+const KIND_OF_MIME: Record<string, string> = {
+  'application/vnd.google-apps.document': 'doc', 'application/vnd.google-apps.spreadsheet': 'sheet', 'application/vnd.google-apps.presentation': 'slides',
+  'application/pdf': 'pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'word',
+};
+
+/**
+ * The student picked files in Google's picker, so Inklein may open them now. Documents it had found are read
+ * again straight away; with a class, a picked file it didn't know about is added to that class like a pasted link.
+ */
+export async function picked(sql: Sql, userId: string, files: PickedFile[], courseId: string | null, d: Deps): Promise<{ matched: number; added: number; read: number; work: number }> {
+  if (courseId) await own(sql, userId, courseId);
+  const ids = [...new Set(files.map(f => f.id))];
+  const hit = await sql`update class_docs set status = 'new', next_check_at = now(), attempts = 0, last_error = null
+    where user_id = ${userId} and file_id = any(${ids}) and status <> 'reading' returning file_id`;
+  const known = new Set(hit.map(r => r.file_id as string));
+  let added = 0;
+  if (courseId) for (const f of files.filter(x => !known.has(x.id))) {
+    const kind = KIND_OF_MIME[f.mimeType ?? ''] ?? 'other';
+    const url = f.url && /^https:\/\//.test(f.url) ? f.url.slice(0, 1000) : null;
+    await sql`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, rank_grading, rank_work, status)
+      values (${userId}, ${courseId}, ${f.id}, ${kind}, ${(f.name || 'Added document').slice(0, 300)}, ${url}, 'student', 150, 150, 'new')
+      on conflict (course_id, file_id) do update set ignored = false, status = 'new', next_check_at = now()`;
+    added++;
+  }
+  // A picked gradebook (courses.gradebook_url) needs nothing here: it's read on the next sync.
+  const r = ids.length ? await readClassDocs(sql, d, { userId, courseId: courseId ?? undefined, until: Date.now() + 45_000, maxAi: 4 }) : { read: 0, added: 0 };
+  return { matched: known.size, added, read: r.read, work: r.added };
 }
 
 /** A file the student uploads (PDF, Word or text): kept, read now, used like any other. */
@@ -641,7 +694,7 @@ export async function useForGrading(sql: Sql, userId: string, docId: string): Pr
  */
 export async function recheckDocs(sql: Sql, userId: string): Promise<number> {
   const r = await sql`update class_docs set next_check_at = now()
-    where user_id = ${userId} and not ignored and not starts_with(file_id, 'upload:') and kind in ('doc', 'sheet', 'slides', 'other')
+    where user_id = ${userId} and not ignored and not starts_with(file_id, 'upload:') and kind in ('doc', 'sheet', 'slides', 'pdf', 'word', 'other')
       and status in ('read', 'no_access', 'unreadable', 'waiting') and next_check_at > now()
       and (checked_at is null or checked_at < now() - interval '1 minute')`;
   return r.count;
