@@ -80,11 +80,11 @@ html[data-look="bold"] .progress i { border-radius: var(--r-sm); }
 
 /* ---------- task row ---------- */
 .task { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 26px; gap: 0 12px; align-items: start; padding: var(--row-pad) 8px var(--row-pad) 16px;
-  background: var(--surface); border-radius: 0 var(--r-sm) var(--r-sm) 0; margin-bottom: 6px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
+  background: var(--surface); border-radius: var(--r-sm); margin-bottom: 6px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
   transition: background .25s, box-shadow .25s, opacity .3s, transform .3s var(--ease); -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur); }
-/* The class colour is a straight strip down the card's left edge. A card with a strip has square left corners and rounds only
-   its right ones, so the strip is the same width from top to bottom at any corner roundness, and never bends or tapers. */
-.task::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--strip); background: var(--c); pointer-events: none; }
+/* The class colour is a strip down the card's left edge. It is painted inside the card's own outline, so its outer edge rounds with
+   the card while its inner edge stays straight: one shape, with nothing wrapping round the corner. It widens a little with roundness. */
+.task::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--c) var(--strip), transparent calc(var(--strip) + .5px)); pointer-events: none; }
 .task .check:not([aria-checked="true"]) { box-shadow: inset 0 0 0 1.8px color-mix(in oklab, var(--c, var(--ink-3)) 75%, transparent); }
 .task .check:not([aria-checked="true"]):hover { box-shadow: inset 0 0 0 2.4px var(--c, var(--accent)); }
 .task:hover { box-shadow: var(--shadow), inset 0 0 0 1px var(--line-2); }
