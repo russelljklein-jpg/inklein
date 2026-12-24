@@ -49,8 +49,36 @@ function PaperStorm() {
   );
 }
 
+/* Bell rings: a giant school clock ticks up to the hour; the bell hits, the screen shakes, the face cracks, and the
+   maroon behind it breaks into tiles that flip away from the middle outwards to show the page. */
+const COLS = 8, ROWS = 6;
+const TILES = Array.from({ length: COLS * ROWS }, (_, n) => {
+  const x = n % COLS, y = Math.floor(n / COLS), dx = x - (COLS - 1) / 2, dy = (y - (ROWS - 1) / 2) * 1.3;
+  return { d: Math.round(Math.hypot(dx, dy) * 70), shade: (x + y) % 2 };
+});
+function BellRings() {
+  return (
+    <div class="lp-intro br" aria-hidden="true">
+      <div class="br-tiles">{TILES.map((t, n) => <i key={n} class={'t' + t.shade} style={{ '--d': t.d + 'ms' } as any} />)}</div>
+      <div class="br-shake">
+        <div class="br-clock">
+          <i class="br-ring r1" /><i class="br-ring r2" /><i class="br-ring r3" />
+          <div class="br-face">
+            {Array.from({ length: 60 }, (_, k) => <i key={k} class={'tk' + (k % 5 ? '' : ' big')} style={{ '--k': k } as any} />)}
+            {[12, 3, 6, 9].map((h, k) => <b key={h} class={'nm n' + k}>{h}</b>)}
+            <span class="br-mark"><Mark /></span>
+            <i class="hand hr" /><i class="hand mn" /><i class="hand sc" /><i class="pin" />
+            <svg class="br-crack" viewBox="0 0 100 100"><path d="M50 50 L38 30 L41 18 L33 2 M50 50 L66 38 L80 41 L98 30 M50 50 L58 66 L52 80 L60 99 M50 50 L32 58 L18 54 L2 66 M41 18 L50 12 M66 38 L70 24 M32 58 L28 72" pathLength={1} /></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
+  bell: { C: BellRings, ms: 3300, shift: .85 },
 } as const;
 export type IntroName = keyof typeof INTROS;
