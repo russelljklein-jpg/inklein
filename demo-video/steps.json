@@ -1,181 +1,1400 @@
 {
-  "scenes": [
-    { "title": "1. Home page and sign in", "steps": [
-      { "op": "goto", "text": "inklein.app", "only": "live" },
-      { "op": "goto", "text": "inklein.app/demo/?empty&signedout&notips", "only": "practice" },
-      { "op": "wait", "name": "^Continue with Google", "role": "button", "timeout": 30 },
-      { "op": "pause", "ms": 1500 },
-      { "op": "say", "text": "This is Inklein, a study planner for high school students. It brings Google Classroom, class files and Google Calendar together in one place." },
-      { "op": "point", "name": "^All of school", "optional": true, "timeout": 3 },
-      { "op": "point", "name": "^Your assignments, grades and week", "optional": true, "timeout": 3 },
-      { "op": "say", "text": "A student starts by signing in with Google." },
-      { "op": "click", "name": "^Continue with Google", "role": "button" },
-      { "op": "wait", "name": "^(Before you start|Welcome to Inklein)", "timeout": 600, "you": "Sign in to the test account" }
-    ] },
-    { "title": "2. Terms and permissions explained", "steps": [
-      { "op": "say", "text": "New students read the terms first and agree to them." },
-      { "op": "click", "name": "^I understand, and I agree", "role": "checkbox", "optional": true, "timeout": 4 },
-      { "op": "pause", "ms": 500 },
-      { "op": "click", "name": "^Continue$", "role": "button" },
-      { "op": "wait", "name": "^Welcome to Inklein", "timeout": 20, "optional": true },
-      { "op": "pause", "ms": 900 },
-      { "op": "click", "name": "^Continue$", "role": "button", "unless": "^Connect Google$" },
-      { "op": "wait", "name": "^Connect Google$", "role": "button", "timeout": 20 },
-      { "op": "say", "text": "Before Google asks for anything, Inklein explains each permission in plain words. Classroom is read-only. For Drive, it opens only the files the student chooses. For Calendar, it reads events, and writes only to one calendar of its own." },
-      { "op": "point", "name": "^Reads your classes, assignments" },
-      { "op": "pause", "ms": 1500 },
-      { "op": "point", "name": "^Opens only the class files" },
-      { "op": "pause", "ms": 1500 },
-      { "op": "point", "name": "^Reads your events so" },
-      { "op": "pause", "ms": 1500 },
-      { "op": "click", "name": "^Connect Google$", "role": "button" }
-    ] },
-    { "title": "3. Google's permission screen (you click Allow)", "steps": [
-      { "op": "wait", "name": "wants (additional )?access|Select what .+ can access", "timeout": 600, "only": "live", "you": "Pick the test account if Google asks" },
-      { "op": "pause", "ms": 1200, "only": "live" },
-      { "op": "say", "only": "live", "text": "This is Google's permission screen for Inklein. The address bar shows Inklein's client ID." },
-      { "op": "clientid", "only": "live" },
-      { "op": "say", "only": "live", "text": "The screen lists each permission: reading Classroom, reading calendar events, managing the one calendar Inklein creates, and drive dot file, which covers only the files the student picks. The student checks every box and allows it." },
-      { "op": "wait", "name": "^(Setting up Inklein|Almost there|Everything's in)", "timeout": 900, "you": "Tick every box and press Continue or Allow" }
-    ] },
-    { "title": "4. Classes come in from Classroom", "steps": [
-      { "op": "say", "text": "Inklein now brings in the student's classes, assignments and grades from Google Classroom, using the read-only Classroom permissions." },
-      { "op": "wait", "name": "^Continue$", "role": "button", "enabled": true, "timeout": 400 },
-      { "op": "pause", "ms": 2500 },
-      { "op": "click", "name": "^Continue$", "role": "button" },
-      { "op": "wait", "name": "^You're set", "timeout": 15 },
-      { "op": "pause", "ms": 1200 },
-      { "op": "click", "name": "^Skip the tour$", "role": "button" },
-      { "op": "wait", "name": "^Today", "role": "link", "timeout": 20 },
-      { "op": "pause", "ms": 1200 },
-      { "op": "say", "text": "The Today page lists the work from every class, in the order it's due." },
-      { "op": "scroll", "amount": 500 },
-      { "op": "pause", "ms": 1200 },
-      { "op": "scroll", "amount": -500 }
-    ] },
-    { "title": "5. Choosing class files (drive.file)", "steps": [
-      { "op": "click", "name": "^Grades", "role": "link", "fixed": true },
-      { "op": "pause", "ms": 1200 },
-      { "op": "say", "text": "Teachers post syllabi and grading rules as Google Docs, Sheets and Slides. Inklein found these files in Classroom, but it can't open them yet. The student has to choose them first." },
-      { "op": "point", "name": "class files? needs? your OK|class file needs your OK", "optional": true, "timeout": 20 },
-      { "op": "pause", "ms": 1500 },
-      { "op": "click", "name": "^Choose files$", "role": "button", "optional": true, "timeout": 20 },
-      { "op": "pause", "ms": 2500, "only": "live" },
-      { "op": "click", "name": "^Open Google$", "role": "button", "only": "live" },
-      { "op": "say", "only": "live", "text": "This is Google's own file picker. It uses the drive dot file permission, so Inklein can open only the files selected here, and nothing else in the student's Drive." },
-      { "op": "picker", "only": "live", "timeout": 40, "you": "Click a file and press Ctrl+A" },
-      { "op": "pause", "ms": 1500, "only": "live" },
-      { "op": "click", "name": "^Select$", "role": "button", "enabled": true, "fixed": true, "timeout": 15, "only": "live", "you": "Select the files and press Select" },
-      { "op": "wait", "name": "^Inklein can read", "timeout": 240, "only": "live" },
-      { "op": "pause", "ms": 1500 }
-    ] },
-    { "title": "6. What Inklein does with a class file", "steps": [
-      { "op": "say", "text": "Now Inklein has read the files the student chose. In this class, it used the teacher's document to set up how the grade is calculated." },
-      { "op": "click", "name": "From (?!Google Classroom)|department standards", "role": "link", "timeout": 60 },
-      { "op": "pause", "ms": 1500 },
-      { "op": "click", "name": "^(From (?!Google Classroom)|.*department standards)", "role": "button" },
-      { "op": "wait", "name": "course documents$", "timeout": 10 },
-      { "op": "pause", "ms": 1500 },
-      { "op": "say", "text": "Here are the documents for this class and what Inklein took from each one: grading weights and homework dates. It never changes the files." },
-      { "op": "point", "name": "^How it's graded$" },
-      { "op": "pause", "ms": 1500 },
-      { "op": "scrollto", "name": "^Documents$" },
-      { "op": "point", "name": "^Documents$" },
-      { "op": "pause", "ms": 1500 },
-      { "op": "say", "only": "live", "text": "And here is the teacher's original document that this came from." },
-      { "op": "click", "role": "link", "url": "docs\\.google\\.com", "only": "live", "optional": true, "timeout": 5 },
-      { "op": "pause", "ms": 5000, "only": "live" },
-      { "op": "keys", "text": "ctrl+w", "only": "live", "iftitle": "Google (Docs|Sheets|Slides)" },
-      { "op": "pause", "ms": 800 },
-      { "op": "click", "name": "^Done$", "role": "button", "fixed": true },
-      { "op": "pause", "ms": 600 }
-    ] },
-    { "title": "7. Choosing which calendars Inklein reads", "steps": [
-      { "op": "click", "name": "^Your settings and look$", "role": "link", "fixed": true },
-      { "op": "pause", "ms": 900 },
-      { "op": "click", "name": "^Google$", "role": "link" },
-      { "op": "pause", "ms": 900 },
-      { "op": "say", "text": "In Settings, the calendar list permission lets Inklein show the student's calendars, so they can choose which ones it reads." },
-      { "op": "scrollto", "name": "^Calendars to include$" },
-      { "op": "point", "name": "^Calendars to include$" },
-      { "op": "pause", "ms": 800 },
-      { "op": "point", "name": "^Include ", "optional": true, "timeout": 3 },
-      { "op": "pause", "ms": 1200 }
-    ] },
-    { "title": "8. Reading calendar events (calendar.events.readonly)", "steps": [
-      { "op": "say", "only": "live", "text": "This is the student's Google Calendar. There's a soccer practice from 4 to 6 PM." },
-      { "op": "keys", "text": "ctrl+t", "only": "live" },
-      { "op": "goto", "text": "calendar.google.com/calendar/r/week", "only": "live" },
-      { "op": "wait", "name": "Soccer practice", "only": "live", "timeout": 40, "you": "Show the week with Soccer practice" },
-      { "op": "pause", "ms": 1200, "only": "live" },
-      { "op": "point", "name": "Soccer practice", "only": "live" },
-      { "op": "pause", "ms": 2000, "only": "live" },
-      { "op": "keys", "text": "ctrl+shift+tab", "only": "live" },
-      { "op": "pause", "ms": 700, "only": "live" },
-      { "op": "scroll", "amount": -3000 },
-      { "op": "click", "name": "^Calendar", "role": "link", "fixed": true },
-      { "op": "pause", "ms": 1500 },
-      { "op": "click", "name": "^Next week$", "role": "button", "unless": "Soccer practice", "optional": true },
-      { "op": "say", "text": "Inklein reads events with the calendar events read-only permission, so the same soccer practice shows in the student's plan." },
-      { "op": "scrollto", "name": "Soccer practice" },
-      { "op": "point", "name": "Soccer practice" },
-      { "op": "pause", "ms": 1500 }
-    ] },
-    { "title": "9. Planning study time around events", "steps": [
-      { "op": "click", "name": "^Add a task, note or folder$", "role": "button", "fixed": true },
-      { "op": "pause", "ms": 500 },
-      { "op": "click", "name": "^Task$", "role": "menuitem", "fixed": true },
-      { "op": "wait", "name": "^Add assignment$", "timeout": 10 },
-      { "op": "say", "text": "Say the student has a test to study for. Inklein finds free time for it before it's due." },
-      { "op": "click", "name": "^What is it\\?", "role": "edit" },
-      { "op": "type", "text": "Study for the unit test" },
-      { "op": "date", "name": "Due date", "days": 4 },
-      { "op": "pause", "ms": 500 },
-      { "op": "click", "name": "^Add$", "role": "button", "fixed": true, "last": true },
-      { "op": "pause", "ms": 1500 },
-      { "op": "scroll", "amount": -3000 },
-      { "op": "click", "name": "^Find study times", "role": "button" },
-      { "op": "pause", "ms": 700 },
-      { "op": "click", "name": "^Find times$", "role": "button", "optional": true, "timeout": 5 },
-      { "op": "pause", "ms": 1200 },
-      { "op": "say", "text": "Every suggested time avoids soccer practice and the student's other events. This is why Inklein needs to read events, and not only when the student is busy: it shows each event by name in the student's week." },
-      { "op": "scrollto", "name": "Soccer practice" },
-      { "op": "point", "name": "Soccer practice" },
-      { "op": "pause", "ms": 2500 },
-      { "op": "click", "name": "^Add all \\d+", "role": "button", "optional": true, "timeout": 4, "else": { "name": "^Add$", "role": "button" } },
-      { "op": "pause", "ms": 2500 }
-    ] },
-    { "title": "10. Writing only to Inklein's own calendar", "steps": [
-      { "op": "say", "text": "Finally, the student can send the plan to Google Calendar." },
-      { "op": "click", "name": "^Send to Google Calendar$", "role": "button" },
-      { "op": "wait", "name": "^Google Calendar updated", "timeout": 90 },
-      { "op": "pause", "ms": 1500 },
-      { "op": "keys", "text": "ctrl+tab", "only": "live" },
-      { "op": "pause", "ms": 500, "only": "live" },
-      { "op": "keys", "text": "ctrl+r", "only": "live" },
-      { "op": "wait", "name": "Inklein study plan", "timeout": 60, "only": "live", "you": "Show the Inklein study plan calendar" },
-      { "op": "pause", "ms": 1000, "only": "live" },
-      { "op": "say", "only": "live", "text": "The study times are in a separate calendar called Inklein study plan, which Inklein created. It uses the calendar app created permission, so it can't change the student's other calendars." },
-      { "op": "point", "name": "Inklein study plan", "only": "live" },
-      { "op": "pause", "ms": 3000, "only": "live" },
-      { "op": "keys", "text": "ctrl+shift+tab", "only": "live" },
-      { "op": "pause", "ms": 700 }
-    ] },
-    { "title": "11. Disconnecting Google", "steps": [
-      { "op": "scroll", "amount": -3000 },
-      { "op": "click", "name": "^Your settings and look$", "role": "link", "fixed": true },
-      { "op": "pause", "ms": 700 },
-      { "op": "click", "name": "^Google$", "role": "link" },
-      { "op": "say", "text": "The student can disconnect any part of Google at any time, or delete their account, which also removes Inklein's access. Thank you for reviewing Inklein." },
-      { "op": "scrollto", "name": "^Google Calendar$" },
-      { "op": "point", "name": "^Google Calendar$" },
-      { "op": "click", "name": "^Disconnect$", "role": "button", "nth": 1 },
-      { "op": "wait", "name": "^Disconnect Google Calendar\\?", "timeout": 10 },
-      { "op": "pause", "ms": 1200 },
-      { "op": "click", "name": "^Disconnect$", "role": "button", "fixed": true, "last": true },
-      { "op": "wait", "name": "^Not connected$", "timeout": 20 },
-      { "op": "point", "name": "^Not connected$" },
-      { "op": "pause", "ms": 3500 }
-    ] }
-  ]
+ "liveReady": false,
+ "scenes": [
+  {
+   "title": "1. Home page: what INKLEIN is",
+   "steps": [
+    {
+     "op": "goto",
+     "text": "inklein.app",
+     "only": "live"
+    },
+    {
+     "op": "goto",
+     "text": "inklein.app/demo/?empty&signedout&notips",
+     "only": "practice"
+    },
+    {
+     "op": "wait",
+     "name": "^Continue with Google",
+     "role": "button",
+     "timeout": 40
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "say",
+     "text": "This is Inklein, a study planner for high school students. It brings Google Classroom, class files and Google Calendar together in one place, so a student can see all of their work, grades and time."
+    },
+    {
+     "op": "point",
+     "name": "^Your assignments, grades and week",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "The home page tells visitors which Google data Inklein uses and why, before they sign in."
+    },
+    {
+     "op": "keys",
+     "text": "end"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scrollto",
+     "name": "^Your Google data$"
+    },
+    {
+     "op": "point",
+     "name": "^Your Google data$"
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "^Classroom",
+     "role": "any",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "click",
+     "name": "^Calendar",
+     "role": "any",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "It links to the privacy policy and states that Inklein follows Google's Limited Use rules."
+    },
+    {
+     "op": "point",
+     "name": "Limited Use requirements",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "keys",
+     "text": "home"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    }
+   ]
+  },
+  {
+   "title": "2. Signing in with Google",
+   "steps": [
+    {
+     "op": "say",
+     "text": "The student signs in with their Google account."
+    },
+    {
+     "op": "click",
+     "name": "^Continue with Google",
+     "role": "button"
+    },
+    {
+     "op": "wait",
+     "name": "^(Before you start|Welcome to Inklein)",
+     "timeout": 600,
+     "you": "Sign in to the test account"
+    },
+    {
+     "op": "pause",
+     "ms": 800
+    },
+    {
+     "op": "say",
+     "text": "New students read the terms and agree to them before anything else."
+    },
+    {
+     "op": "click",
+     "name": "^I understand, and I agree",
+     "role": "checkbox",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 500
+    },
+    {
+     "op": "click",
+     "name": "^Continue$",
+     "role": "button"
+    },
+    {
+     "op": "wait",
+     "name": "^Welcome to Inklein",
+     "timeout": 20,
+     "optional": true
+    },
+    {
+     "op": "pause",
+     "ms": 1000
+    },
+    {
+     "op": "click",
+     "name": "^Continue$",
+     "role": "button",
+     "unless": "^Connect Google$"
+    },
+    {
+     "op": "wait",
+     "name": "^Connect Google$",
+     "role": "button",
+     "timeout": 20
+    }
+   ]
+  },
+  {
+   "title": "3. Permissions explained before Google asks",
+   "steps": [
+    {
+     "op": "say",
+     "text": "Before Google asks for anything, Inklein explains each permission in plain words."
+    },
+    {
+     "op": "pause",
+     "ms": 600
+    },
+    {
+     "op": "point",
+     "name": "^Reads your classes, assignments"
+    },
+    {
+     "op": "say",
+     "text": "Classroom is read-only. Inklein can't post, turn in work or see classmates."
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "point",
+     "name": "^Opens only the class files",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "say",
+     "text": "Class files are read-only too, and only for setting up grading and due dates."
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "point",
+     "name": "^Reads your events so"
+    },
+    {
+     "op": "say",
+     "text": "Calendar events are read so study time fits around them. Inklein writes only to one calendar of its own."
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "click",
+     "name": "^Connect Google$",
+     "role": "button"
+    }
+   ]
+  },
+  {
+   "title": "4. Google's permission screen and client ID",
+   "steps": [
+    {
+     "op": "wait",
+     "name": "wants (additional )?access|Select what .+ can access",
+     "timeout": 600,
+     "you": "Pick the test account if Google asks",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 1200,
+     "only": "live"
+    },
+    {
+     "op": "say",
+     "text": "This is Google's permission screen for Inklein, in English. The address bar shows Inklein's client ID.",
+     "only": "live"
+    },
+    {
+     "op": "clientid",
+     "only": "live"
+    },
+    {
+     "op": "say",
+     "text": "The screen names the app and lists every permission it asks for. The student checks each box and allows them.",
+     "only": "live"
+    },
+    {
+     "op": "wait",
+     "name": "^(Setting up Inklein|Almost there|Everything's in)",
+     "timeout": 900,
+     "you": "Tick every box and press Continue or Allow"
+    }
+   ]
+  },
+  {
+   "title": "5. Importing classes, assignments and grades",
+   "steps": [
+    {
+     "op": "say",
+     "text": "Inklein now brings in the student's classes, assignments, grades and class files. Each part lights up as it arrives, with the real count."
+    },
+    {
+     "op": "point",
+     "name": "^How each class is graded$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "point",
+     "name": "^Course documents$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "wait",
+     "name": "^Continue$",
+     "role": "button",
+     "enabled": true,
+     "timeout": 400
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "click",
+     "name": "^Continue$",
+     "role": "button"
+    },
+    {
+     "op": "wait",
+     "name": "^You're set",
+     "timeout": 15
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^Skip the tour$",
+     "role": "button"
+    },
+    {
+     "op": "wait",
+     "name": "^Today",
+     "role": "link",
+     "timeout": 20
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    }
+   ]
+  },
+  {
+   "title": "6. Grading set up from a class file",
+   "steps": [
+    {
+     "op": "goto",
+     "text": "inklein.app/demo/?agreed&notips",
+     "only": "practice"
+    },
+    {
+     "op": "pause",
+     "ms": 2500,
+     "only": "practice"
+    },
+    {
+     "op": "click",
+     "name": "^Grades",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "The Grades page lists every class, and says where Inklein got the grading rules for each one."
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scroll",
+     "amount": 300
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "scroll",
+     "amount": -300
+    },
+    {
+     "op": "click",
+     "name": "From (?!Google Classroom)|department standards",
+     "role": "link",
+     "timeout": 60
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "In this class, the teacher's own document set how the grade is worked out."
+    },
+    {
+     "op": "click",
+     "name": "^(From (?!Google Classroom)|.*department standards)",
+     "role": "button"
+    },
+    {
+     "op": "wait",
+     "name": "course documents$",
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Here is every document Inklein found for this class in Classroom, and what it took from each one: grading weights and homework dates. It never changes the files."
+    },
+    {
+     "op": "point",
+     "name": "^How it's graded$"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scrollto",
+     "name": "^Documents$"
+    },
+    {
+     "op": "point",
+     "name": "^Documents$"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "click",
+     "name": "^Done$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    }
+   ]
+  },
+  {
+   "title": "7. Choosing which calendars are read",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Your settings and look$",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "name": "^Google$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "say",
+     "text": "In Settings, Google page, each connection says exactly what it reads."
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "point",
+     "name": "^Google Classroom$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "point",
+     "name": "^Google Calendar$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "say",
+     "text": "With the calendar list permission, Inklein shows the student's calendars so they can choose which ones it reads."
+    },
+    {
+     "op": "scrollto",
+     "name": "^Calendars to include$"
+    },
+    {
+     "op": "point",
+     "name": "^Calendars to include$"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "point",
+     "name": "^Include ",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2000
+    }
+   ]
+  },
+  {
+   "title": "8. Calendar events in the planner (calendar.events.readonly)",
+   "steps": [
+    {
+     "op": "say",
+     "text": "This is the student's Google Calendar, with a soccer practice from 4 to 6 PM.",
+     "only": "live"
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+t",
+     "only": "live"
+    },
+    {
+     "op": "goto",
+     "text": "calendar.google.com/calendar/r/week",
+     "only": "live"
+    },
+    {
+     "op": "wait",
+     "name": "Soccer practice",
+     "timeout": 40,
+     "you": "Show the week with Soccer practice",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 1200,
+     "only": "live"
+    },
+    {
+     "op": "point",
+     "name": "Soccer practice",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 2500,
+     "only": "live"
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+shift+tab",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 700,
+     "only": "live"
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "click",
+     "name": "^Calendar",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^Next week$",
+     "role": "button",
+     "unless": "Soccer practice",
+     "optional": true
+    },
+    {
+     "op": "say",
+     "text": "Inklein reads events with the calendar events read-only permission, so the same soccer practice shows in the student's week, next to their school work."
+    },
+    {
+     "op": "scrollto",
+     "name": "Soccer practice"
+    },
+    {
+     "op": "point",
+     "name": "Soccer practice"
+    },
+    {
+     "op": "pause",
+     "ms": 3000
+    }
+   ]
+  },
+  {
+   "title": "9. Study time that avoids events",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Add a task, note or folder$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 500
+    },
+    {
+     "op": "click",
+     "name": "^Task$",
+     "role": "menuitem",
+     "fixed": true
+    },
+    {
+     "op": "wait",
+     "name": "^Add assignment$",
+     "timeout": 10
+    },
+    {
+     "op": "say",
+     "text": "The student adds a test to study for."
+    },
+    {
+     "op": "click",
+     "name": "^What is it\\?",
+     "role": "edit"
+    },
+    {
+     "op": "type",
+     "text": "Study for the unit test"
+    },
+    {
+     "op": "date",
+     "name": "Due date",
+     "days": 4
+    },
+    {
+     "op": "pause",
+     "ms": 500
+    },
+    {
+     "op": "click",
+     "name": "^Add$",
+     "role": "button",
+     "fixed": true,
+     "last": true
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "click",
+     "name": "^Find study times",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "name": "^Find times$",
+     "role": "button",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Inklein suggests study times before each deadline. Every one avoids soccer practice and the student's other events."
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scrollto",
+     "name": "Soccer practice"
+    },
+    {
+     "op": "point",
+     "name": "Soccer practice"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "This is why Inklein needs to read events. Knowing only when the student is busy isn't enough, because the student sees each event by name in the plan and can choose what to work around."
+    },
+    {
+     "op": "pause",
+     "ms": 3000
+    },
+    {
+     "op": "click",
+     "name": "^Add all \\d+",
+     "role": "button",
+     "optional": true,
+     "timeout": 4,
+     "else": {
+      "name": "^Add$",
+      "role": "button"
+     }
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    }
+   ]
+  },
+  {
+   "title": "10. Sending the plan to INKLEIN's own calendar",
+   "steps": [
+    {
+     "op": "say",
+     "text": "The student can send the plan to Google Calendar."
+    },
+    {
+     "op": "click",
+     "name": "^Send to Google Calendar$",
+     "role": "button"
+    },
+    {
+     "op": "wait",
+     "name": "^Google Calendar updated",
+     "timeout": 90
+    },
+    {
+     "op": "pause",
+     "ms": 2000
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+tab",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 500,
+     "only": "live"
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+r",
+     "only": "live"
+    },
+    {
+     "op": "wait",
+     "name": "Inklein study plan",
+     "timeout": 60,
+     "you": "Show the Inklein study plan calendar",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 1000,
+     "only": "live"
+    },
+    {
+     "op": "say",
+     "text": "The study times are in a separate calendar called Inklein study plan, which Inklein created. With the calendar app created permission, it can't change any other calendar.",
+     "only": "live"
+    },
+    {
+     "op": "point",
+     "name": "Inklein study plan",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 3500,
+     "only": "live"
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+shift+tab",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    }
+   ]
+  },
+  {
+   "title": "11. Today: the daily list",
+   "steps": [
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "click",
+     "name": "^Today",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Now the rest of the app. Today lists everything to do, from every class, with how long each thing should take and how much it counts."
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scroll",
+     "amount": 450
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scroll",
+     "amount": 450
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "scroll",
+     "amount": -900
+    },
+    {
+     "op": "say",
+     "text": "The filters show only tests, missing work, or the student's own tasks."
+    },
+    {
+     "op": "click",
+     "name": "^Tests$",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^All$",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "say",
+     "text": "Checking something off moves it to done, and it can be undone."
+    },
+    {
+     "op": "click",
+     "name": "^Mark done: ",
+     "role": "checkbox"
+    },
+    {
+     "op": "pause",
+     "ms": 1600
+    },
+    {
+     "op": "click",
+     "name": "^Undo$",
+     "role": "button",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Opening an assignment shows its details, its due date from Classroom, and the plan for it."
+    },
+    {
+     "op": "click",
+     "name": "\\. Edit$",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "keys",
+     "text": "esc"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    }
+   ]
+  },
+  {
+   "title": "12. Spreading out the week",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Calendar",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "say",
+     "text": "When one day is too full, Inklein can spread the work out. It changes only the student's plan. The due dates stay the same."
+    },
+    {
+     "op": "click",
+     "name": "^Spread out my work",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "click",
+     "name": "^Spread out my work",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    }
+   ]
+  },
+  {
+   "title": "13. A class page and what-if grades",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Grades",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "say",
+     "text": "Each class has its own page with the current grade, how close it is to the next one, and every score."
+    },
+    {
+     "op": "click",
+     "name": "From Google Classroom|Total points",
+     "role": "link",
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "scrollto",
+     "name": "^Every grade"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "What if shows how a future score would change the grade."
+    },
+    {
+     "op": "scrollto",
+     "name": "^What if$"
+    },
+    {
+     "op": "point",
+     "name": "^What if$"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "name": "^Slide a score$",
+     "role": "slider",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 3000
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    }
+   ]
+  },
+  {
+   "title": "14. Insights",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Insights",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1800
+    },
+    {
+     "op": "say",
+     "text": "Insights shows grades over time, what would help most, and how heavy the coming weeks are."
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "scrollto",
+     "name": "^What would help most$"
+    },
+    {
+     "op": "point",
+     "name": "^What would help most$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "scrollto",
+     "name": "^Workload$"
+    },
+    {
+     "op": "point",
+     "name": "^Workload$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    }
+   ]
+  },
+  {
+   "title": "15. Notes, search and updates",
+   "steps": [
+    {
+     "op": "say",
+     "text": "Students can keep quick notes beside their work."
+    },
+    {
+     "op": "click",
+     "name": "^Notes$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "^New note$",
+     "role": "edit",
+     "fixed": true
+    },
+    {
+     "op": "type",
+     "text": "Ask about the lab report on Monday"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "name": "^Done$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1800
+    },
+    {
+     "op": "click",
+     "name": "^Close Notes$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "say",
+     "text": "Search finds any assignment, note, class or folder."
+    },
+    {
+     "op": "click",
+     "name": "^Search$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 500
+    },
+    {
+     "op": "type",
+     "text": "test"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "keys",
+     "text": "esc"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "say",
+     "text": "Updates lists what changed: new work, moved due dates and new grades."
+    },
+    {
+     "op": "click",
+     "name": "^Updates",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 3000
+    },
+    {
+     "op": "click",
+     "name": "^Close$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    }
+   ]
+  },
+  {
+   "title": "16. Settings",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Your settings and look$",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "say",
+     "text": "In Settings, students can change how Inklein looks."
+    },
+    {
+     "op": "click",
+     "name": "^Glass",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 2200
+    },
+    {
+     "op": "click",
+     "name": "^Dark$",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 2200
+    },
+    {
+     "op": "click",
+     "name": "^Match device$",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "name": "^Today Bold",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "They can also rename classes and set grading periods, choose the hours they study, and pick which updates they get."
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "click",
+     "name": "^Classes$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 2200
+    },
+    {
+     "op": "click",
+     "name": "^Study hours$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 2200
+    },
+    {
+     "op": "click",
+     "name": "^Notifications$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 2200
+    },
+    {
+     "op": "say",
+     "text": "Help lets them report a problem or email support."
+    },
+    {
+     "op": "click",
+     "name": "^Help$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    }
+   ]
+  },
+  {
+   "title": "17. Controlling and deleting data",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Privacy and terms$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "say",
+     "text": "Students can download everything Inklein stores about them, or delete their account. Deleting removes all their data and revokes Inklein's Google access."
+    },
+    {
+     "op": "scrollto",
+     "name": "^Download your data$"
+    },
+    {
+     "op": "point",
+     "name": "^Download your data$"
+    },
+    {
+     "op": "pause",
+     "ms": 1800
+    },
+    {
+     "op": "scrollto",
+     "name": "^Delete account$"
+    },
+    {
+     "op": "point",
+     "name": "^Delete account$"
+    },
+    {
+     "op": "pause",
+     "ms": 3000
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "click",
+     "name": "^Google$",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 800
+    },
+    {
+     "op": "say",
+     "text": "They can also disconnect any one part of Google at any time. Here, Calendar is disconnected and Inklein can no longer read it."
+    },
+    {
+     "op": "scrollto",
+     "name": "^Google Calendar$"
+    },
+    {
+     "op": "click",
+     "name": "^Disconnect$",
+     "role": "button",
+     "nth": 1
+    },
+    {
+     "op": "wait",
+     "name": "^Disconnect Google Calendar\\?",
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "^Disconnect$",
+     "role": "button",
+     "fixed": true,
+     "last": true
+    },
+    {
+     "op": "wait",
+     "name": "^Not connected$",
+     "timeout": 20
+    },
+    {
+     "op": "point",
+     "name": "^Not connected$"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Thank you for reviewing Inklein."
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    }
+   ]
+  }
+ ]
 }

@@ -9,22 +9,34 @@ jobs:
   practice:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { part: ['1 5','6 10','11 14','15 17'] } }
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { $_ }
           $chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          $a,$b = '${{ matrix.part }}'.Split(' ')
+          $url = if ($a -eq '1') { 'https://inklein.app/privacy.html' } else { 'https://inklein.app/demo/?agreed&notips' }
           (Get-Item $chrome).VersionInfo.ProductVersion
-          Start-Process $chrome '--no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof https://inklein.app/privacy.html'
+          Start-Process $chrome "--no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof $url"
           Start-Sleep 8
           Start-Process powershell '-NoProfile -ExecutionPolicy Bypass -File demo-video\shots.ps1 C:\shots 420'
-          powershell -NoProfile -STA -ExecutionPolicy Bypass -File demo-video\inklein-demo.ps1 -Auto -Practice
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File demo-video\inklein-demo.ps1 -Auto -Practice -From $a -To $b
           $code = $LASTEXITCODE
           Start-Sleep 2
           Copy-Item 'demo-video\last run.txt','demo-video\captions.srt' C:\shots -ErrorAction SilentlyContinue
           Get-Content 'demo-video\last run.txt' -ErrorAction SilentlyContinue
           exit $code
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: shots, path: 'C:\shots' }
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $f = @(Get-ChildItem C:\shots\*.jpg); $n = 20; $k = [Math]::Max(1, [Math]::Floor($f.Count / ($n * 2)))
+          $f = @(for ($i = 0; $i -lt $f.Count; $i += $k) { $f[$i] })
+          for ($s = 0; $s -lt $f.Count; $s += $n) {
+            $m = New-Object System.Drawing.Bitmap 1920,1350; $g = [System.Drawing.Graphics]::FromImage($m)
+            for ($j = 0; $j -lt $n -and $s + $j -lt $f.Count; $j++) { try { $q = [System.Drawing.Image]::FromFile($f[$s + $j].FullName); $g.DrawImage($q, ($j % 4) * 480, [Math]::Floor($j / 4) * 270, 480, 270); $q.Dispose() } catch {} }
+            $ms = New-Object IO.MemoryStream; $m.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $b = [Convert]::ToBase64String($ms.ToArray()); Write-Host "IMGSTART"; for ($c = 0; $c -lt $b.Length; $c += 4000) { Write-Host ("IMG:" + $b.Substring($c, [Math]::Min(4000, $b.Length - $c))) }
+          }

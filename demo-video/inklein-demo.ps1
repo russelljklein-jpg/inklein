@@ -113,7 +113,7 @@ public static class Demo {
       switch (k) {
         case "ctrl": vks.Add(0x11); break; case "shift": vks.Add(0x10); break; case "tab": vks.Add(0x09); break;
         case "enter": vks.Add(0x0D); break; case "esc": vks.Add(0x1B); break; case "home": vks.Add(0x24); break;
-        case "right": vks.Add(0x27); break; default: vks.Add((int)char.ToUpper(k[0])); break;
+        case "end": vks.Add(0x23); break; case "right": vks.Add(0x27); break; default: vks.Add((int)char.ToUpper(k[0])); break;
       }
     }
     foreach (int v in vks) { Key(v, true); Thread.Sleep(12); }
@@ -133,10 +133,11 @@ public static class Demo {
 [Demo]::Init()
 $A = [System.Windows.Automation.AutomationElement]
 $CT = [System.Windows.Automation.ControlType]
-$ROLES = @{ button = @($CT::Button); link = @($CT::Hyperlink); checkbox = @($CT::CheckBox); edit = @($CT::Edit); menuitem = @($CT::MenuItem, $CT::Button); item = @($CT::ListItem, $CT::DataItem) }
+$ROLES = @{ button = @($CT::Button); link = @($CT::Hyperlink); checkbox = @($CT::CheckBox); edit = @($CT::Edit); menuitem = @($CT::MenuItem, $CT::Button); item = @($CT::ListItem, $CT::DataItem); slider = @($CT::Slider) }
 $script:log = New-Object System.Collections.ArrayList
 $script:says = New-Object System.Collections.ArrayList
 $script:cuts = New-Object System.Collections.ArrayList
+$script:chaps = New-Object System.Collections.ArrayList
 $script:clock = $null
 $script:sayUntil = 0
 
@@ -150,7 +151,7 @@ function Matches($s) {
   foreach ($p in $A::NameProperty, $A::BoundingRectangleProperty, $A::IsEnabledProperty, [System.Windows.Automation.ValuePattern]::ValueProperty) { $cr.Add($p) }
   $cr.TreeFilter = [System.Windows.Automation.Automation]::RawViewCondition
   $cond = [System.Windows.Automation.Condition]::TrueCondition
-  if ($s.role) {
+  if ($s.role -and $s.role -ne 'any') {
     $cs = @($ROLES[$s.role] | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $_) })
     if ($cs.Count -eq 1) { $cond = $cs[0] } else { $cond = New-Object System.Windows.Automation.OrCondition([System.Windows.Automation.Condition[]]$cs) }
   }
@@ -291,13 +292,14 @@ function Run($s) {
   }
 }
 function Play($scenes, [bool]$practice) {
-  $script:log.Clear(); $script:says.Clear(); $script:cuts.Clear(); $script:sayUntil = 0
+  $script:log.Clear(); $script:says.Clear(); $script:cuts.Clear(); $script:chaps.Clear(); $script:sayUntil = 0
   [Demo]::Front($script:win); [Demo]::Wait(600)
   $script:clock = [Diagnostics.Stopwatch]::StartNew()
   $result = 'Finished.'
   try {
     foreach ($sc in $scenes) {
       Note $sc.title
+      [void]$script:chaps.Add(@((Now), ($sc.title -replace '^\d+\. ', '')))
       foreach ($s in $sc.steps) {
         if ($s.only -eq 'live' -and $practice) { continue }
         if ($s.only -eq 'practice' -and -not $practice) { continue }
@@ -321,6 +323,8 @@ function Save($result) {
   $o = @('INKLEIN demo: what happened, and when to speak. Times start when the first click happens.', '', 'WHAT TO SAY')
   $srt = @(); $i = 0
   foreach ($l in $script:says) { $i++; $o += (Stamp $l[0]) + '  ' + $l[2]; $srt += "$i", ((Srt $l[0]) + ' --> ' + (Srt $l[1])), $l[2], '' }
+  $o += '', 'CHAPTERS FOR THE YOUTUBE DESCRIPTION (if you cut anything out, fix the times)'
+  foreach ($l in $script:chaps) { $o += (Stamp $l[0]) + ' ' + $l[1] }
   $o += '', 'WAITING YOU CAN CUT OUT'
   foreach ($c in $script:cuts) { $o += (Stamp $c[0]) + ' to ' + (Stamp $c[1]) + '  ' + $c[2] }
   $o += '', 'LOG'; $o += $script:log
@@ -346,7 +350,10 @@ $p.FlowDirection = 'TopDown'; $p.AutoSize = $true; $p.WrapContents = $false; $p.
 function Lab($t) { $l = New-Object System.Windows.Forms.Label; $l.Text = $t; $l.AutoSize = $true; $l.MaximumSize = New-Object System.Drawing.Size(460, 0); $l.Margin = New-Object System.Windows.Forms.Padding(3, 3, 3, 8); $p.Controls.Add($l); $l }
 function Drop($items) { $c = New-Object System.Windows.Forms.ComboBox; $c.DropDownStyle = 'DropDownList'; $c.Width = 440; $c.Margin = New-Object System.Windows.Forms.Padding(3, 0, 3, 10); foreach ($i in $items) { [void]$c.Items.Add($i) }; $c.SelectedIndex = 0; $p.Controls.Add($c); $c }
 $which = Lab ''
-$mode = Drop @('Practice on the sample site (changes nothing real)', 'Real demo on inklein.app')
+$modes = @('Practice on the sample site (changes nothing real)')
+if ($plan.liveReady) { $modes += 'Real demo on inklein.app' }
+$mode = Drop $modes
+if (-not $plan.liveReady) { [void](Lab 'The real demo turns on once automatic file reading is live on inklein.app.') }
 [void](Lab 'Start from')
 $start = Drop @($plan.scenes | ForEach-Object { $_.title })
 [void](Lab 'Speed')
