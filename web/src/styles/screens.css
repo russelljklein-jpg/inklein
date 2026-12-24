@@ -205,6 +205,7 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
 .cut text { fill: var(--ink-3); font-size: 11px; }
 .cut .cl { fill: var(--ink-2); font-weight: 700; }
 .cut.major .cl { fill: var(--ink); }
+.chart .low { fill: var(--ink); opacity: .035; }
 .scrub { stroke: var(--ink-2); stroke-width: 1px; pointer-events: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
 .legend > span { display: inline-flex; align-items: center; gap: 6px; }
