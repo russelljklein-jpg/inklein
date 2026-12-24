@@ -17,12 +17,19 @@ import { Callout } from '../ui/kit';
 const BASE = import.meta.env.BASE_URL;
 const MEDIA = BASE + 'media/home/';
 
-// Four things Inklein does, each shown on a real phone screen from the demo (web/public/media/home).
-const FEATURES: { title: string; line: string; img: string }[] = [
-  { title: 'Every assignment, already there', line: 'Pulled in from Classroom on its own, with what each one is worth.', img: 'phone-today.webp' },
-  { title: 'Your week, planned', line: 'Deadlines, events and study time in one calendar.', img: 'phone-calendar.webp' },
-  { title: 'Grades with the math', line: 'Every class worked out the way your teacher grades.', img: 'phone-grades.webp' },
-  { title: 'See what’s moving', line: 'How each grade changed, and what would help most.', img: 'phone-insights.webp' },
+// Four things Inklein does, told as a scroll story. Each has a real screen from the demo (web/public/media/home,
+// screen-* scrolls inside the phone, tabs-* is the tab bar that stays put), a colour, a fact, and two updates that pop
+// out around the phone. Decoration apart from the words.
+type Feature = { key: string; icon: string; label: string; title: string; line: string; fact: string; tone: string; pops: [string, string][] };
+const FEATURES: Feature[] = [
+  { key: 'today', icon: 'list', label: 'Today', title: 'Every assignment. Already there.', line: 'Classroom work lands on its own, with what each piece is worth and how long it takes.', fact: '0 things to type in', tone: '#9e1631',
+    pops: [['+3 new from Classroom', 'Just now'], ['Reading questions', 'Due tonight · 6.2% of grade']] },
+  { key: 'calendar', icon: 'calendar', label: 'Calendar', title: 'Your whole week. One calendar.', line: 'Deadlines, practice and study time side by side, so nothing collides.', fact: '1 calendar instead of 4', tone: '#2f62c8',
+    pops: [['Soccer practice', '4 PM · from Google Calendar'], ['Study time added', '6 to 7 PM, before the test']] },
+  { key: 'grades', icon: 'grades', label: 'Grades', title: 'Every grade. With the math.', line: 'Worked out the way each teacher actually grades, weights and all.', fact: '3.57 GPA, always current', tone: '#2f7d4f',
+    pops: [['Spanish II ▲ 2.2%', 'This week · now an A'], ['Chemistry A−', '91.5% · standards-based']] },
+  { key: 'insights', icon: 'insights', label: 'Insights', title: 'Know what matters next.', line: 'See how each grade moved and the one thing that would help most.', fact: '1 missing, 11 points at stake', tone: '#7a4fc4',
+    pops: [['US History: 1 missing', 'Worth 11.3 points'], ['Studio Art', 'Right at the A− cutoff']] },
 ];
 
 // The little updates that float around the phone in the hero. Decoration only.
@@ -100,6 +107,15 @@ function Film() {
   );
 }
 
+/** A phone frame: a dark body with a lit edge, a screen with matching rounded corners, and the island. */
+function Device({ children, class: cls }: { children: ComponentChildren; class?: string }) {
+  return (
+    <div class={'lp-device' + (cls ? ' ' + cls : '')}>
+      <div class="lp-device-screen">{children}<i class="lp-device-island" /></div>
+    </div>
+  );
+}
+
 /** The phone in the hero: the real Today screen with a few updates floating around it. Decoration only. */
 function Phone() {
   return (
@@ -110,43 +126,84 @@ function Phone() {
           <span><b>{c.title}</b><span>{c.sub}</span></span>
         </div>
       ))}
-      <div class="lp-phone"><img src={MEDIA + 'phone-today.webp'} width={390} height={844} alt="" /></div>
+      <Device class="lp-phone"><img src={MEDIA + 'phone-today.webp'} width={390} height={844} alt="" /></Device>
     </div>
   );
 }
 
 /**
- * The features as a scroll story: the phone stays put while the text scrolls past it, and its screen changes to match
- * the feature in the middle of the window. On phones each feature carries its own screen instead.
+ * The features as a scroll story. The phone stays pinned while the words scroll past; the feature in the middle of the
+ * window decides the screen, the colour and the updates that pop out, and how far you are through it scrolls the
+ * screen inside the phone. On computers the words sit beside the phone; on phones they slide up over its lower half.
  */
 function Story() {
   const [i, setI] = useState(0);
-  const refs = useRef<(HTMLElement | null)[]>([]);
+  const root = useRef<HTMLDivElement>(null);
+  const steps = useRef<(HTMLElement | null)[]>([]);
   useEffect(() => {
-    if (typeof IntersectionObserver !== 'function') return;
-    const io = new IntersectionObserver(es => {
-      for (const e of es) if (e.isIntersecting) setI(Number((e.target as HTMLElement).dataset.n));
-    }, { rootMargin: '-45% 0px -45% 0px' });
-    refs.current.forEach(el => el && io.observe(el));
-    return () => io.disconnect();
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const mid = innerHeight / 2;
+      let at = 0, p = 0;
+      steps.current.forEach((el, n) => {
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        if (r.top <= mid) { at = n; p = Math.min(1, Math.max(0, (mid - r.top) / r.height)); }
+      });
+      setI(at);
+      const st = root.current?.style;
+      if (st) {
+        // One continuous number for the whole story (feature + how far through it), so the phone's motion never jumps
+        // between features: it swings side to side, leans, bobs and breathes as you scroll.
+        const t = at + p, s1 = Math.sin(t * Math.PI), c1 = Math.cos(t * Math.PI);
+        st.setProperty('--p', p.toFixed(3));
+        st.setProperty('--ry', (s1 * 16).toFixed(2) + 'deg');
+        st.setProperty('--rz', (c1 * -4).toFixed(2) + 'deg');
+        st.setProperty('--rx', (Math.sin(t * Math.PI * 2) * 5).toFixed(2) + 'deg');
+        st.setProperty('--ty', (Math.sin(t * Math.PI * 2) * -22).toFixed(1) + 'px');
+        st.setProperty('--tx', (s1 * -18).toFixed(1) + 'px');
+        st.setProperty('--sc', (1 + 0.05 * s1 * s1).toFixed(3));
+      }
+    };
+    const on = () => { if (!raf) raf = requestAnimationFrame(measure); };
+    measure();
+    addEventListener('scroll', on, { passive: true }); addEventListener('resize', on);
+    return () => { removeEventListener('scroll', on); removeEventListener('resize', on); cancelAnimationFrame(raf); };
   }, []);
+  const f = FEATURES[i];
   return (
-    <div class="lp-story">
+    <div class="lp-story" ref={root} style={{ '--tone': f.tone } as any} data-at={f.key}>
+      <div class="lp-story-stage" aria-hidden="true">
+        <div class="lp-story-glow" />
+        <div class="lp-story-rig">
+          <Device class="lp-story-phone">
+            {FEATURES.map((g, n) => (
+              <div key={g.key} class={'lp-story-screen' + (n === i ? ' on' : n < i ? ' past' : '')}>
+                <img class="lp-story-scroll" src={MEDIA + 'screen-' + g.key + '.webp'} width={390} height={1350} loading="lazy" alt="" />
+                <img class="lp-story-tabs" src={MEDIA + 'tabs-' + g.key + '.webp'} width={390} height={65} loading="lazy" alt="" />
+              </div>
+            ))}
+          </Device>
+          {FEATURES.map((g, n) => g.pops.map(([t, sub], k) => (
+            <div key={g.key + k} class={'lp-pop p' + k + (n === i ? ' on' : '')} style={{ '--c': g.tone } as any}>
+              <i /><span><b>{t}</b><span>{sub}</span></span>
+            </div>
+          )))}
+        </div>
+        <div class="lp-story-dots">{FEATURES.map((g, n) => <i key={g.key} class={n === i ? 'on' : ''} />)}</div>
+      </div>
       <div class="lp-story-text">
-        {FEATURES.map((f, n) => (
-          <article key={f.title} data-n={n} ref={el => { refs.current[n] = el; }} class={'lp-story-step' + (n === i ? ' on' : '')}>
-            <span class="lp-story-n">{String(n + 1).padStart(2, '0')}</span>
-            <h3>{f.title}</h3>
-            <p>{f.line}</p>
-            <div class="lp-story-inline" aria-hidden="true"><img src={MEDIA + f.img} width={390} height={844} loading="lazy" alt="" /></div>
+        {FEATURES.map((g, n) => (
+          <article key={g.key} ref={el => { steps.current[n] = el; }} class={'lp-story-step' + (n === i ? ' on' : '')} style={{ '--c': g.tone } as any}>
+            <div class="lp-story-card">
+              <span class="lp-story-label"><Icon name={g.icon} />{g.label}<em>{String(n + 1).padStart(2, '0')} / 0{FEATURES.length}</em></span>
+              <h3>{g.title.split(' ').flatMap((w, k) => [k ? ' ' : '', <span key={k} style={{ '--k': k } as any}>{w}</span>])}</h3>
+              <p>{g.line}</p>
+              <b class="lp-story-fact">{g.fact}</b>
+            </div>
           </article>
         ))}
-      </div>
-      <div class="lp-story-stage" aria-hidden="true">
-        <div class="lp-story-phone">
-          {FEATURES.map((f, n) => <img key={f.img} src={MEDIA + f.img} width={390} height={844} loading="lazy" alt="" class={n === i ? 'on' : n < i ? 'past' : ''} />)}
-        </div>
-        <div class="lp-story-dots">{FEATURES.map((f, n) => <i key={f.img} class={n === i ? 'on' : ''} />)}</div>
       </div>
     </div>
   );
@@ -188,10 +245,10 @@ export function Landing() {
           <Phone />
         </section>
 
-        <Reveal as="section" class="lp-features" aria-labelledby="lp-features-h">
+        <section class="lp-features" aria-labelledby="lp-features-h">
           <h2 id="lp-features-h" class="lp-h2">One app for the whole semester.</h2>
           <Story />
-        </Reveal>
+        </section>
 
         <section class="lp-film" id="film" aria-labelledby="lp-film-h">
           <h2 id="lp-film-h" class="lp-h2">See it in 55 seconds.</h2>
