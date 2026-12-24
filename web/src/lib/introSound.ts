@@ -59,6 +59,21 @@ function bell(ctx: Ctx, o: AudioNode, t: number) {
   });
   snap(ctx, o, t, .6);
 }
+/** A drop landing: a quick rising "plip" with a little splash. */
+function drip(ctx: Ctx, o: AudioNode, t: number) {
+  const osc = ctx.createOscillator(); osc.type = 'sine';
+  osc.frequency.setValueAtTime(380, t); osc.frequency.exponentialRampToValueAtTime(1500, t + .06);
+  const g = ctx.createGain(); g.gain.setValueAtTime(.55, t); g.gain.exponentialRampToValueAtTime(0.0001, t + .14);
+  osc.connect(g).connect(o); osc.start(t); osc.stop(t + .16);
+  snap(ctx, o, t, .45);
+}
+/** A pen scratching across paper. */
+function scratch(ctx: Ctx, o: AudioNode, t: number) {
+  const s = ctx.createBufferSource(); s.buffer = noise(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3200 + Math.random() * 1500; f.Q.value = 3;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.09, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + .05);
+  s.connect(f).connect(g).connect(o); s.start(t, Math.random()); s.stop(t + .06);
+}
 /** A clock tick. */
 function tick(ctx: Ctx, o: AudioNode, t: number) {
   const osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.value = 2200;
@@ -78,6 +93,12 @@ export function schedule(kind: string, ctx: Ctx, dest: AudioNode, t0: number) {
     for (let k = 0; k < 8; k++) tick(ctx, o, t0 + .1 + k * .175);
     bell(ctx, o, t0 + 1.43);
     whoosh(ctx, o, t0 + 1.95, .8, 500, 3000, .25);
+  } else if (kind === 'ink') {
+    whoosh(ctx, o, t0, .6, 1800, 500, .12);
+    drip(ctx, o, t0 + .58);
+    for (let k = 0; k < 14; k++) scratch(ctx, o, t0 + .75 + k * .055);
+    whoosh(ctx, o, t0 + 1.5, .9, 200, 1400, .3);
+    chime(ctx, o, t0 + 1.95, 698, .26, 1.8);
   } else {
     chime(ctx, o, t0 + .15, 659, .32, 1.4);
     whoosh(ctx, o, t0 + 1.15, .9, 400, 2800, .25);
