@@ -427,3 +427,14 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 @keyframes ink-word { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
 @keyframes ink-logo-out { to { opacity: 0; transform: translateY(-20px); } }
 @media (max-aspect-ratio: 1/1) { .ink-svg { transform: scale(1.75); } }
+
+/* Fly-through (views/intros.tsx FlyThrough). */
+.fly { background: radial-gradient(circle at 50% 50%, #b81d3e 0%, #8c1229 45%, #5a0a1b 100%); perspective: 900px; overflow: hidden; animation: ink-away .45s ease 2.5s both; }
+.fly-world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; animation: fly-go 2.2s cubic-bezier(.45, 0, .3, 1) both; }
+@keyframes fly-go { from { transform: translateZ(-300px); } to { transform: translateZ(6500px); } }
+.fly-item { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+.fly-item .pp { box-shadow: 0 14px 34px rgba(30, 0, 8, .45); }
+.fly .lp-intro-word { animation: fly-word .7s cubic-bezier(.2, .9, .25, 1.15) 1.45s both; }
+@keyframes fly-word { from { opacity: 0; transform: scale(.35); filter: blur(10px); } }
+.fly-logo { animation: fly-logo-out .45s cubic-bezier(.5, 0, .75, 0) 2.4s both; }
+@keyframes fly-logo-out { to { opacity: 0; transform: scale(1.6); filter: blur(8px); } }
