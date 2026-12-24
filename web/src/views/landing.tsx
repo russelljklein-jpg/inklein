@@ -10,7 +10,8 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
-import { Mark, Wordmark } from '../ui/brand';
+import { Wordmark } from '../ui/brand';
+import { INTROS, type IntroName } from './intros';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
@@ -257,37 +258,29 @@ function Scene({ k }: { k: string }) {
 const Story = Chapters;
 
 /**
- * The opening: once per visit, the page starts on maroon. The mark builds itself, the wordmark slides out beside it,
- * then three maroon bands lift away one after another and the hero arrives behind them, piece by piece. Any tap, click
- * or key skips it; with reduced motion it never plays.
+ * The opening (views/intros.tsx): once per visit, then the hero arrives piece by piece. /?intro=<name> plays one of the
+ * options being tried, every time. Any tap, click or key skips it; with reduced motion it never plays.
  */
 const INTRO_KEY = 'inklein.homeIntro';
 function useIntro() {
-  const [on] = useState(() => {
+  const [kind] = useState<IntroName | null>(() => {
     try {
-      if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-      if (sessionStorage.getItem(INTRO_KEY)) return false;
-      sessionStorage.setItem(INTRO_KEY, '1'); return true;
-    } catch { return false; }
+      if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+      const asked = new URLSearchParams(location.search).get('intro');
+      if (asked && asked in INTROS) return asked as IntroName;
+      if (sessionStorage.getItem(INTRO_KEY)) return null;
+      sessionStorage.setItem(INTRO_KEY, '1'); return 'bands';
+    } catch { return null; }
   });
-  const [stage, setStage] = useState<'play' | 'done'>(on ? 'play' : 'done');
+  const [stage, setStage] = useState<'play' | 'done'>(kind ? 'play' : 'done');
   useEffect(() => {
-    if (stage === 'done') return;
+    if (stage === 'done' || !kind) return;
     const end = () => setStage('done');
-    const t = setTimeout(end, 2600);
+    const t = setTimeout(end, INTROS[kind].ms);
     addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
     return () => { clearTimeout(t); removeEventListener('pointerdown', end, true); removeEventListener('keydown', end, true); };
   }, [stage]);
-  return { entering: on, playing: stage === 'play' };
-}
-
-function Intro() {
-  return (
-    <div class="lp-intro" aria-hidden="true">
-      <i class="b b0" /><i class="b b1" /><i class="b b2" />
-      <div class="lp-intro-logo"><Mark /><span class="lp-intro-word"><Wordmark /></span></div>
-    </div>
-  );
+  return { kind, playing: stage === 'play' };
 }
 
 export function Landing() {
@@ -305,8 +298,8 @@ export function Landing() {
     </div>
   );
   return (
-    <div class={'lp' + (intro.entering ? ' entering' : '')}>
-      {intro.playing && <Intro />}
+    <div class={'lp' + (intro.kind ? ' entering' : '')} style={intro.kind ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
+      {intro.playing && intro.kind && (() => { const C = INTROS[intro.kind].C; return <C />; })()}
       <header class="lp-top on-hero">
         <a class="lp-brand" href={BASE} aria-label="Inklein home"><Wordmark /></a>
         <nav class="lp-nav">

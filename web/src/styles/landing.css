@@ -313,23 +313,68 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 @keyframes lp-word { from { clip-path: inset(0 100% 0 0); transform: translateX(-14px); } to { clip-path: inset(0 0 0 0); } }
 
 /* The hero arriving behind the lifting bands. */
-.lp.entering .lp-top { animation: lp-fade .6s ease 1.6s both; }
+
+.lp.entering .lp-top { animation: lp-fade .6s ease calc(var(--ish) + 1.6s) both; }
 .lp.entering .lp-kicker span { animation: lp-up .7s cubic-bezier(.2, .8, .2, 1) both; }
-.lp.entering .lp-kicker span:nth-child(1) { animation-delay: 1.5s; }
-.lp.entering .lp-kicker span:nth-child(2) { animation-delay: 1.56s; }
-.lp.entering .lp-kicker span:nth-child(3) { animation-delay: 1.62s; }
+.lp.entering .lp-kicker span:nth-child(1) { animation-delay: calc(var(--ish) + 1.5s); }
+.lp.entering .lp-kicker span:nth-child(2) { animation-delay: calc(var(--ish) + 1.56s); }
+.lp.entering .lp-kicker span:nth-child(3) { animation-delay: calc(var(--ish) + 1.62s); }
 .lp-w { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .06em; margin-bottom: -.06em; }
 .lp-w > span { display: inline-block; }
-.lp.entering .lp-w > span { animation: lp-rise-in .9s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(1.55s + var(--k) * 70ms); }
+.lp.entering .lp-w > span { animation: lp-rise-in .9s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--ish) + 1.55s + var(--k) * 70ms); }
 @keyframes lp-rise-in { from { transform: translateY(105%); } }
-.lp.entering .lp-lede { animation: lp-up .8s cubic-bezier(.2, .8, .2, 1) 1.9s both; }
-.lp.entering .lp-hero .lp-cta { animation: lp-up .8s cubic-bezier(.2, .8, .2, 1) 2s both; }
-.lp.entering .lp-phone { animation: lp-phone-in 1.1s cubic-bezier(.2, .8, .2, 1) 1.6s both; }
+.lp.entering .lp-lede { animation: lp-up .8s cubic-bezier(.2, .8, .2, 1) calc(var(--ish) + 1.9s) both; }
+.lp.entering .lp-hero .lp-cta { animation: lp-up .8s cubic-bezier(.2, .8, .2, 1) calc(var(--ish) + 2s) both; }
+.lp.entering .lp-phone { animation: lp-phone-in 1.1s cubic-bezier(.2, .8, .2, 1) calc(var(--ish) + 1.6s) both; }
 @keyframes lp-phone-in { from { transform: translateY(110px); opacity: 0; } }
-.lp.entering .lp-chip { animation: lp-pop-in .7s cubic-bezier(.34, 1.5, .64, 1) both, lp-float 6s ease-in-out 2.8s infinite; }
-.lp.entering .lp-chip.c0 { animation-delay: 2s, 2.8s; } .lp.entering .lp-chip.c1 { animation-delay: 2.1s, 2.8s; }
-.lp.entering .lp-chip.c2 { animation-delay: 2.2s, 2.8s; } .lp.entering .lp-chip.c3 { animation-delay: 2.3s, 2.8s; }
+.lp.entering .lp-chip { animation: lp-pop-in .7s cubic-bezier(.34, 1.5, .64, 1) both, lp-float 6s ease-in-out calc(var(--ish) + 2.8s) infinite; }
+.lp.entering .lp-chip.c0 { animation-delay: calc(var(--ish) + 2s), calc(var(--ish) + 2.8s); } .lp.entering .lp-chip.c1 { animation-delay: calc(var(--ish) + 2.1s), calc(var(--ish) + 2.8s); }
+.lp.entering .lp-chip.c2 { animation-delay: calc(var(--ish) + 2.2s), calc(var(--ish) + 2.8s); } .lp.entering .lp-chip.c3 { animation-delay: calc(var(--ish) + 2.3s), calc(var(--ish) + 2.8s); }
 @keyframes lp-pop-in { from { opacity: 0; transform: translateY(16px) scale(.85); } }
 @keyframes lp-up { from { opacity: 0; transform: translateY(16px); } }
 @keyframes lp-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .lp-intro { display: none; } .lp.entering * { animation: none !important; } }
+
+/* Paper storm (views/intros.tsx PaperStorm). Each piece sits on an orbit that turns while the piece is pulled in from
+   far out to the middle, so together they spiral inward; then the mark snaps in and the page opens from its centre. */
+@property --hole { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.ps { background: radial-gradient(120% 90% at 50% 50%, #b01c3b 0%, #9e1631 45%, #6e0d22 100%);
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent var(--hole), #000 calc(var(--hole) + 1px));
+  mask: radial-gradient(circle at 50% 50%, transparent var(--hole), #000 calc(var(--hole) + 1px));
+  animation: ps-open .85s cubic-bezier(.7, 0, .25, 1) 2.55s both; }
+@keyframes ps-open { to { --hole: 150vmax; } }
+.ps-field { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.ps-orbit { position: absolute; left: 0; top: 0; animation: ps-swirl 1.75s cubic-bezier(.45, 0, .85, .4) var(--dl) both; }
+@keyframes ps-swirl { from { transform: rotate(var(--a0)); } to { transform: rotate(calc(var(--a0) + 300deg)); } }
+.ps-item { position: absolute; left: 0; top: 0; animation: ps-pull 1.75s cubic-bezier(.5, 0, .9, .5) var(--dl) both; }
+@keyframes ps-pull {
+  0% { transform: translateX(calc(var(--r0) * 1.25)) rotate(var(--sp)) scale(var(--s)); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateX(0) rotate(calc(var(--sp) + 400deg)) scale(.12); opacity: 0; }
+}
+.pp { position: absolute; transform: translate(-50%, -50%); border-radius: 6px; background: #fff; box-shadow: 0 10px 26px rgba(40, 0, 10, .35); display: grid; align-content: start; gap: 7px; padding: 12px; }
+.pp .pl { display: block; height: 5px; border-radius: 4px; background: rgba(20, 17, 16, .16); }
+.pp.sheet { width: 118px; height: 152px; padding: 16px 14px; }
+.pp.syl > b { height: 10px; width: 60%; border-radius: 3px; background: #9e1631; margin-bottom: 4px; }
+.pp.sticky { width: 84px; height: 84px; border-radius: 3px; padding: 14px 12px; box-shadow: 0 10px 22px rgba(40, 0, 10, .3); }
+.pp.sticky .pl { background: rgba(20, 17, 16, .22); }
+.pp.cal { width: 120px; height: 112px; padding: 0; overflow: hidden; gap: 0; }
+.pp.cal > b { height: 22px; background: #9e1631; }
+.pp.cal > div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px; }
+.pp.cal i { height: 18px; border-radius: 3px; background: rgba(20, 17, 16, .08); }
+.pp.cal i.on { background: #2f62c8; }
+.pp.grade { width: 96px; height: 78px; justify-items: center; align-content: center; gap: 6px; }
+.pp.grade b { font: var(--display-weight) 34px/1 var(--font-display); color: #2f7d4f; }
+.pp.grade .pl { width: 70% !important; }
+.pp.todo { width: 150px; height: 44px; grid-template-columns: 20px 1fr; align-items: center; align-content: center; gap: 10px; border-radius: 10px; }
+.pp.todo .bx { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(20, 17, 16, .3); }
+.ps-ring { position: absolute; left: 50%; top: 50%; width: 40vmin; height: 40vmin; margin: -20vmin 0 0 -20vmin; border-radius: 50%; box-shadow: 0 0 0 3px rgba(255, 255, 255, .7);
+  opacity: 0; animation: ps-ring .9s cubic-bezier(.2, .8, .2, 1) 1.72s forwards; }
+@keyframes ps-ring { 0% { opacity: .9; transform: scale(.1); } 100% { opacity: 0; transform: scale(2.2); } }
+.ps-logo { animation: ps-logo-out .55s cubic-bezier(.5, 0, .75, 0) 2.5s both; }
+@keyframes ps-logo-out { to { opacity: 0; transform: scale(1.5); } }
+.ps .ik-mark { animation: ps-snap .7s cubic-bezier(.34, 1.7, .5, 1) 1.68s both; }
+.ps .ik-mark .ik-body, .ps .ik-mark .ik-cap { animation: none; }
+@keyframes ps-snap { from { opacity: 0; transform: scale(.2) rotate(-25deg); } }
+.ps .lp-intro-word { animation-delay: 1.95s; }
