@@ -12,6 +12,7 @@ import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
 import { Wordmark } from '../ui/brand';
 import { INTROS, type IntroName } from './intros';
+import { playIntroSound } from '../lib/introSound';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
@@ -273,6 +274,7 @@ function useIntro() {
     } catch { return null; }
   });
   const [stage, setStage] = useState<'play' | 'done'>(kind ? 'play' : 'done');
+  useEffect(() => { if (kind) playIntroSound(kind); }, []);
   useEffect(() => {
     if (stage === 'done' || !kind) return;
     const end = () => setStage('done');

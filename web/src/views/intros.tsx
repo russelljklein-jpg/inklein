@@ -3,9 +3,9 @@
  * tried, shown with /?intro=<name> (which always plays, even on a second visit). Each one covers the page, plays, then
  * gets out of the way while the hero arrives; `shift` delays the hero's entrance to match, `ms` is when it's removed.
  */
-import { Mark, Wordmark } from '../ui/brand';
+import { Wordmark } from '../ui/brand';
 
-const Logo = ({ cls }: { cls: string }) => <div class={cls}><Mark /><span class="lp-intro-word"><Wordmark /></span></div>;
+const Logo = ({ cls }: { cls: string }) => <div class={cls}><span class="lp-intro-word"><Wordmark /></span></div>;
 
 function Bands() {
   return (
@@ -22,7 +22,7 @@ const KINDS = ['sheet', 'sticky', 'cal', 'grade', 'todo', 'sticky', 'sheet', 'sy
 const STICKY = ['#ffd75e', '#ff9db5', '#9fe3b4', '#9cc6ff'];
 const PAPERS = Array.from({ length: 30 }, (_, n) => {
   const kind = KINDS[n % KINDS.length];
-  return { kind, a0: (n * 137.5) % 360, r0: 34 + ((n * 53) % 30), sp: ((n * 71) % 120) - 60, dl: (n % 10) * 28, s: .8 + ((n * 37) % 40) / 100, c: STICKY[(n >> 2) % STICKY.length] };
+  return { kind, a0: (n * 137.5) % 360, r0: 34 + ((n * 53) % 30), sp: ((n * 71) % 120) - 60, dl: (n % 10) * 18, s: .8 + ((n * 37) % 40) / 100, c: STICKY[(n >> 2) % STICKY.length] };
 });
 const Lines = ({ n }: { n: number }) => <>{Array.from({ length: n }, (_, k) => <i key={k} class="pl" style={{ width: 92 - ((k * 23) % 40) + '%' }} />)}</>;
 function Paper({ kind, c }: { kind: string; c: string }) {
@@ -43,7 +43,6 @@ function PaperStorm() {
           </div>
         ))}
       </div>
-      <i class="ps-ring" />
       <Logo cls="lp-intro-logo ps-logo" />
     </div>
   );
@@ -62,11 +61,10 @@ function BellRings() {
       <div class="br-tiles">{TILES.map((t, n) => <i key={n} class={'t' + t.shade} style={{ '--d': t.d + 'ms' } as any} />)}</div>
       <div class="br-shake">
         <div class="br-clock">
-          <i class="br-ring r1" /><i class="br-ring r2" /><i class="br-ring r3" />
           <div class="br-face">
             {Array.from({ length: 60 }, (_, k) => <i key={k} class={'tk' + (k % 5 ? '' : ' big')} style={{ '--k': k } as any} />)}
             {[12, 3, 6, 9].map((h, k) => <b key={h} class={'nm n' + k}>{h}</b>)}
-            <span class="br-mark"><Mark /></span>
+            <span class="br-mark"><Wordmark /></span>
             <i class="hand hr" /><i class="hand mn" /><i class="hand sc" /><i class="pin" />
             <svg class="br-crack" viewBox="0 0 100 100"><path d="M50 50 L38 30 L41 18 L33 2 M50 50 L66 38 L80 41 L98 30 M50 50 L58 66 L52 80 L60 99 M50 50 L32 58 L18 54 L2 66 M41 18 L50 12 M66 38 L70 24 M32 58 L28 72" pathLength={1} /></svg>
           </div>
