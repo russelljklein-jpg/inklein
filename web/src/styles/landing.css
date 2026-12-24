@@ -131,32 +131,82 @@ html[data-mode="dark"] .lp-chap .lp-pin { background: color-mix(in oklab, var(--
 .lp-fact { display: flex; align-items: center; gap: 12px; font: var(--display-weight) clamp(22px, 2vw, 28px)/1 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; color: #fff; }
 .lp-fact::before { content: ""; width: 34px; height: 3px; border-radius: 2px; background: #fff; }
 
-/* The app screen, floating on the panel: no phone, just the screen with soft corners, a thin light edge and a deep
-   shadow. The current one settles into place; the others wait below or leave upward, faded. */
-.lp-chap-stage { --sh: min(660px, calc(100svh - 150px)); --sw: calc(var(--sh) * 390 / 780); position: relative; height: 100%; display: grid; place-items: center; }
-@media (min-width: 1181px) { .lp-chap-stage { place-items: center start; } }
-.lp-shot { grid-area: 1 / 1; position: relative; width: var(--sw); height: var(--sh); border-radius: 30px; overflow: hidden; background: #efede9;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .22), 0 50px 100px -20px rgba(0, 0, 0, .5), 0 24px 48px -24px rgba(0, 0, 0, .4);
-  transition: opacity calc(var(--t) * .75) ease, transform calc(var(--t) * 1.25) var(--glide); will-change: transform, opacity; }
-.lp-shot.next { opacity: 0; transform: translateY(70px) scale(.94); }
-.lp-shot.past { opacity: 0; transform: translateY(-50px) scale(.97); }
-.lp-shot:not(.on) { transition: opacity .35s ease, transform calc(var(--t) * 1.25) var(--glide); }
-.lp-shot.on { z-index: 1; transition: opacity .6s ease .18s, transform calc(var(--t) * 1.25) var(--glide) .08s; }
-.lp-scr { position: absolute; top: 0; left: 0; width: 100%; height: auto; }
-.lp-scr-tabs { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
+/* What sits beside the words (views/landing.tsx Art): drawn in white on the chapter's colour. All four are stacked; the
+   current one (.on) settles in and plays its little moment, the others wait below or leave upward. */
+.lp-chap-stage { --a: min(540px, calc(100svh - 170px)); position: relative; height: 100%; display: grid; place-items: center; }
+.lp-art { grid-area: 1 / 1; width: var(--a); height: var(--a); position: relative; transition: opacity .35s ease, transform calc(var(--t) * 1.25) var(--glide); }
+.lp-art.on { z-index: 1; transition: opacity .6s ease .18s, transform calc(var(--t) * 1.25) var(--glide) .08s; }
+.lp-art.next { opacity: 0; transform: translateY(60px) scale(.96); }
+.lp-art.past { opacity: 0; transform: translateY(-40px) scale(.98); }
 
-/* Updates beside the screen, never on it: stacked to its right, on wide screens only. */
-.lp-pops { position: absolute; z-index: 2; left: calc(var(--sw) + 24px); top: 50%; translate: 0 -50%; display: grid; gap: 14px; pointer-events: none; }
-.lp-pop { --c: var(--accent); grid-area: 1 / 1; display: flex; align-items: center; gap: 11px; width: 228px; padding: 12px 15px 12px 12px; border-radius: 18px;
-  background: rgba(255, 255, 255, .95); color: #141110; font-size: 12.5px; line-height: 1.3; box-shadow: 0 18px 44px rgba(0, 0, 0, .25);
-  opacity: 0; transform: translateX(-12px); transition: opacity .4s ease, transform .6s var(--glide); }
-.lp-pop.p1 { grid-area: 2 / 1; }
-.lp-pop.on { opacity: 1; transform: none; transition: opacity .7s ease .45s, transform 1s var(--glide) .45s; }
-.lp-pop.p1.on { transition-delay: .6s; }
-.lp-pop i { width: 8px; height: 30px; border-radius: 6px; background: var(--c); flex: none; }
-.lp-pop b { display: block; font-size: 14px; font-weight: 650; }
-.lp-pop span span { color: #6a625e; }
-@media (max-width: 1180px) { .lp-pops { display: none; } }
+/* Scenes: small moments built from shapes. Cards and panels are white glass; detail is soft lines, not text. */
+.sc { position: absolute; inset: 0; display: grid; align-content: center; gap: 14px; --glass: rgba(255, 255, 255, .94); --soft: rgba(255, 255, 255, .16); }
+.sc .ln { display: block; height: 9px; border-radius: 9px; background: rgba(20, 17, 16, .14); }
+.sc-badge { justify-self: start; padding: 9px 15px; border-radius: 999px; background: rgba(255, 255, 255, .18); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3);
+  font: 650 14px/1 var(--font); color: #fff; opacity: 0; transform: translateY(8px); transition: opacity .4s ease, transform .6s var(--glide); }
+.on .sc-badge { opacity: 1; transform: none; transition: opacity .7s ease .3s, transform 1s var(--glide) .3s; }
+
+.sc-card { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 16px; padding: 20px 22px; border-radius: 22px; background: var(--glass);
+  box-shadow: 0 24px 50px -18px rgba(0, 0, 0, .45); opacity: 0; transform: translateY(-36px) scale(.97); transition: opacity .3s ease, transform .5s var(--glide); }
+.sc-card > div { display: grid; gap: 9px; }
+.on .sc-card { opacity: 1; transform: none; transition: opacity .6s ease, transform 1s var(--glide); transition-delay: calc(.4s + var(--k) * .14s); }
+.sc-box { width: 30px; height: 30px; border-radius: 9px; box-shadow: inset 0 0 0 2px rgba(20, 17, 16, .25); position: relative; display: grid; place-items: center; }
+.sc-box svg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 5px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.sc-card:first-of-type .sc-box { transition: background-color .3s ease, box-shadow .3s ease; }
+.on .sc-card:first-of-type .sc-box { background: var(--tone); box-shadow: none; transition-delay: 1.35s; }
+.on .sc-box svg { stroke-dashoffset: 0; transition: stroke-dashoffset .45s cubic-bezier(.3, 0, .1, 1) 1.45s; }
+
+.sc-pill { padding: 6px 10px; border-radius: 999px; background: rgba(20, 17, 16, .07); color: #4a4340; font: var(--display-weight) 15px/1 var(--font-display); }
+.sc-cal { gap: 10px; }
+.sc-days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; font: var(--display-weight) 18px/1 var(--font-display); letter-spacing: .04em; color: rgba(255, 255, 255, .75); text-align: center; }
+.sc-grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(6, calc(var(--a) / 8.4)); gap: 8px; padding: 10px; border-radius: 22px; background: var(--soft);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); background-image: linear-gradient(rgba(255, 255, 255, .1) 1px, transparent 1px); background-size: 100% calc(var(--a) / 8.4 + 8px); background-position: 0 9px; }
+.sc-grid .b { border-radius: 10px; background: var(--glass); opacity: 0; transform: scale(.7); transition: opacity .25s ease, transform .4s var(--glide); }
+.sc-grid .b.alt { background: rgba(255, 255, 255, .45); }
+.on .sc-grid .b { opacity: 1; transform: none; transition: opacity .5s ease, transform .9s cubic-bezier(.34, 1.3, .64, 1); transition-delay: calc(.35s + var(--k) * .09s); }
+
+.sc-grade { place-items: center; align-content: center; }
+.sc-grade svg { width: 100%; transform: rotate(-90deg); fill: none; stroke-width: 16; stroke-linecap: round; }
+.sc-grade .bg { stroke: rgba(255, 255, 255, .16); }
+.sc-grade .fg { stroke: #fff; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .4s ease; }
+.on .sc-grade .fg { stroke-dashoffset: .085; transition: stroke-dashoffset 1.6s cubic-bezier(.3, 0, .1, 1) .4s; }
+.sc-mark { grid-area: 1 / 1; display: grid; justify-items: center; color: #fff; }
+.sc-mark b { font: var(--display-weight) calc(var(--a) * .26)/.9 var(--font-display); }
+.sc-mark span { font: 650 calc(var(--a) * .045)/1 var(--font); opacity: .8; }
+.sc-grade { gap: 26px; }
+.sc-ring { display: grid; place-items: center; width: 70%; }
+.sc-ring > * { grid-area: 1 / 1; }
+.sc-ring svg { width: 100%; }
+.sc-bars { width: 56%; display: grid; gap: 8px; }
+.sc-bars i { height: 8px; border-radius: 8px; background: rgba(255, 255, 255, .16); position: relative; overflow: hidden; }
+.sc-bars i::after { content: ""; position: absolute; inset: 0; width: var(--w); border-radius: inherit; background: #fff; transform: scaleX(0); transform-origin: left; transition: transform .3s ease; }
+.on .sc-bars i::after { transform: none; transition: transform 1.1s var(--glide); transition-delay: calc(.9s + var(--k) * .1s); }
+
+.sc-chart { align-content: end; padding-bottom: 12%; }
+.sc-chart svg { width: 100%; height: 62%; overflow: visible; position: absolute; left: 0; bottom: 12%; }
+.sc-chart .ln2 { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .4s ease; }
+.on .sc-chart .ln2 { stroke-dashoffset: 0; transition: stroke-dashoffset 1.5s cubic-bezier(.45, 0, .2, 1) .35s; }
+.sc-chart .area { opacity: 0; transition: opacity .3s ease; }
+.on .sc-chart .area { opacity: 1; transition: opacity 1s ease 1.2s; }
+.sc-dot { position: absolute; left: calc(300 / 320 * 100%); bottom: calc(12% + 62% * 160 / 200); width: 18px; height: 18px; margin: 0 0 -9px -9px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 0 rgba(255, 255, 255, .5); opacity: 0; transform: scale(.4); transition: opacity .2s, transform .3s; }
+.on .sc-dot { opacity: 1; transform: none; transition: opacity .3s ease 1.75s, transform .6s cubic-bezier(.34, 1.6, .64, 1) 1.75s; animation: lp-ping 2.4s ease-out 2.3s infinite; }
+@keyframes lp-ping { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .55); } 70%, 100% { box-shadow: 0 0 0 22px rgba(255, 255, 255, 0); } }
+.sc-chart .sc-badge { position: absolute; top: 4%; left: 0; }
+
+/* Numbers: the one figure for each feature, huge, counting up inside two slow rings. */
+.lp-big, .lp-glyph { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; color: #fff; text-align: center; }
+.lp-big i, .lp-glyph i { position: absolute; inset: 4%; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+.lp-big i.r2, .lp-glyph i.r2 { inset: 18%; background: rgba(255, 255, 255, .07); box-shadow: none; transform: scale(.85); transition: transform .4s ease; }
+.on .lp-big i.r2, .on .lp-glyph i.r2 { transform: none; transition: transform 1.4s var(--glide) .2s; }
+.lp-big b { position: relative; font: var(--display-weight) calc(var(--a) * .42)/.85 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.lp-big span { position: relative; margin-top: calc(var(--a) * .03); font: 650 calc(var(--a) * .045)/1.2 var(--font); text-transform: uppercase; letter-spacing: .08em; opacity: .85; }
+.with-numbers .lp-fact { display: none; }
+
+/* Glyphs: the feature's icon, huge, drawing itself. */
+.lp-glyph svg { position: relative; width: calc(var(--a) * .44); height: calc(var(--a) * .44); stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .4s ease; }
+.lp-glyph svg path { stroke-dasharray: 1; stroke-dashoffset: inherit; }
+.on .lp-glyph svg { stroke-dashoffset: 0; transition: stroke-dashoffset 1.8s cubic-bezier(.45, 0, .2, 1) .35s; }
 
 /* Phones: tabs and words on top, the screen below, running off the bottom of the panel. */
 @media (max-width: 860px) {
@@ -169,8 +219,9 @@ html[data-mode="dark"] .lp-chap .lp-pin { background: color-mix(in oklab, var(--
   .lp-words h3 { font-size: clamp(34px, 9.4vw, 46px); max-width: none; }
   .lp-words p { font-size: var(--t-md); }
   .lp-fact { font-size: 20px; }
-  .lp-chap-stage { --sw: min(320px, 80vw); --sh: calc(var(--sw) * 780 / 390); place-items: start center; }
-  .lp-shot { border-radius: 26px; }
+  .lp-chap-stage { --a: min(84vw, calc(100svh - 400px), 420px); place-items: start center; }
+  .sc-card { padding: 15px 16px; gap: 12px; border-radius: 18px; }
+  .sc-badge { font-size: 13px; padding: 8px 13px; }
   .lp-chap-nums { font-size: 52vw; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
 import { Wordmark } from '../ui/brand';
-import { Icon } from '../ui/icons';
+import { Icon, P as ICON_PATHS } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
 const BASE = import.meta.env.BASE_URL;
@@ -196,8 +196,9 @@ function Words({ f, n, i }: { f: Feature; n: number; i: number }) {
 function Chapters() {
   const { i, root, go } = useStops(FEATURES.length);
   const f = FEATURES[i];
+  const art = ART_KINDS.includes(new URLSearchParams(location.search).get('art') as any) ? new URLSearchParams(location.search).get('art') as ArtKind : 'scenes';
   return (
-    <div class="lp-stops lp-chap" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
+    <div class={'lp-stops lp-chap with-' + art} ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
       <Marks />
       <div class="lp-pin">
         <div class="lp-chap-nums" aria-hidden="true">{FEATURES.map((g, n) => <span key={g.key} class={at(n, i)}>0{n + 1}</span>)}</div>
@@ -205,20 +206,97 @@ function Chapters() {
           <Tabs i={i} go={go} />
           <div class="lp-chap-words" aria-live="polite">{FEATURES.map((g, n) => <Words key={g.key} f={g} n={n} i={i} />)}</div>
         </div>
-        <div class="lp-chap-stage" aria-hidden="true">
-          {FEATURES.map((g, n) => (
-            <div key={g.key} class={'lp-shot' + at(n, i)}>
-              <img class="lp-scr" src={MEDIA + 'screen-' + g.key + '.webp'} width={390} height={1350} loading="lazy" alt="" />
-              <img class="lp-scr-tabs" src={MEDIA + 'tabs-' + g.key + '.webp'} width={390} height={62} loading="lazy" alt="" />
-            </div>
-          ))}
-          <div class="lp-pops">
-            {FEATURES.map((g, n) => g.pops.map(([t, sub], k) => (
-              <div key={g.key + k} class={'lp-pop p' + k + at(n, i)} style={{ '--c': g.tone } as any}><i /><span><b>{t}</b><span>{sub}</span></span></div>
-            )))}
-          </div>
+        <div class={'lp-chap-stage art-' + art} aria-hidden="true">
+          {FEATURES.map((g, n) => <div key={g.key} class={'lp-art' + at(n, i)}><Art kind={art} f={g} on={n === i} /></div>)}
         </div>
       </div>
+    </div>
+  );
+}
+
+
+/*
+ * What sits beside the words in each chapter. Three versions while one is picked (?art=scenes, numbers or glyphs):
+ * scenes are small drawn moments built from shapes (cards landing, a week filling in, a grade ring, a chart drawing);
+ * numbers are the one big figure for each feature, counting up; glyphs are each feature's icon, huge, drawing itself.
+ * Every piece starts when its chapter arrives (.on) and resets when it leaves.
+ */
+type ArtKind = 'scenes' | 'numbers' | 'glyphs';
+const ART_KINDS: ArtKind[] = ['scenes', 'numbers', 'glyphs'];
+const BIG: Record<string, { to: number; dp: number; pre?: string; label: string }> = {
+  today: { to: 0, dp: 0, label: 'things to type in' },
+  calendar: { to: 1, dp: 0, label: 'calendar instead of 4' },
+  grades: { to: 3.57, dp: 2, label: 'GPA, always current' },
+  insights: { to: 11, dp: 0, pre: '+', label: 'points within reach' },
+};
+
+/** Counts from 0 to `to` over about a second each time `on` turns true. */
+function useCount(to: number, on: boolean) {
+  const [v, setV] = useState(on ? to : 0);
+  useEffect(() => {
+    if (!on) { setV(0); return; }
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) { setV(to); return; }
+    let raf = 0; const t0 = performance.now() + 250;
+    const tick = (t: number) => { const k = Math.min(1, Math.max(0, (t - t0) / 1100)); setV(to * (1 - Math.pow(1 - k, 4))); if (k < 1) raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [on, to]);
+  return v;
+}
+
+function Art({ kind, f, on }: { kind: ArtKind; f: Feature; on: boolean }) {
+  if (kind === 'numbers') return <BigNumber f={f} on={on} />;
+  if (kind === 'glyphs') return (
+    <div class="lp-glyph"><i class="r1" /><i class="r2" />
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d={ICON_PATHS[f.icon]} pathLength={1} /></svg>
+    </div>
+  );
+  return <Scene k={f.key} />;
+}
+
+function BigNumber({ f, on }: { f: Feature; on: boolean }) {
+  const b = BIG[f.key], v = useCount(b.to, on);
+  return <div class="lp-big"><i class="r1" /><i class="r2" /><b>{b.pre}{v.toFixed(b.dp)}</b><span>{b.label}</span></div>;
+}
+
+const Line = ({ w }: { w: number }) => <span class="ln" style={{ width: w + '%' }} />;
+function Scene({ k }: { k: string }) {
+  if (k === 'today') return (
+    <div class="sc sc-today">
+      <span class="sc-badge">+3 from Classroom</span>
+      {[86, 64, 74].map((w, n) => (
+        <div key={n} class="sc-card" style={{ '--k': n } as any}><b class="sc-box">{n === 0 && <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} /></svg>}</b><div><Line w={w} /><Line w={38} /></div><span class="sc-pill">{['30m', '45m', '20m'][n]}</span></div>
+      ))}
+    </div>
+  );
+  if (k === 'calendar') return (
+    <div class="sc sc-cal">
+      <div class="sc-days">{['M', 'T', 'W', 'T', 'F'].map((d, n) => <span key={n}>{d}</span>)}</div>
+      <div class="sc-grid">
+        {[[1, 1, 2], [2, 3, 1], [3, 2, 2], [4, 1, 1], [5, 4, 2], [1, 4, 1], [3, 5, 1], [2, 6, 1], [4, 5, 2]].map(([c, r, h], n) => (
+          <i key={n} class={n % 3 === 1 ? 'b alt' : 'b'} style={{ gridColumn: c, gridRow: r + ' / span ' + h, '--k': n } as any} />
+        ))}
+      </div>
+    </div>
+  );
+  if (k === 'grades') return (
+    <div class="sc sc-grade">
+      <div class="sc-ring">
+        <svg viewBox="0 0 200 200"><circle class="bg" cx="100" cy="100" r="84" /><circle class="fg" cx="100" cy="100" r="84" pathLength={1} /></svg>
+        <div class="sc-mark"><b>A−</b><span>91.5%</span></div>
+      </div>
+      <div class="sc-bars">{[92, 86, 95, 78].map((w, n) => <i key={n} style={{ '--w': w + '%', '--k': n } as any} />)}</div>
+    </div>
+  );
+  return (
+    <div class="sc sc-chart">
+      <svg viewBox="0 0 320 200" preserveAspectRatio="none">
+        <defs><linearGradient id="lp-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient></defs>
+        <path class="area" d="M0 160 L50 140 L100 150 L150 110 L200 120 L250 70 L300 40 L300 200 L0 200 Z" fill="url(#lp-area)" />
+        <path class="ln2" d="M0 160 L50 140 L100 150 L150 110 L200 120 L250 70 L300 40" pathLength={1} />
+      </svg>
+      <i class="sc-dot" />
+      <span class="sc-badge up">▲ 11 points within reach</span>
     </div>
   );
 }
