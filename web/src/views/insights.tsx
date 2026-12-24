@@ -7,6 +7,7 @@ import { Hero, Meter } from '../ui/bits';
 import { addDays, dayLabel, mins, monthDay, pct, weekdayShort } from '../lib/format';
 import { weekStart } from '@core/dates';
 import { DEFAULT_SCALE, fmt } from '@core/grades';
+import { gradeScale } from '../lib/gradescale';
 import { pctText } from '@core/priority';
 import { Icon } from '../ui/icons';
 import { Empty, Seg } from '../ui/kit';
@@ -113,13 +114,12 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
   const t0 = since ?? firstMs, t1 = Math.max(now.value, t0 + 864e5);
   const vals = [...all.map(p => p.percent!), ...series.flatMap(s => (s.before ? [s.before.percent!] : []))];
   const scale = series.length === 1 || series.every(s => JSON.stringify(s.scale) === JSON.stringify(series[0].scale)) ? series[0].scale : DEFAULT_SCALE;
-  const cuts = [...scale].sort((a, b) => b.min - a.min).filter(x => x.min > 0);
-  const vmin = Math.min(...vals), vmax = Math.max(...vals);
-  const lo = Math.max(0, Math.min(Math.floor(vmin) - 2, ...cuts.filter(x => x.min <= vmin).slice(0, 1).map(x => x.min - 1)));
-  const hi = Math.min(100, Math.max(Math.ceil(vmax) + 2, ...cuts.filter(x => x.min > vmax).slice(-1).map(x => x.min + 1)));
-  const H = W < 560 ? 220 : 260, L = 52, R = 14, T = 12, B = 26;
-  const x = (ms: number) => L + ((ms - t0) / (t1 - t0)) * (W - L - R), y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
-  const shown = cuts.filter(cut => cut.min > lo && cut.min < hi);
+  const small = W < 560, L = 52, R = 14, T = 12, B = 26;
+  const flat = gradeScale(vals, scale, T, (small ? 220 : 260) - B);
+  // Very low and normal grades together need more height to keep the letters apart.
+  const H = (small ? 220 : 260) + (flat.bend != null ? 44 : 0);
+  const { y, ticks, bend } = flat.bend != null ? gradeScale(vals, scale, T, H - B) : flat;
+  const x = (ms: number) => L + ((ms - t0) / (t1 - t0)) * (W - L - R);
   // Every moment a grade changed, for snapping.
   const events = [...new Set(all.map(p => +new Date(p.at)))].sort((a, b) => a - b);
   const valueAt = (s: typeof series[number], ms: number) => { let v = s.before ?? null; for (const p of s.pts) { if (+new Date(p.at) <= ms) v = p; else break; } return v ?? (s.pts[0] ? { ...s.pts[0], change: null, why: '' } : null); };
@@ -145,10 +145,8 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
         onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); pick(e.clientX); }}
         onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') pick(e.clientX); }}
         onKeyDown={e => { if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } }}>
-        {shown.map(cut => {
-          const major = !/[+-]/.test(cut.letter);
-          return <g key={cut.letter} class={'cut' + (major ? ' major' : '')}><line x1={L} x2={W - R} y1={y(cut.min)} y2={y(cut.min)} /><text x={L - 8} y={y(cut.min) + 4} text-anchor="end"><tspan class="cl">{cut.letter}</tspan> {fmt(cut.min)}</text></g>;
-        })}
+        {bend != null && <rect class="low" x={L} y={y(bend)} width={W - L - R} height={H - B - y(bend)} />}
+        {ticks.map(k => <g key={k.v} class={'cut' + (k.major ? ' major' : '')}><line x1={L} x2={W - R} y1={k.y} y2={k.y} /><text x={L - 8} y={k.y + 4} text-anchor="end">{k.letter && <tspan class="cl">{k.letter}</tspan>} {fmt(k.v)}</text></g>)}
         <text class="axis" x={L} y={H - 6}>{monthDay(new Date(t0).toISOString().slice(0, 10))}</text>
         <text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
         {series.map(s => <path key={s.id} class="line" pathLength={1} stroke={courseColor(s.id)} d={path(s)} />)}
