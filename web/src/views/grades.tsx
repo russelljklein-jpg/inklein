@@ -3,15 +3,16 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setStandards, readLinkedGradebook, updateCourse, useDeptSystem } from '../data/actions';
-import { assignments, backend, categories, docs, history, policies, profile, toast } from '../data/store';
+import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, readLinkedGradebook, updateAssignment, updateCourse, useDeptSystem } from '../data/actions';
+import { assignments, backend, categories, docs, history, policies, profile, skillScores, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
 import { cleanTree, findNode, type NodeResult, type PeriodTree } from '@core/periods';
+import { PeriodSelect } from './periodpick';
 import { PeriodTreeEditor, useTreeDraft } from './periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
@@ -595,6 +596,7 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
   const g = courseGrades.value.get(courseId)!;
   const { system, result, unsorted, upcoming, unplaced } = g.skills!;
   const due = (a: Assignment) => { const d = dueDayOf(a); return d ? dayLabel(d, today.value) : null; };
+  const chosenFor = (x: { id: string; assignmentId: string | null }) => (x.assignmentId ? assignments.value.find(a => a.id === x.assignmentId)?.period_key : null) ?? skillScores.value.find(s => s.id === x.id)?.period_key ?? null;
   const state = (a: Assignment) => gradeByAssignment.value.get(a.id)?.state === 'missing' ? 'Missing' : a.status === 'done' ? 'Turned in' : null;
   return (
     <section class="section">
@@ -625,6 +627,7 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
                 <span class="grow">{x.code && <span class="std-code" title={`Standard ${x.code}`}>{x.code}</span>}{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
                   {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' ? <small class="faint"> · from its grade</small> : x.from === 'gradebook' ? <small class="faint"> · gradebook</small> : null}</span>
                 <span class={'lv ' + levelTone(system, x.level)} title={levelOf(system, x.level)?.name}>{levelOf(system, x.level)?.label ?? x.level}</span>
+                <PeriodSelect small courseId={courseId} title={x.title} date={x.date} chosen={chosenFor(x)} onPick={k => x.assignmentId ? updateAssignment(x.assignmentId, { period_key: k }) : setScorePeriod(x.id, k)} />
                 {/* The teacher's own score stays as the gradebook has it: it changes or goes when the teacher changes it there. */}
                 {x.from === 'gradebook' ? <span class="iconbtn sm" aria-hidden="true" />
                   : x.from !== 'grade' ? <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>
@@ -741,21 +744,30 @@ function AddScores({ courseId, onClose }: { courseId: string; onClose: () => voi
   const work = assignments.value.filter(a => a.course_id === courseId && !a.hidden).sort((a, b) => (b.due_at ?? b.due_date ?? '').localeCompare(a.due_at ?? a.due_date ?? ''));
   const [which, setWhich] = useState(work[0]?.id ?? 'other');
   const [name, setName] = useState('');
-  const [date, setDate] = useState(today.value);
+  // Dated by the work itself, so a score typed in weeks later still lands in the quarter the work was due.
+  const [typed, setDate] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [lv, setLv] = useState<Record<string, string>>({});
   const a = work.find(x => x.id === which);
   const title = which === 'other' ? name.trim() : a?.title ?? '';
+  const date = typed ?? (a ? gradeDayOf(a, gradeByAssignment.value.get(a.id)) : null) ?? today.value;
+  const period = picked === undefined ? a?.period_key ?? null : picked;
   const n = Object.values(lv).filter(Boolean).length;
-  const save = async () => { await addSkillScores(courseId, { title, assignmentId: a?.id ?? null, date, levels: lv }); onClose(); };
+  const save = async () => {
+    await addSkillScores(courseId, { title, assignmentId: a?.id ?? null, date: date || null, levels: lv, period });
+    if (a && period !== (a.period_key ?? null)) await updateAssignment(a.id, { period_key: period });
+    onClose();
+  };
   return (
     <Modal title="Add scores" onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={!title || !n} onClick={save}>Save {n || ''}</button></>}>
       <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
         <label class="field grow" style={{ minWidth: 200 }}><span>Assessment</span>
-          <select class="input" value={which} onChange={e => setWhich((e.target as HTMLSelectElement).value)}>
+          <select class="input" value={which} onChange={e => { setWhich((e.target as HTMLSelectElement).value); setDate(null); setPicked(undefined); }}>
             {work.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}<option value="other">Something else…</option>
           </select></label>
         <label class="field" style={{ width: 160 }}><span>Date</span><input class="input" type="date" value={date} onInput={e => setDate((e.target as HTMLInputElement).value)} /></label>
       </div>
+      {gradingPeriodsOf(courseId) && <label class="field"><span>Counts in</span><PeriodSelect courseId={courseId} title={title} date={date || null} chosen={period} onPick={setPicked} /></label>}
       {which === 'other' && <label class="field"><span>Name</span><input class="input" value={name} placeholder="Lab 4: enzymes" onInput={e => setName((e.target as HTMLInputElement).value)} /></label>}
       <div class="stack" style={{ gap: 10 }}>
         {sys.standards.map(st => (
@@ -896,10 +908,11 @@ function AddGrade({ courseId, onClose }: { courseId: string; onClose: () => void
   const [title, setTitle] = useState(''), [earned, setEarned] = useState(''), [possible, setPossible] = useState(String(outOfFor(courseId) ?? '')), [cat, setCat] = useState(cats[0]?.id ?? '');
   const [state, setState] = useState<'graded' | 'missing' | 'exempt'>('graded');
   const [date, setDate] = useState(today.value);
+  const [period, setPeriod] = useState<string | null>(null);
   const ok = title.trim() && (state !== 'graded' || (earned !== '' && possible !== ''));
   const submit = async () => {
     if (!ok) return;
-    await addGradeEntry(courseId, title.trim(), { state, points_earned: state === 'graded' ? Number(earned) : null, points_possible: possible === '' ? null : Number(possible) }, cat || null, date || null);
+    await addGradeEntry(courseId, title.trim(), { state, points_earned: state === 'graded' ? Number(earned) : null, points_possible: possible === '' ? null : Number(possible) }, cat || null, date || null, period);
     onClose();
   };
   return (
@@ -912,6 +925,7 @@ function AddGrade({ courseId, onClose }: { courseId: string; onClose: () => void
         {cats.length > 0 && <label class="field grow"><span>Category</span><select class="input" value={cat} onChange={e => setCat((e.target as HTMLSelectElement).value)}>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="">None</option></select></label>}
       </div>
       <label class="field"><span>Date</span><input class="input" type="date" value={date} onInput={e => setDate((e.target as HTMLInputElement).value)} /></label>
+      {gradingPeriodsOf(courseId) && <label class="field"><span>Counts in</span><PeriodSelect courseId={courseId} title={title} date={date || null} chosen={period} onPick={setPeriod} /></label>}
     </Modal>
   );
 }

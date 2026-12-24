@@ -172,4 +172,6 @@ export interface SkillScoreRow { id: string; user_id: string; course_id: string;
   /** 'gradebook': the teacher entered it in the class's gradebook sheet, and Inklein keeps it in step. */
   source?: 'student' | 'gradebook'; source_key?: string | null;
   /** The standard's code ("1.4") and the score's place in the gradebook, left to right. */
-  code?: string | null; position?: number | null }
+  code?: string | null; position?: number | null;
+  /** The grading period the student picked for a score with no assignment (one with an assignment follows it). */
+  period_key?: string | null }

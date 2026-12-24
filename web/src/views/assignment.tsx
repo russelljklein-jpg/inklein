@@ -3,9 +3,10 @@ import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { addAssignment, planFor, removeAssignment, saveGrade, setCounts, setDone, setDue, setStandards, updateAssignment, deleteGrade } from '../data/actions';
 import { ClassTimes } from './classtimes';
+import { PeriodSelect } from './periodpick';
 import { assignments, categories, changes, docs, folders, tz } from '../data/store';
 import type { Assignment, Difficulty, Importance, Kind } from '../data/types';
-import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, isOverdue, outOfFor, skillInfo, today, visibleCourses } from '../lib/derive';
+import { courseById, courseColor, courseName, courseShort, dueDayOf, gradeByAssignment, gradingPeriodsOf, isOverdue, outOfFor, periodDateOf, skillInfo, today, visibleCourses } from '../lib/derive';
 import { levelName, levelOf } from '@core/skills';
 import { addDays, ago, dayLabel, dueText, mins, num } from '../lib/format';
 import { now } from '../data/store';
@@ -159,6 +160,8 @@ function Detail({ a }: { a: Assignment }) {
           {/* Where the grade counts: its standards in a standards class, its category otherwise. Always in view, one tap to change. */}
           {a.counts_for_grade && sk && <StandardPick a={a} sk={sk} />}
           {a.counts_for_grade && !sk && catSelect && <div class="kv counts-under"><span>Category</span>{catSelect}</div>}
+          {a.counts_for_grade && gradingPeriodsOf(a.course_id) && <div class="kv counts-under"><span>Counts in</span>
+            <PeriodSelect courseId={a.course_id} title={a.title} date={periodDateOf(a)} chosen={a.period_key} onPick={k => updateAssignment(a.id, { period_key: k })} /></div>}
           {!a.counts_for_grade && <p class="why counts-under">{a.counts_source === 'document' ? 'The course expectations say work like this doesn\'t count, so it\'s left out of the grade.' : 'Left out of the grade.'}{' '}
             <button type="button" class="link small" onClick={() => setCounts(a, true)}>Count it</button></p>}
           {/* Opened from Grades, changing the grade is why you're here; from the list it's one tap away. */}

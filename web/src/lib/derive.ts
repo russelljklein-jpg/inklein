@@ -3,7 +3,7 @@ import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
 import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, undated, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
-import { dueDay, dueMs } from '@core/dates';
+import { dueDay, dueMs, gradeDay } from '@core/dates';
 import { policySig } from '@core/coursedocs';
 import { codesIn } from '@core/stdsheet';
 import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
@@ -27,6 +27,8 @@ export const courseShort = (c: Course | null | undefined) => {
 export const courseColor = (id: string | null) => shade((id ? courseById.value.get(id)?.color : null) ?? '#6b6560', dark.value);
 
 export const dueDayOf = (a: Assignment) => dueDay(a, tz.value);
+/** The day work counts for in a grade: its deadline's day at school, else the day it was graded. */
+export const gradeDayOf = (a: Assignment, g?: Grade) => gradeDay(a, tz.value) ?? (g?.graded_at ? localDate(g.graded_at, tz.value) : null);
 export const dueMsOf = (a: Assignment) => dueMs(a, tz.value);
 
 /** Work the student sees: not hidden, not in a hidden class, not removed from the source. */
@@ -54,10 +56,11 @@ export function enginePolicy(p: Policy | undefined, courseId: string): EnginePol
 }
 
 export function itemFor(a: Assignment, g: Grade | undefined): Item {
-  const due = a.due_at ?? a.due_date ?? null;
+  // The school day, not the UTC one: 11:59 PM in New York is already tomorrow in UTC.
+  const due = gradeDayOf(a);
   if (!g) return { id: a.id, title: a.title, categoryId: a.category_id, date: due, state: 'ungraded', earned: null, possible: a.max_points ?? null };
   return {
-    id: a.id, title: a.title, categoryId: a.category_id, date: due ?? g.graded_at, gradedAt: g.graded_at ?? due, state: g.state,
+    id: a.id, title: a.title, categoryId: a.category_id, date: gradeDayOf(a, g), gradedAt: g.graded_at ?? a.due_at ?? due, state: g.state,
     earned: g.points_earned == null ? null : Number(g.points_earned), possible: g.points_possible == null ? (a.max_points ?? null) : Number(g.points_possible),
     letter: g.letter, weight: Number(g.weight ?? 1), extraCredit: g.extra_credit,
   };
@@ -113,6 +116,19 @@ export function treeOf(p: Policy | undefined): PeriodTree | null {
 }
 /** Work placed in a grading period by hand: assignment id → leaf key. */
 export const chosenPeriods = computed(() => new Map(assignments.value.filter(a => a.period_key).map(a => [a.id, a.period_key ?? null])));
+
+/** A class's grading periods to pick from, or null when it's graded over the whole year. dated: some have dates. */
+export function gradingPeriodsOf(courseId: string): { tree: PeriodTree; school: SchoolPeriod[]; options: { key: string; name: string }[]; dated: boolean } | null {
+  const p = policies.value.find(x => x.course_id === courseId);
+  const tree = p?.method === 'manual' ? null : treeOf(p);
+  if (!tree) return null;
+  return { tree, school: schoolPeriods.value, options: leaves(tree).map(l => ({ key: l.key, name: l.name })), dated: !undated(tree, schoolPeriods.value) };
+}
+/** The date that places an assignment in a grading period: the student's own scores for it carry theirs. */
+export function periodDateOf(a: Assignment): string | null {
+  const own = a.course_id ? skillScoresFor(a.course_id).find(x => x.assignmentId === a.id) : null;
+  return own?.date ?? gradeDayOf(a, gradeByAssignment.value.get(a.id));
+}
 
 /** Every class's grade, from the one engine. */
 /** Standard scores for one class, as the skills engine wants them. */
@@ -170,7 +186,7 @@ export function skillsOf(courseId: string, system: SkillSystem): { scores: Skill
     const level = levelFromPoints(system, g.points_earned == null ? null : Number(g.points_earned), g.points_possible == null ? (a.max_points == null ? null : Number(a.max_points)) : Number(g.points_possible));
     if (!level) continue;
     if (!sts.length) { unsorted.push({ a, level }); continue; }
-    const date = dueDayOf(a) ?? g.graded_at?.slice(0, 10) ?? null;
+    const date = gradeDayOf(a, g);
     sts.forEach((standard, i) => scores.push({ id: 'g-' + a.id + (i ? ':' + standard : ''), standard, level, title: a.title, date, assignmentId: a.id, from: 'grade', code: codeFor(standard, a.title) }));
   }
   const byDue = (x: Assignment, y: Assignment) => (dueDayOf(x) ?? '9').localeCompare(dueDayOf(y) ?? '9');
@@ -223,7 +239,9 @@ export function standardsOf(system: SkillSystem, a: Assignment, category: string
 /** A standards class with grading periods: each period graded on the standards scored in it, then weighted. */
 function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePolicy, tree: PeriodTree, school: SchoolPeriod[], day: string, chosen: Map<string, string | null>) {
   const entries = scores.map(x => ({ ...x, title: x.title ?? '' }));
-  const pick = new Map(entries.filter(e => e.assignmentId && chosen.has(e.assignmentId)).map(e => [e.id, chosen.get(e.assignmentId!) ?? null]));
+  // An assignment's pick covers all its scores; a score with no assignment has its own.
+  const own = new Map(skillScores.value.filter(x => x.period_key).map(x => [x.id, x.period_key ?? null]));
+  const pick = new Map(entries.map(e => [e.id, (e.assignmentId ? chosen.get(e.assignmentId) : null) ?? own.get(e.id) ?? null]));
   const res = calculateTreeWith(entries, () => true, es => {
     const r = skillGrade(system, es, engine.scale);
     return { percent: r.percent, letter: r.letter, result: null, explanation: r.explanation, graded: es.length, hasHypothetical: es.some(e => e.id.startsWith('wi-')) };

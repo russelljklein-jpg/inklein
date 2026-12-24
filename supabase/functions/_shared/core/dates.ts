@@ -66,6 +66,17 @@ export function dueDay(a: { due_at?: string | null; due_date?: string | null }, 
   return null;
 }
 
+/**
+ * The day a deadline counts for in a grade. One in the first hours after midnight is the end of the night before:
+ * 11:59 PM at school reads as 12:59 AM to a student whose time zone is an hour ahead, and is still that school day.
+ */
+export function gradeDay(a: { due_at?: string | null; due_date?: string | null }, tz: string): string | null {
+  if (a.due_date) return a.due_date;
+  if (!a.due_at) return null;
+  const day = localDate(a.due_at, tz);
+  return localMinutes(a.due_at, tz) < 180 ? addDays(day, -1) : day;
+}
+
 /** Sort key for deadlines: date-only deadlines sort at the end of their day. */
 export function dueMs(a: { due_at?: string | null; due_date?: string | null }, tz: string): number | null {
   if (a.due_at) return +new Date(a.due_at);

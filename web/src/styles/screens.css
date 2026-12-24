@@ -725,3 +725,5 @@ details.fine[open] > summary { margin-bottom: 8px; }
 .sk-est { color: var(--warn, var(--ink-2)); font-weight: 650; }
 .sk-tie-note { line-height: 1.5; }
 html .big-grade .letter.two, html[data-look] .big-grade .letter.two { font-size: clamp(36px, 6vw, 58px); white-space: nowrap; }
+/* The quarter a score counts in, beside it: quiet until it's needed. */
+.input.period-pick.sm { flex: none; width: auto; max-width: 160px; height: 28px; min-height: 0; padding: 0 4px 0 8px; font-size: 12px; color: var(--ink-2); }
