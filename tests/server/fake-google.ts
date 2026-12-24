@@ -14,6 +14,8 @@ export class FakeGoogle {
   refreshOk = true;
   failNext: { match: RegExp; status: number; times: number; body?: unknown }[] = [];
   calls: string[] = [];
+  /** The scope each refresh asked for (null when it asked for the whole grant). */
+  refreshScopes: (string | null)[] = [];
   pageSize = 2;
   now = Date.parse('2026-12-01T17:00:00Z');
   private seq = 0;
@@ -31,6 +33,7 @@ export class FakeGoogle {
     if (url.host === 'oauth2.googleapis.com') {
       if (url.pathname === '/token') {
         const body = new URLSearchParams(String(init.body));
+        if (body.get('grant_type') === 'refresh_token') this.refreshScopes.push(body.get('scope'));
         if (body.get('grant_type') === 'refresh_token') return this.refreshOk ? json({ access_token: 'at-' + ++this.seq, expires_in: 3600, scope: 'x' }) : json({ error: 'invalid_grant' }, 400);
         return json({ access_token: 'at-new', refresh_token: 'rt-new', expires_in: 3600, scope: body.get('code') === 'partial' ? 'openid email' : body.get('code') === 'oldcal' ? 'openid email https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.app.created' : body.get('code') === 'alias' ? 'openid email https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.student-submissions.me.readonly https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly https://www.googleapis.com/auth/classroom.announcements.readonly' : 'openid email https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly https://www.googleapis.com/auth/classroom.topics.readonly https://www.googleapis.com/auth/classroom.announcements.readonly',
           id_token: 'x.' + btoa(JSON.stringify({ sub: 'g-123', email: 'student@school.edu' })) + '.y' });
