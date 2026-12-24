@@ -105,10 +105,30 @@ function InkDrop() {
   );
 }
 
+/* Fly-through: the camera flies down a tunnel of school stuff (sheets, sticky notes, calendars, grades, to-dos)
+   that rushes past on all sides, and comes out at the wordmark. Pure CSS 3D. */
+const FLY = Array.from({ length: 36 }, (_, n) => {
+  const a = n * 137.5 * Math.PI / 180, r = 230 + ((n * 61) % 200);
+  return { kind: KINDS[n % KINDS.length], x: Math.cos(a) * r * 1.35, y: Math.sin(a) * r * .8, z: -350 - n * 150, r: ((n * 47) % 50) - 25, c: STICKY[(n >> 1) % STICKY.length] };
+});
+function FlyThrough() {
+  return (
+    <div class="lp-intro fly" aria-hidden="true">
+      <div class="fly-world">
+        {FLY.map((p, n) => (
+          <div key={n} class="fly-item" style={{ transform: `translate3d(${p.x}px, ${p.y}px, ${p.z}px) rotate(${p.r}deg)` }}><Paper kind={p.kind} c={p.c} /></div>
+        ))}
+      </div>
+      <Logo cls="lp-intro-logo fly-logo" />
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
   bell: { C: BellRings, ms: 3300, shift: .85 },
   ink: { C: InkDrop, ms: 3300, shift: 1.05 },
+  fly: { C: FlyThrough, ms: 3200, shift: .95 },
 } as const;
 export type IntroName = keyof typeof INTROS;
