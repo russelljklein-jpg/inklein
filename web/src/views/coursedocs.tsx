@@ -122,7 +122,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
                       {st && <span class={'cd-tag' + (d.status === 'needs_copy' || d.status === 'no_access' || d.status === 'unreadable' ? ' warn' : '')}>{st}</span>}</div>
                     <div class="xs muted">{usedText(d)}{d.checked_at && !d.ignored ? `${usedText(d) ? ' · ' : ''}checked ${ago(d.checked_at, now.value)}` : ''}</div>
                     {d.status === 'needs_copy' && !d.ignored && <div class="xs">Inklein can't read this kind of file. <button class="link" disabled={!!busy} onClick={() => { replacing.current = d.id; pick.current?.click(); }}>Upload a copy</button></div>}
-                    {d.status === 'no_access' && !d.ignored && <div class="xs">Inklein opens only the files you choose. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId, [d.file_id]))}>Choose it in Google</button></div>}
+                    {d.status === 'no_access' && !d.ignored && <div class="xs">Inklein can open this only once you choose it. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId, [d.file_id]))}>Choose it in Google</button></div>}
                   </div>
                   <button class="link small" disabled={!!busy} onClick={() => ignoreDoc(courseId, d.id, !d.ignored)}>{d.ignored ? 'Use it' : 'Don\'t use'}</button>
                 </li>
