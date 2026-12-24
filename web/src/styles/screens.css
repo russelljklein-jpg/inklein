@@ -372,7 +372,7 @@ html[data-look="bold"] .st-ico, html[data-look="data"] .st-ico { border-radius: 
 .imp-classes { display: grid; gap: 6px; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
 .imp-classes > div { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); position: relative;
   font-size: 14px; animation: settle .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 50ms); }
-.imp-classes > div::before { content: ""; position: absolute; left: 5px; top: 9px; bottom: 9px; width: 4px; border-radius: 99px; background: var(--c); pointer-events: none; }
+.imp-classes > div::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--c) 18%, transparent), transparent 140px); pointer-events: none; }
 .imp-classes .dot { display: none; }
 .imp-classes b { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imp-how { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; animation: fade .4s both; }
@@ -509,7 +509,7 @@ button.gb-link:hover { color: var(--accent-text); }
 .review-list { display: grid; gap: 6px; max-height: min(56vh, 520px); overflow: auto; margin: 0 -4px; padding: 2px 4px; }
 .review-row { display: grid; grid-template-columns: minmax(0, 1fr) 156px 132px 36px; grid-template-areas: "title date time del" "src src src src"; gap: 4px 8px; align-items: center; padding: 10px; border-radius: var(--r-sm); background: var(--surface-2); }
 .review-row.unsure { position: relative; background: color-mix(in oklab, var(--warn) 12%, var(--surface-solid, var(--surface))); }
-.review-row.unsure::before { content: ""; position: absolute; left: 5px; top: 9px; bottom: 9px; width: 3px; border-radius: 99px; background: var(--warn); pointer-events: none; }
+.review-row.unsure::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--warn) 22%, transparent), transparent 140px); pointer-events: none; }
 .review-row .rv-title { grid-area: title; font-weight: 650; }
 .review-row .rv-date { grid-area: date; } .review-row .rv-time { grid-area: time; } .review-row .iconbtn { grid-area: del; }
 .review-row .rv-src { grid-area: src; font-size: 12px; color: var(--ink-2); padding-left: 2px; }
@@ -525,7 +525,7 @@ button.gb-link:hover { color: var(--accent-text); }
 .stats span { font-size: 13px; font-weight: 600; }
 .stats small { font-size: 11.5px; color: var(--ink-3); }
 .stats > div.warn { position: relative; }
-.stats > div.warn::before { content: ""; position: absolute; left: 5px; top: 9px; bottom: 9px; width: 3px; border-radius: 99px; background: var(--warn); pointer-events: none; }
+.stats > div.warn::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--warn) 20%, transparent), transparent 140px); pointer-events: none; }
 .admin-tabs { margin: 18px 0 12px; }
 .admin .card.pad.stack { margin-bottom: 10px; }
 .err-row { display: flex; align-items: center; gap: 12px; }
@@ -552,9 +552,9 @@ button.gb-link:hover { color: var(--accent-text); }
 .sk-lv.none b { color: var(--ink-3); }
 /* Two across at most, so four standards make an even 2 by 2, and cards side by side are the same height. */
 .stds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(280px, (100% - 12px) / 2)), 1fr)); gap: 12px; }
-.std { position: relative; padding: 14px 16px 14px 20px; display: grid; align-content: start; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.std { position: relative; padding: 14px 16px; display: grid; align-content: start; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .std > * { min-width: 0; }
-.std::before { content: ""; position: absolute; left: 5px; top: 14px; bottom: 14px; width: 4px; border-radius: 99px; background: var(--c, var(--accent)); pointer-events: none; }
+.std::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--c, var(--accent)) 16%, transparent), transparent 140px); pointer-events: none; }
 .std-head { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 .std-head .grow { display: grid; gap: 1px; min-width: 0; }
 .std-head small { color: var(--ink-3); font-size: 12px; }
