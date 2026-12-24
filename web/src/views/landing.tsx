@@ -11,25 +11,19 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
 import { Wordmark } from '../ui/brand';
-import { Icon, P as ICON_PATHS } from '../ui/icons';
+import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
 const BASE = import.meta.env.BASE_URL;
 const MEDIA = BASE + 'media/home/';
 
-// Four things Inklein does, told as a scroll story. Each has a real screen from the demo (web/public/media/home,
-// screen-* scrolls inside the phone, tabs-* is the tab bar that stays put), a colour, a fact, and two updates that pop
-// out around the phone. Decoration apart from the words.
-type Feature = { key: string; icon: string; label: string; title: string; line: string; fact: string; tone: string; pops: [string, string][] };
+// Four things Inklein does, one chapter each: a colour, the words, a fact, and a drawn scene (Scene, keyed by `key`).
+type Feature = { key: string; icon: string; label: string; title: string; line: string; fact: string; tone: string };
 const FEATURES: Feature[] = [
-  { key: 'today', icon: 'list', label: 'Today', title: 'Every assignment. Already there.', line: 'Classroom work lands on its own, with what each piece is worth and how long it takes.', fact: '0 things to type in', tone: '#9e1631',
-    pops: [['+3 new from Classroom', 'Just now'], ['Reading questions', 'Due tonight · 6.2% of grade']] },
-  { key: 'calendar', icon: 'calendar', label: 'Calendar', title: 'Your whole week. One calendar.', line: 'Deadlines, practice and study time side by side, so nothing collides.', fact: '1 calendar instead of 4', tone: '#2f62c8',
-    pops: [['Soccer practice', '4 PM · from Google Calendar'], ['Study time added', '6 to 7 PM, before the test']] },
-  { key: 'grades', icon: 'grades', label: 'Grades', title: 'Every grade. With the math.', line: 'Worked out the way each teacher actually grades, weights and all.', fact: '3.57 GPA, always current', tone: '#2f7d4f',
-    pops: [['Spanish II ▲ 2.2%', 'This week · now an A'], ['Chemistry A−', '91.5% · standards-based']] },
-  { key: 'insights', icon: 'insights', label: 'Insights', title: 'Know what matters next.', line: 'See how each grade moved and the one thing that would help most.', fact: '1 missing, 11 points at stake', tone: '#7a4fc4',
-    pops: [['US History: 1 missing', 'Worth 11.3 points'], ['Studio Art', 'Right at the A− cutoff']] },
+  { key: 'today', icon: 'list', label: 'Today', title: 'Every assignment. Already there.', line: 'Classroom work lands on its own, with what each piece is worth and how long it takes.', fact: '0 things to type in', tone: '#9e1631' },
+  { key: 'calendar', icon: 'calendar', label: 'Calendar', title: 'Your whole week. One calendar.', line: 'Deadlines, practice and study time side by side, so nothing collides.', fact: '1 calendar instead of 4', tone: '#2f62c8' },
+  { key: 'grades', icon: 'grades', label: 'Grades', title: 'Every grade. With the math.', line: 'Worked out the way each teacher actually grades, weights and all.', fact: '3.57 GPA, always current', tone: '#2f7d4f' },
+  { key: 'insights', icon: 'insights', label: 'Insights', title: 'Know what matters next.', line: 'See how each grade moved and the one thing that would help most.', fact: '1 missing, 11 points at stake', tone: '#7a4fc4' },
 ];
 
 // The little updates that float around the phone in the hero. Decoration only.
@@ -196,9 +190,8 @@ function Words({ f, n, i }: { f: Feature; n: number; i: number }) {
 function Chapters() {
   const { i, root, go } = useStops(FEATURES.length);
   const f = FEATURES[i];
-  const art = ART_KINDS.includes(new URLSearchParams(location.search).get('art') as any) ? new URLSearchParams(location.search).get('art') as ArtKind : 'scenes';
   return (
-    <div class={'lp-stops lp-chap with-' + art} ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
+    <div class="lp-stops lp-chap" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
       <Marks />
       <div class="lp-pin">
         <div class="lp-chap-nums" aria-hidden="true">{FEATURES.map((g, n) => <span key={g.key} class={at(n, i)}>0{n + 1}</span>)}</div>
@@ -206,8 +199,8 @@ function Chapters() {
           <Tabs i={i} go={go} />
           <div class="lp-chap-words" aria-live="polite">{FEATURES.map((g, n) => <Words key={g.key} f={g} n={n} i={i} />)}</div>
         </div>
-        <div class={'lp-chap-stage art-' + art} aria-hidden="true">
-          {FEATURES.map((g, n) => <div key={g.key} class={'lp-art' + at(n, i)}><Art kind={art} f={g} on={n === i} /></div>)}
+        <div class="lp-chap-stage" aria-hidden="true">
+          {FEATURES.map((g, n) => <div key={g.key} class={'lp-art' + at(n, i)}><Scene k={g.key} /></div>)}
         </div>
       </div>
     </div>
@@ -215,50 +208,9 @@ function Chapters() {
 }
 
 
-/*
- * What sits beside the words in each chapter. Three versions while one is picked (?art=scenes, numbers or glyphs):
- * scenes are small drawn moments built from shapes (cards landing, a week filling in, a grade ring, a chart drawing);
- * numbers are the one big figure for each feature, counting up; glyphs are each feature's icon, huge, drawing itself.
- * Every piece starts when its chapter arrives (.on) and resets when it leaves.
- */
-type ArtKind = 'scenes' | 'numbers' | 'glyphs';
-const ART_KINDS: ArtKind[] = ['scenes', 'numbers', 'glyphs'];
-const BIG: Record<string, { to: number; dp: number; pre?: string; label: string }> = {
-  today: { to: 0, dp: 0, label: 'things to type in' },
-  calendar: { to: 1, dp: 0, label: 'calendar instead of 4' },
-  grades: { to: 3.57, dp: 2, label: 'GPA, always current' },
-  insights: { to: 11, dp: 0, pre: '+', label: 'points within reach' },
-};
-
-/** Counts from 0 to `to` over about a second each time `on` turns true. */
-function useCount(to: number, on: boolean) {
-  const [v, setV] = useState(on ? to : 0);
-  useEffect(() => {
-    if (!on) { setV(0); return; }
-    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) { setV(to); return; }
-    let raf = 0; const t0 = performance.now() + 250;
-    const tick = (t: number) => { const k = Math.min(1, Math.max(0, (t - t0) / 1100)); setV(to * (1 - Math.pow(1 - k, 4))); if (k < 1) raf = requestAnimationFrame(tick); };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [on, to]);
-  return v;
-}
-
-function Art({ kind, f, on }: { kind: ArtKind; f: Feature; on: boolean }) {
-  if (kind === 'numbers') return <BigNumber f={f} on={on} />;
-  if (kind === 'glyphs') return (
-    <div class="lp-glyph"><i class="r1" /><i class="r2" />
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d={ICON_PATHS[f.icon]} pathLength={1} /></svg>
-    </div>
-  );
-  return <Scene k={f.key} />;
-}
-
-function BigNumber({ f, on }: { f: Feature; on: boolean }) {
-  const b = BIG[f.key], v = useCount(b.to, on);
-  return <div class="lp-big"><i class="r1" /><i class="r2" /><b>{b.pre}{v.toFixed(b.dp)}</b><span>{b.label}</span></div>;
-}
-
+/* What sits beside the words in each chapter: a small moment drawn from shapes in white on the chapter's colour
+   (cards landing, a week filling in, a grade ring, a chart drawing). It plays when its chapter arrives (.on) and resets
+   when it leaves. */
 const Line = ({ w }: { w: number }) => <span class="ln" style={{ width: w + '%' }} />;
 function Scene({ k }: { k: string }) {
   if (k === 'today') return (

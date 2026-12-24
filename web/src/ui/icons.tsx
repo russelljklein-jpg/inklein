@@ -1,4 +1,4 @@
-export const P: Record<string, string> = {
+const P: Record<string, string> = {
   home: 'M3 10.5 12 3l9 7.5M5 9v11h5v-6h4v6h5V9',
   list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   listnum: 'M9 6h11M9 12h11M9 18h11M4 5h1v3M4 5l-.7.5M4.3 15.3h1.4L4 17h1.6M4 11.3h1.6l-1.3 1.6h.9',
