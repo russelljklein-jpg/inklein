@@ -53,8 +53,10 @@
 /* The phone and its floating updates (views/landing.tsx Phone). The phone runs off the bottom of the hero. */
 .lp-scene { position: relative; justify-self: center; width: min(620px, 100%); padding: 0 110px; }
 .lp-phone { z-index: 1; margin: 0 auto; width: min(340px, 100%); padding-bottom: 0; border-radius: var(--r) var(--r) 0 0; }
-.lp-phone .lp-device-screen { border-radius: calc(var(--r) - var(--bez)) calc(var(--r) - var(--bez)) 0 0; }
-.lp-phone img { aspect-ratio: 390 / 700; object-fit: cover; object-position: top; }
+.lp-phone .lp-device-screen { border-radius: calc(var(--r) - var(--bez)) calc(var(--r) - var(--bez)) 0 0;
+  /* A status bar in the app's header colour, so the screenshot starts below the rounded corners and the island. */
+  padding-top: 40px; background: #9e1531; }
+.lp-phone img { aspect-ratio: 390 / 680; object-fit: cover; object-position: top; }
 .lp-chip { position: absolute; z-index: 2; display: flex; gap: 12px; align-items: center; width: 228px; padding: 12px 14px 12px 12px; border-radius: 18px;
   background: rgba(255, 255, 255, .92); color: #141110; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 18px 40px rgba(30, 0, 8, .28); font-size: 13px; line-height: 1.3; animation: lp-float 6s ease-in-out infinite; }
