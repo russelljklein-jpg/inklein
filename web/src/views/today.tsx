@@ -9,7 +9,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
 import { pctText } from '@core/priority';
-import { okAfterDue, setDone, syncNow, syncing, updateAssignment } from '../data/actions';
+import { okAfterDue, setDone, setManyDone, syncNow, syncing, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
 import { courseById, courseColor, courseGrades, courseShort, lastSync, skillInfo, syncProblem, today, visibleCourses } from '../lib/derive';
@@ -127,6 +127,7 @@ export function Today() {
       <div class="page narrow" ref={root}>
         {backend.kind === 'mock' && <div class="banner"><div><b>This is a preview</b><span>Made-up classes. Nothing is saved.</span></div></div>}
         <Filters />
+        <MissingAll list={all.filter(r => r.a.status !== 'done' && TYPES.missing(r) && passes(r))} />
         <div class="stagger">
           <TodayBlock plan={plan} t={t} />
           {plan.thisWeek.length > 0 && <WeekBlock k="w:this" title="Rest of this week" days={plan.thisWeek} plan={plan} t={t} onSpread={() => setSpread([t, ...plan.thisWeek])} />}
@@ -182,6 +183,18 @@ function Filters() {
       <button class="chip" aria-pressed={on('mine')} onClick={() => flip('mine')}>Added by me</button>
       <button class="chip" aria-pressed={cls.length > 0} onClick={classMenu} style={one ? { '--c': courseColor(one.id) } : undefined}>{one ? <><i />{courseShort(one)}</> : cls.length ? `${cls.length} classes` : 'Class'}<Icon name="down" /></button>
       <button class="chip quiet" aria-pressed={selecting.value} onClick={() => (selecting.value ? (selecting.value = false, selected.value = new Set()) : startSelect())}>Select</button>
+    </div>
+  );
+}
+
+/** Only when missing work has piled up: one button to clear it. Follows the filters, so one class can be cleared alone. */
+const PILE = 5;
+function MissingAll({ list }: { list: Row[] }) {
+  if (list.length < PILE || selecting.value) return null;
+  return (
+    <div class="miss-all">
+      <span class="grow"><b>{list.length} missing</b><span>Already did them? This won't turn anything in.</span></span>
+      <button class="btn small" onClick={() => { haptic('success'); setManyDone(list.map(r => r.a)); }}><Icon name="check" />Mark all as done</button>
     </div>
   );
 }

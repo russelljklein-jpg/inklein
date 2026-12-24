@@ -36,6 +36,32 @@ export function setDone(a: Assignment, done: boolean) {
     { undo: done ? (ask ? 'Done' : `Done: ${a.title}`) : undefined, choices: ask ? { lead: 'Took', options: timeChoices(a).map(m => ({ label: fmtShort(m), run: () => recordTime(a, m) })) } : undefined });
 }
 
+/** Finish many tasks at once, with one Undo that puts every one back as it was. Only in Inklein: nothing is turned in. */
+export async function setManyDone(list: Assignment[]) {
+  const before = list.map(a => ({ id: a.id, status: a.status, completed_at: a.completed_at }));
+  const show = (rows: Pick<Assignment, 'id' | 'status' | 'completed_at'>[]) => {
+    const m = new Map(rows.map(r => [r.id, r]));
+    capture(document.querySelector('.page'));
+    assignments.value = assignments.value.map(a => m.has(a.id) ? { ...a, status: m.get(a.id)!.status, completed_at: m.get(a.id)!.completed_at } : a);
+  };
+  const patch = { status: 'done' as const, completed_at: new Date(nowMs()).toISOString() };
+  const after = before.map(b => ({ id: b.id, ...patch }));
+  const undo = async () => {
+    show(before);
+    try {
+      for (const s of new Set(before.map(b => b.status)))
+        await backend.updateMany<Assignment>('assignments', before.filter(b => b.status === s).map(b => b.id), { status: s, completed_at: null });
+      backend.track('assignment.many_undone', { n: list.length });
+    } catch (e) { fail(e); reload(); }   // part of it may have saved, so show what the server has
+  };
+  show(after);
+  try {
+    await backend.updateMany<Assignment>('assignments', before.map(b => b.id), patch);
+    backend.track('assignment.many_done', { n: list.length });
+    toast(`Marked ${list.length} as done`, { action: { label: 'Undo', run: undo }, ms: 12000 });
+  } catch (e) { show(before); fail(e); reload(); }
+}
+
 /* ---------- learning how long work takes ----------
    Estimates start from typical times and move toward how long the student's own work took (core/work). The only
    way to learn that is to ask, so finishing a task can offer one-tap answers inside the Done message. It asks

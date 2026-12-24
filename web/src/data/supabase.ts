@@ -146,6 +146,15 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       if (error) throw new BackendError(friendly(error), error.code);
       return data;
     },
+    async updateMany(table, ids, patch) {
+      const out: unknown[] = [];
+      for (let i = 0; i < ids.length; i += 100) {   // the ids travel in the address, which has a length limit
+        const { data, error } = await sb.from(table).update(patch as never).in('id', ids.slice(i, i + 100)).select();
+        if (error) throw new BackendError(friendly(error), error.code);
+        out.push(...data);
+      }
+      return out as never;
+    },
     async getOne(table, id, columns) {
       const { data, error } = await sb.from(table).select(columns).eq('id', id).maybeSingle();
       if (error) throw new BackendError(friendly(error), error.code);

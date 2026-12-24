@@ -38,6 +38,19 @@ async def main():
       await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
+    async def missing_all():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      await expect(pg.locator('.miss-all')).to_have_count(0)   # one or two missing: no button
+      await pg.goto(BASE + '&behind#/'); await pg.wait_for_timeout(500)   # a pile of them
+      box = pg.locator('.miss-all'); n = int((await box.locator('b').inner_text()).split()[0]); assert n >= 5, n
+      await box.locator('.btn').click()
+      await expect(box).to_have_count(0)
+      await expect(pg.locator('.summary')).not_to_contain_text('missing')
+      await expect(pg.locator('.toast')).to_contain_text(f'Marked {n} as done')
+      await pg.locator('.toast button', has_text='Undo').click()
+      await expect(box.locator('b')).to_have_text(f'{n} missing')
+    await step('mark all missing as done, then undo', missing_all())
+
     async def done_slip():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       row = pg.locator('.task', has_text='Read Act III')
