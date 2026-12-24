@@ -37,7 +37,30 @@ export const newNote = (folder_id: string | null = null, course_id: string | nul
 export const showNote = (id: string) => { notesOpen.value = true; focusNote.value = id; };
 
 const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
-const sorted = (list: Note[]) => [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated_at.localeCompare(a.updated_at));
+/** Pinned first. Then notes never dragged anywhere (newest edit on top, so a new note shows at the top), then
+ *  notes in the order the student dragged them into. */
+const sorted = (list: Note[]) => [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
+  || Number(a.position != null) - Number(b.position != null)
+  || (a.position != null && b.position != null ? a.position - b.position : b.updated_at.localeCompare(a.updated_at)));
+
+/**
+ * Move one note to just before or after another, then number every note in the new order so it sticks. Only
+ * notes whose number changed are saved. A note keeps its pinned state: it moves among notes like it.
+ */
+function moveNote(id: string, targetId: string, after: boolean) {
+  if (id === targetId) return;
+  const all = sorted(notes.value);
+  const moving = all.find(n => n.id === id), target = all.find(n => n.id === targetId);
+  if (!moving || !target || !!moving.pinned !== !!target.pinned) return;
+  const rest = all.filter(n => n.id !== id);
+  rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, moving);
+  rest.forEach((n, i) => { if (n.position !== i + 1) patchNote(n, { position: i + 1 }); });
+}
+/** The note just before (-1) or after (+1) this one, among notes with the same pinned state. */
+function neighbour(n: Note, dir: -1 | 1): Note | undefined {
+  const group = sorted(notes.value).filter(x => !!x.pinned === !!n.pinned);
+  return group[group.findIndex(x => x.id === n.id) + dir];
+}
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const stripCache = document.createElement('div');
 /** A note's body is kept as rich HTML (lists included); plain text out of it for search and previews. */
@@ -73,6 +96,9 @@ function noteMenu(n: Note): MenuItem[] {
     { heading: true, label: 'Class' },
     { label: 'No class', on: !n.course_id, run: () => patchNote(n, { course_id: null }) },
     ...visibleCourses.value.map(c => ({ label: courseShort(c), on: n.course_id === c.id, run: () => patchNote(n, { course_id: c.id }) })),
+    { sep: true, label: '' },
+    ...(neighbour(n, -1) ? [{ label: 'Move earlier', icon: 'up', run: () => moveNote(n.id, neighbour(n, -1)!.id, false) }] : []),
+    ...(neighbour(n, 1) ? [{ label: 'Move later', icon: 'down', run: () => moveNote(n.id, neighbour(n, 1)!.id, true) }] : []),
     ...(n.width ? [{ sep: true, label: '' }, { label: 'Fit width to the row', icon: 'expand', run: () => patchNote(n, { width: null }) }] : []),
     { sep: true, label: '' },
     { label: 'Delete note', icon: 'trash', danger: true, run: () => deleteNote(n) },
@@ -153,6 +179,71 @@ function useResize(n: Note, root: { current: HTMLElement | null }, body: { curre
   return { w, resizing, grip };
 }
 
+/**
+ * Drag a note by its handle (top-right, on hover) or by the empty part of its footer to put it somewhere else.
+ * A small card with its title follows the pointer, the note itself fades where it was, a bar shows where it
+ * will land, and letting go saves the new order.
+ */
+function useReorder(n: Note, root: { current: HTMLElement | null }) {
+  const [dragging, setDragging] = useState(false);
+  const start = (e: PointerEvent) => {
+    const el = root.current, grid = el?.parentElement;
+    if (e.button !== 0 || !el || !grid) return;
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY;
+    const scroller = el.closest('.nw-body') as HTMLElement | null ?? document.scrollingElement as HTMLElement | null;
+    let on = false, ghost: HTMLElement | null = null, drop: { el: HTMLElement; id: string; after: boolean } | null = null;
+    const clear = () => { if (drop) delete drop.el.dataset.drop; drop = null; };
+    const move = (ev: PointerEvent) => {
+      if (!on) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+        on = true; setDragging(true);
+        ghost = document.createElement('div');
+        ghost.className = 'kn-ghost' + (el.classList.contains('tinted') ? ' tinted' : '');
+        ghost.style.cssText = el.style.cssText.replace(/transform[^;]*;?/, '');
+        ghost.textContent = n.title || textOf(n.body).slice(0, 60) || 'Note';
+        document.body.appendChild(ghost);
+      }
+      // Near the top or bottom of the window, scroll so a note can travel past what's on screen.
+      if (scroller) {
+        const r = scroller === document.scrollingElement ? { top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
+        if (ev.clientY < r.top + 40) scroller.scrollTop -= 12; else if (ev.clientY > r.bottom - 40) scroller.scrollTop += 12;
+      }
+      if (ghost) ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
+      const hit = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.knote:not(.compose)') as HTMLElement | null;
+      clear();
+      if (!hit || hit === el || hit.parentElement !== grid || !hit.dataset.id) return;
+      const r = hit.getBoundingClientRect();
+      // One note to a row: before or after by height. Several to a row: by which half the pointer is over.
+      const stacked = r.width > grid.clientWidth * 0.7;
+      const after = stacked ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2;
+      hit.dataset.drop = stacked ? (after ? 'b' : 't') : (after ? 'r' : 'l');
+      drop = { el: hit, id: hit.dataset.id, after };
+    };
+    const end = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      ghost?.remove();
+      const d = drop; clear();
+      if (!on) return;
+      setDragging(false);
+      if (d) moveNote(n.id, d.id, d.after);
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  };
+  /** The empty part of the footer drags too, with a mouse (on a touch screen it's left for scrolling). */
+  const fromFooter = (e: PointerEvent) => {
+    const t = e.target as HTMLElement;
+    if (e.pointerType === 'mouse' && (t === e.currentTarget || t.classList.contains('grow') || t.classList.contains('kn-when'))) start(e);
+  };
+  const handle = <button class="kn-move" type="button" aria-label={`Move ${n.title || 'note'}`} title="Drag to move" onPointerDown={start}
+    onKeyDown={e => {
+      const dir = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : 0;
+      const nb = dir && neighbour(n, dir as -1 | 1);
+      if (nb) { e.preventDefault(); moveNote(n.id, nb.id, dir > 0); }
+    }}><Icon name="move" /></button>;
+  return { dragging, handle, fromFooter };
+}
+
 // ---------- one note, editable in place ----------
 function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean }) {
   const [title, setTitle] = useState(n.title);
@@ -206,8 +297,9 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
   const hex = hexOf(n.color);
   const empty = !n.title && !textOf(n.body);
   const { w, resizing, grip } = useResize(n, root, bodyRef);
+  const { dragging, handle, fromFooter } = useReorder(n, root);
   return (
-    <article ref={root} class={'knote' + (hex ? ' tinted' : '') + (n.collapsed ? ' collapsed' : '') + (w ? ' sized' : '') + (resizing ? ' resizing' : '')}
+    <article ref={root} class={'knote' + (hex ? ' tinted' : '') + (n.collapsed ? ' collapsed' : '') + (w ? ' sized' : '') + (resizing ? ' resizing' : '') + (dragging ? ' dragging' : '')} data-id={n.id}
       data-title={n.title} data-empty={empty || undefined} style={{ ...(hex ? { '--nc': hex } : {}), ...(w ? { '--kw': w + 'px' } : {}) }}
       onFocusIn={() => (editingRef.current = true)} onFocusOut={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) flush(); }}>
       <input class="kn-title" value={title} placeholder="Title" aria-label="Title" maxLength={200}
@@ -215,7 +307,7 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bodyRef.current?.focus(); } }} />
       {!n.collapsed && <div ref={bodyRef} class="kn-body" contentEditable data-placeholder="Note" role="textbox" aria-multiline="true"
         aria-label={`Note${n.title ? ': ' + n.title : ''}`} onInput={onBodyInput} />}
-      <footer class="kn-foot">
+      <footer class="kn-foot" onPointerDown={fromFooter}>
         {c && <span class="note-tag" style={{ '--c': courseColor(c.id) }}>{courseShort(c)}</span>}
         {f && <a class="note-tag folder" href={href('/notes/' + f.id)}><Icon name="folder" />{f.name}</a>}
         <span class="kn-when">{ago(n.updated_at, now.value)}</span>
@@ -230,6 +322,7 @@ function InlineNote({ n, showFolder = true }: { n: Note; showFolder?: boolean })
         </span>
       </footer>
       {grip}
+      {handle}
     </article>
   );
 }

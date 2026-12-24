@@ -155,7 +155,9 @@ export interface ClassMeeting { id: string; user_id: string; course_id: string; 
 export type NoteColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple' | 'orange' | 'gray';
 export interface Note { id: string; user_id: string; title: string; body: string; color: NoteColor | null; folder_id: string | null; course_id: string | null; pinned: boolean; collapsed: boolean;
   /** The width the student dragged the note to, in pixels; null takes its share of the row. */
-  width?: number | null; created_at: string; updated_at: string }
+  width?: number | null;
+  /** Where the student dragged the note to: lower comes first; null (never placed) comes before placed notes. */
+  position?: number | null; created_at: string; updated_at: string }
 /** A student's own background photo. The snapshot carries only the small preview; the full photo loads when it's used. */
 export interface UserPhoto { id: string; user_id: string; label: string; thumb: string; data?: string; created_at: string }
 

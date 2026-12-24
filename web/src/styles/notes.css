@@ -80,6 +80,27 @@ html[data-mode="dark"] .knote.tinted { background: color-mix(in oklab, var(--nc)
 .knote.resizing { user-select: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .knote:has(.kn-grip) .kn-foot { padding-right: 18px; }
 @media (max-width: 640px) { .kn-grip { display: none; } .knote:has(.kn-grip) .kn-foot { padding-right: 6px; } }
+/* Moving a note: a handle in its top-right corner (on hover), the note lifted while it follows the pointer,
+   and an accent bar on the side of the note it will land beside. */
+.kn-move { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--ink-3); cursor: grab; touch-action: none; opacity: 0; transition: opacity .15s, background .15s, color .15s; z-index: 1; }
+.kn-move svg { width: 15px; height: 15px; }
+.knote:hover .kn-move, .kn-move:focus-visible, .knote.dragging .kn-move { opacity: 1; }
+.kn-move:hover { background: color-mix(in oklab, var(--ink) 8%, transparent); color: var(--ink); }
+@media (hover: none) { .kn-move { opacity: 1; } }
+.knote:has(.kn-move) .kn-title { padding-right: 40px; }
+.kn-foot { cursor: default; }
+.knote.dragging { opacity: .35; user-select: none; }
+html:has(.knote.dragging), html:has(.knote.dragging) * { cursor: grabbing !important; }
+.kn-ghost { position: fixed; left: 0; top: 0; z-index: 1000; max-width: 240px; padding: 10px 14px; border-radius: var(--r-sm); pointer-events: none;
+  background: var(--surface-solid, var(--surface)); color: var(--ink); font-weight: 700; font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 14px 34px rgba(20, 16, 14, .24); rotate: -2deg; }
+.kn-ghost.tinted { background: color-mix(in oklab, var(--nc) 22%, var(--surface-solid, var(--surface))); }
+.knote[data-drop]::before { content: ""; position: absolute; border-radius: 3px; background: var(--accent); pointer-events: none; }
+.knote[data-drop="l"]::before { left: -7px; top: 4px; bottom: 4px; width: 4px; }
+.knote[data-drop="r"]::before { right: -7px; top: 4px; bottom: 4px; width: 4px; }
+.knote[data-drop="t"]::before { top: -7px; left: 4px; right: 4px; height: 4px; }
+.knote[data-drop="b"]::before { bottom: -7px; left: 4px; right: 4px; height: 4px; }
 /* Collapsed: just the title and footer, so a long note doesn't crowd out the rest of the window. */
 .knote.collapsed .kn-title { padding-bottom: 12px; }
 .kn-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 4px 14px; flex-wrap: wrap; }
