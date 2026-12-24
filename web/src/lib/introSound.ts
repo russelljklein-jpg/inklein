@@ -50,6 +50,22 @@ function chime(ctx: Ctx, o: AudioNode, t: number, base = 880, vol = .22, len = 1
     osc.connect(g).connect(o); osc.start(t); osc.stop(t + len + .05);
   });
 }
+/** A warm, full chord that swells a touch and is held, then fades (E flat major, spread over two octaves).
+    Each note is two slightly detuned saw/triangle voices through a soft low-pass, so it sounds round, not buzzy. */
+function chord(ctx: Ctx, o: AudioNode, t: number, len = 2.6) {
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .4;
+  lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(2200, t + .25); lp.frequency.exponentialRampToValueAtTime(700, t + len);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.2, t + .03); g.gain.linearRampToValueAtTime(.16, t + .5);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  lp.connect(g).connect(o);
+  [155.56, 233.08, 311.13, 392, 466.16, 622.25].forEach((f, i) => [-4, 4].forEach(cents => {
+    const osc = ctx.createOscillator(); osc.type = i < 2 ? 'sawtooth' : 'triangle';
+    osc.frequency.value = f; osc.detune.value = cents;
+    const v = ctx.createGain(); v.gain.value = i < 2 ? .22 : .5;
+    osc.connect(v).connect(lp); osc.start(t); osc.stop(t + len + .05);
+  }));
+}
 /** A school bell: a struck metal tone with uneven overtones and a long ring. */
 function bell(ctx: Ctx, o: AudioNode, t: number) {
   [[1, .5], [2.76, .3], [5.4, .16], [8.93, .08], [.5, .25]].forEach(([m, v]) => {
@@ -84,11 +100,9 @@ function tick(ctx: Ctx, o: AudioNode, t: number) {
 export function schedule(kind: string, ctx: Ctx, dest: AudioNode, t0: number) {
   const o = out(ctx, dest);
   if (kind === 'paper') {
-    whoosh(ctx, o, t0, 1.7, 250, 2200, .3);
     for (let k = 0; k < 22; k++) rustle(ctx, o, t0 + .15 + k * .07 + Math.random() * .04, .05 + k * .004);
-    snap(ctx, o, t0 + 1.68);
-    chime(ctx, o, t0 + 1.72, 784, .2);
-    whoosh(ctx, o, t0 + 2.45, .7, 600, 3200, .22);
+    snap(ctx, o, t0 + 1.68, .5);
+    chord(ctx, o, t0 + 1.7);
   } else if (kind === 'bell') {
     for (let k = 0; k < 8; k++) tick(ctx, o, t0 + .1 + k * .175);
     bell(ctx, o, t0 + 1.43);
