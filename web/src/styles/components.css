@@ -34,6 +34,10 @@ html[data-look="bold"] .seg button[aria-pressed="true"] { background: var(--ink)
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"]::after { transform: translateX(17px); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* The class name on a solid label. The colour is nudged a little so the small text on it stays easy to read:
+   white on a deeper shade in light mode, near-black on a brighter one in dark mode. */
+.cls-label { display: inline-block; max-width: 100%; padding: 1px 8px; border-radius: min(4px, var(--radius)); background: color-mix(in srgb, var(--c) 91%, #000); color: #fff; }
+html[data-mode="dark"] .cls-label { background: color-mix(in srgb, var(--c) 92%, #fff); color: #141211; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--ink-3)); flex: none; }
 .badge { display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 8px; border-radius: 5px; font-size: 11.5px; font-weight: 700; white-space: nowrap; background: var(--surface-2); color: var(--ink-2); }
 .badge svg { width: 12px; height: 12px; }
@@ -195,7 +199,7 @@ html[data-look="bold"] .qa { border-radius: var(--r-sm); }
 .sug b { display: block; font-size: 14px; }
 .sug small { font-size: 12px; color: var(--ink-2); }
 .move { position: relative; padding-left: 16px; }
-.move::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c, var(--ink-3)); }
+.move::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--strip); background: var(--c, var(--ink-3)); }
 
 /* search */
 .search-wrap { place-items: start center; padding-top: 10vh; }
@@ -246,8 +250,8 @@ html[data-look="bold"] .tour-tip b { font-size: 22px; }
 .w-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
 .w-head h3 { flex: 1; font: var(--display-weight) var(--t-lg)/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
 html[data-look="bold"] .w-head h3 { font-size: 24px; }
-.w-row { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 12px; border-radius: var(--r-sm); color: var(--ink); text-align: left; width: 100%; }
-.w-row::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--c); }
+.w-row { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 14px; border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--ink); text-align: left; width: 100%; }
+.w-row::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; background: var(--c); }
 .w-row:hover { background: var(--surface-2); text-decoration: none; }
 .w-row b { font-size: 14px; font-weight: 650; }
 .w-row small { display: block; font-size: 12px; color: var(--ink-2); }

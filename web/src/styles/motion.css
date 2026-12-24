@@ -40,7 +40,7 @@ html[data-mode="dark"] { --flood: #2c8a55; --bird: #b8354d; --bird-2: #8a2032; }
 .task[data-done="pelican"] { --over: #8a2032; }
 /* On the deep colors the words turn white as the color passes. */
 .task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-title, .t-meta, .t-meta *, .t-stats *, .hbtn) { color: #fff !important; transition: color .2s .16s; }
-.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-flag, .hbtn) { background: none; }
+.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-flag, .t-cls, .hbtn) { background: none; }
 .task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) .handle { opacity: 0; transition: opacity .2s; }
 .task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) .t-hover { background: none; box-shadow: none; }
 

@@ -62,7 +62,7 @@ export function Grades({ courseId }: { courseId?: string }) {
               const work = assignments.value.some(a => a.course_id === c.id);
               return (
                 <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id) }}>
-                  <span class="cr-name">{courseName(c)}{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
+                  <span class="cr-name"><span class="cls-label">{courseName(c)}</span>{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
                   <span class={'letter' + (g.shown.letter ? '' : ' none')}>{g.shown.letter ?? (g.shown.percent != null ? pct(g.shown.percent) : '–')}</span>
                   <Icon name="chevron" />
                   <span class="cr-sub">{g.shown.percent != null ? <><span data-count>{pct(g.shown.percent)}</span>{g.tree && g.shown.label ? <span class="faint"> {g.shown.label}</span> : null}</> : work ? 'Nothing graded yet' : 'No work yet'}

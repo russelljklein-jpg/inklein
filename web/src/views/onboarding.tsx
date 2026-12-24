@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateProfile } from '../data/actions';
 import { assignments, backend, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
 import { skipTutorial, startTutorial } from './tour';
-import { courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
+import { courseColor, courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
@@ -148,7 +148,7 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
       </ol>
       {courses.length > 0 && <div class="imp-classes">
         {courses.map((c, i) => { const su = setupOf(c.id); return (
-          <div key={c.id} style={{ '--c': c.color, '--i': Math.min(i, 10) }}><span class="dot" /><b class="grow">{courseName(c)}</b>
+          <div key={c.id} style={{ '--c': courseColor(c.id), '--i': Math.min(i, 10) }}><span class="dot" /><b class="grow">{courseName(c)}</b>
             <span class={'imp-how ' + su.kind}>{su.kind === 'reading' ? <><i class="imp-spin" />Reading course documents</> : su.kind === 'estimate' ? (importing ? '' : 'Total points') : su.label}</span></div>); })}
       </div>}
       {!importing && !failed && !nCls && <Callout tone="warn">No classes turned up. Check that you connected your school Google account, or add classes yourself in Grades.</Callout>}

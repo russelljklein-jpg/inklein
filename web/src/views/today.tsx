@@ -326,7 +326,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
       <button class="t-body" onClick={click} aria-label={`${a.title}. Edit`}>
         <span class="t-title"><span class="t-ink">{a.title}</span></span>
         <span class="t-meta">
-          {c ? <span class="t-cls">{courseShort(c)}</span> : <span class="t-cls" style={{ color: 'var(--ink-2)' }}>Personal</span>}
+          {c ? <span class="t-cls cls-label">{courseShort(c)}</span> : <span class="t-cls none">Personal</span>}
           {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
             : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
           {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing ? '' : 'Due '}</span>{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span>}
@@ -363,7 +363,7 @@ function FolderRow({ f, parts, t, i }: { f: Folder; parts: Row[]; t: string; i: 
       <button class="t-body" onClick={toggle} aria-expanded={open}>
         <span class="t-title">{f.name}</span>
         <span class="t-meta">
-          {c && <span class="t-cls">{courseShort(c)}</span>}
+          {c && <span class="t-cls cls-label">{courseShort(c)}</span>}
           <span>{parts.length === 1 ? parts[0].a.title : `${parts.length} parts here`}</span>
           {first?.due && <span class="t-due">next due {dueShort(first, t)}</span>}
           <span class="faint hide-sm">{doneN} of {all.length} done</span>
