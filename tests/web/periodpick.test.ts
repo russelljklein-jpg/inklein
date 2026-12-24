@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { gradeDay } from '@core/dates';
+import { assignments, courses, grades, periods, policies, profile, skillScores } from '../../web/src/data/store';
+import { courseGrades, gradingPeriodsOf, periodDateOf } from '../../web/src/lib/derive';
+
+// The grade views read the page's address and saved look as they load; there is no page here.
+vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  const none = () => undefined;
+  g.location ??= { hash: '', href: 'http://localhost/', pathname: '/', search: '', hostname: 'localhost' };
+  g.localStorage ??= { getItem: () => null, setItem: none, removeItem: none };
+  g.addEventListener ??= none;
+  g.matchMedia ??= () => ({ matches: false, addEventListener: none });
+  g.requestAnimationFrame ??= none;
+  const el = () => ({ dataset: {}, style: { setProperty: none, removeProperty: none }, classList: { toggle: none, add: none, remove: none }, setAttribute: none, append: none, appendChild: none, remove: none });
+  g.document ??= { addEventListener: none, documentElement: el(), head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' };
+});
+
+const NY = 'America/New_York';
+const TREE = { preset: 'custom', from: 'document', primary: 'top', nodes: [
+  { key: 's1', name: 'Semester 1', weight: 100, children: [{ key: 'q1', name: 'Quarter 1', weight: 45, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 55, ref: 'Q2' }] }] };
+const DATES = [{ id: '1', name: 'Q1', starts_on: '2026-09-08', ends_on: '2026-11-06' }, { id: '2', name: 'Q2', starts_on: '2026-11-07', ends_on: '2027-01-22' }];
+const work = (o: object) => ({ id: 'a', course_id: 'c', source: 'classroom', title: 'Lectura', counts_for_grade: true, max_points: 100, due_at: null, due_date: null, period_key: null, category_id: null, ...o });
+const score = (id: string, standard: string, level: string, o: object = {}) => ({ id, course_id: 'c', assignment_id: null, title: id, standard, level, scored_on: '2026-12-24', created_at: '2026-12-24T12:00:00Z', source: 'student', ...o });
+const semester = () => courseGrades.value.get('c')!.tree!.res.year.children[0];
+const quarters = () => semester().children.map(q => q.percent);
+
+beforeEach(() => {
+  profile.value = { timezone: NY } as never;
+  courses.value = [{ id: 'c', name: 'Spanish' }] as never;
+  policies.value = [{ course_id: 'c', method: 'skills', skill_system: 'language', periods: TREE }] as never;
+  periods.value = DATES as never;
+  assignments.value = []; grades.value = []; skillScores.value = [];
+});
+
+describe('the day a deadline counts for', () => {
+  it('is the school day, whether the time zone is New York or an hour ahead', () => {
+    const lastNight = { due_at: '2026-11-07T04:59:00Z' };   // Nov 6, 11:59 PM in New York
+    expect(gradeDay(lastNight, NY)).toBe('2026-11-06');
+    expect(gradeDay(lastNight, 'America/La_Paz')).toBe('2026-11-06');
+    expect(gradeDay({ due_at: '2026-11-07T13:00:00Z' }, NY)).toBe('2026-11-07');
+    expect(gradeDay({ due_date: '2026-11-07' }, NY)).toBe('2026-11-07');
+  });
+});
+
+describe('picking a quarter', () => {
+  it('moves a typed score, and the semester follows the 45/55 weights', () => {
+    skillScores.value = [score('Listening 1', 'Listening', 'AE+'), score('Writing 1', 'Writing', 'EE')] as never;
+    expect(quarters()).toEqual([null, 91]);
+    skillScores.value = skillScores.value.map(x => (x.id === 'Listening 1' ? { ...x, period_key: 'q1' } : x));
+    expect(quarters()).toEqual([86, 96]);
+    expect(semester().percent).toBeCloseTo(91.5, 6);
+  });
+  it('an assignment\'s pick covers its scores', () => {
+    assignments.value = [work({ due_date: '2026-10-01', period_key: 'q1' })] as never;
+    skillScores.value = [score('x', 'Reading', 'ME', { assignment_id: 'a' })] as never;
+    expect(periodDateOf(assignments.value[0])).toBe('2026-12-24');
+    expect(quarters()).toEqual([90, null]);
+  });
+  it('places a last-night deadline in the quarter that is ending, in a points class too', () => {
+    policies.value = [{ course_id: 'c', method: 'points', periods: TREE }] as never;
+    assignments.value = [work({ due_at: '2026-11-07T04:59:00Z' })] as never;
+    grades.value = [{ assignment_id: 'a', state: 'graded', points_earned: 80, points_possible: 100, graded_at: '2026-11-20T12:00:00Z' }] as never;
+    for (const timezone of [NY, 'America/La_Paz']) { profile.value = { timezone } as never; expect(quarters()).toEqual([80, null]); }
+  });
+  it('offers the quarters before they have dates, and nothing in a whole-year class', () => {
+    periods.value = [];
+    expect(gradingPeriodsOf('c')).toMatchObject({ dated: false, options: [{ key: 'q1' }, { key: 'q2' }] });
+    policies.value = [{ course_id: 'c', method: 'skills', skill_system: 'language', periods: null }] as never;
+    expect(gradingPeriodsOf('c')).toBeNull();
+  });
+});

@@ -220,10 +220,10 @@ export async function deleteGrade(a: Assignment) {
 }
 
 /** A gradebook entry that isn't in Classroom (a quiz your teacher graded on paper). */
-export async function addGradeEntry(courseId: string, title: string, g: Partial<Grade> & { points_possible?: number | null }, categoryId: string | null, date: string | null) {
+export async function addGradeEntry(courseId: string, title: string, g: Partial<Grade> & { points_possible?: number | null }, categoryId: string | null, date: string | null, period: string | null = null) {
   try {
     const a = await backend.insert<Assignment>('assignments', { course_id: courseId, source: 'manual', title, category_id: categoryId, category_source: categoryId ? 'student' : null,
-      due_date: date, status: 'done', counts_for_grade: true, max_points: g.points_possible ?? null, kind: guessKind(title).kind, completed_at: new Date().toISOString() });
+      due_date: date, ...(period ? { period_key: period } : {}), status: 'done', counts_for_grade: true, max_points: g.points_possible ?? null, kind: guessKind(title).kind, completed_at: new Date().toISOString() });
     put(assignments, a);
     put(grades, await backend.insert<Grade>('grades', { course_id: courseId, assignment_id: a.id, ...g }));
     backend.track('grade.added');
@@ -590,12 +590,12 @@ export async function useDeptSystem(courseId: string, system: 'bio' | 'language'
 }
 
 /** Record one assessment's scores on each standard. */
-export async function addSkillScores(courseId: string, s: { title: string; assignmentId: string | null; date: string | null; levels: Record<string, string> }) {
+export async function addSkillScores(courseId: string, s: { title: string; assignmentId: string | null; date: string | null; levels: Record<string, string>; period?: string | null }) {
   try {
     const made: SkillScoreRow[] = [];
     for (const [standard, level] of Object.entries(s.levels)) {
       if (!level) continue;
-      made.push(await backend.insert<SkillScoreRow>('skill_scores', { course_id: courseId, assignment_id: s.assignmentId, title: s.title, standard, level, scored_on: s.date }));
+      made.push(await backend.insert<SkillScoreRow>('skill_scores', { course_id: courseId, assignment_id: s.assignmentId, title: s.title, standard, level, scored_on: s.date, ...(s.period && !s.assignmentId ? { period_key: s.period } : {}) }));
     }
     skillScores.value = [...skillScores.value, ...made];
     backend.track('skills.added', { n: made.length });
@@ -623,6 +623,14 @@ export async function setStandards(a: Assignment, list: string[] | null) {
   }
   backend.track('skills.picked', { n: list?.length ?? -1 });
   await updateAssignment(a.id, { standards: list });
+}
+
+/** Put a score with no assignment in a grading period (null: back to its date). */
+export async function setScorePeriod(id: string, key: string | null) {
+  const before = skillScores.value;
+  skillScores.value = before.map(x => (x.id === id ? { ...x, period_key: key } : x));
+  try { await backend.update<SkillScoreRow>('skill_scores', { id }, { period_key: key }); }
+  catch (e) { skillScores.value = before; fail(e); }
 }
 
 export async function deleteSkillScore(id: string) {
