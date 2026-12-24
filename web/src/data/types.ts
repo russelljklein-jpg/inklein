@@ -47,6 +47,8 @@ export interface Course {
   section: string | null; teacher: string | null; link: string | null; gradebook_url: string | null; color: string; term: string | null;
   /** 'found': Inklein found it in the class; 'student': set by the student. */
   gradebook_source?: 'found' | 'student' | null; gradebook_title?: string | null; gradebook_checked_at?: string | null;
+  /** Why the gradebook couldn't be read last time; null once it reads. */
+  gradebook_error?: string | null;
   /** What the teacher's gradebook says each standard is, and the letter (Bio's "4443" and "A"). The grade follows it. */
   gradebook_summary?: { levels: Record<string, string>; letter: string | null; from: string } | null;
   hidden: boolean; archived: boolean; created_at: string; updated_at: string; last_seen_at: string | null;
