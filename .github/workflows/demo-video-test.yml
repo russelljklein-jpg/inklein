@@ -1,0 +1,30 @@
+name: Demo video program test
+on:
+  push:
+    branches: [demo-video-test]
+permissions:
+  contents: read
+concurrency: { group: demo-video-test, cancel-in-progress: true }
+jobs:
+  practice:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { $_ }
+          $chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          (Get-Item $chrome).VersionInfo.ProductVersion
+          Start-Process $chrome '--no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof https://inklein.app/privacy.html'
+          Start-Sleep 8
+          Start-Process powershell '-NoProfile -ExecutionPolicy Bypass -File demo-video\shots.ps1 C:\shots 420'
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File demo-video\inklein-demo.ps1 -Auto -Practice
+          $code = $LASTEXITCODE
+          Start-Sleep 2
+          Copy-Item 'demo-video\last run.txt','demo-video\captions.srt' C:\shots -ErrorAction SilentlyContinue
+          Get-Content 'demo-video\last run.txt' -ErrorAction SilentlyContinue
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: 'C:\shots' }
