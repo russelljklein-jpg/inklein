@@ -21,7 +21,7 @@ import { publishedCsvOf } from '@core/paste';
 import { CourseDocs, DocsLine } from './coursedocs';
 import { Icon } from '../ui/icons';
 import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
-import { href } from '../ui/router';
+import { go, href } from '../ui/router';
 import { openAssignment } from './assignment';
 import { viewInApp } from './classroomwin';
 
@@ -39,6 +39,7 @@ export function Grades({ courseId }: { courseId?: string }) {
           <div class="gpa-stat"><b class="num">{gpaYears.value.cumulative.toFixed(2)}</b><span>Cumulative<small>all of high school</small></span></div>
           {gpaYears.value.years.length > 1 && <div class="gpa-by">{gpaYears.value.years.map(y => <span key={y.label} class={y.current ? 'on' : ''}><i>{y.label}</i>{y.gpa.toFixed(2)}</span>)}</div>}
         </div>}
+        <a class="hero-close" href={href('/settings/classes')}><Icon name="edit" /><span>Edit classes</span></a>
       </Hero>
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
@@ -124,6 +125,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       await updateCourse(c.id, { gradebook_url: url, gradebook_source: url ? 'student' : null, gradebook_title: null, gradebook_checked_at: null, gradebook_summary: null });
       if (url && (googleFileOf(url) || publishedCsvOf(url))) { toast('Reading the gradebook…'); await syncNow(); }
     } },
+    { label: 'Rename, recolor or hide classes', icon: 'edit', run: () => go('/settings/classes') },
     ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),
   ]);
   return (
