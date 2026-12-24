@@ -270,7 +270,7 @@ function useIntro() {
       const asked = new URLSearchParams(location.search).get('intro');
       if (asked && asked in INTROS) return asked as IntroName;
       if (sessionStorage.getItem(INTRO_KEY)) return null;
-      sessionStorage.setItem(INTRO_KEY, '1'); return 'bands';
+      sessionStorage.setItem(INTRO_KEY, '1'); return 'paper';
     } catch { return null; }
   });
   const [stage, setStage] = useState<'play' | 'done'>(kind ? 'play' : 'done');
