@@ -1,14 +1,15 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
-import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, DEFAULT_SCALE } from '@core/grades';
+import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, type TimelinePoint, DEFAULT_SCALE } from '@core/grades';
 import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, undated, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs, gradeDay } from '@core/dates';
 import { policySig } from '@core/coursedocs';
 import { codesIn } from '@core/stdsheet';
-import { assignments, categories, courses, docs, grades, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
+import { assignments, categories, courses, docs, grades, history, integrations, now, periods, policies, profile, runs, skillScores, tz } from '../data/store';
 import type { Assignment, ClassDoc, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
+import { gradeDates, type GradeDate, type GradeRow } from './gradedates';
 import { dark } from './look';
 import { shade } from '../views/colors';
 
@@ -320,9 +321,76 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
   return out;
 });
 
-export function courseTimeline(courseId: string) {
+/** When Inklein first had each graded assignment's grade. */
+const gradeLearned = computed(() => {
+  const out = new Map<string, string>();
+  for (const h of history.value) {
+    if (!h.assignment_id || h.new?.state !== 'graded') continue;
+    const seen = out.get(h.assignment_id);
+    if (!seen || h.at < seen) out.set(h.assignment_id, h.at);
+  }
+  for (const g of grades.value) if (g.state === 'graded' && !out.has(g.assignment_id)) out.set(g.assignment_id, g.created_at);
+  return out;
+});
+
+export type GradePoint = TimelinePoint & Pick<GradeDate, 'how' | 'until'>;
+
+/** A class's grade after each grade it got, back to the first one with a date, even from before Inklein. */
+export function courseTimeline(courseId: string): GradePoint[] {
   const g = courseGrades.value.get(courseId);
-  return g && !g.skills ? timeline(g.engine, g.items) : [];
+  if (!g) return [];
+  const byId = new Map(assignments.value.filter(a => a.course_id === courseId).map(a => [a.id, a])), gm = gradeByAssignment.value;
+  const row = (id: string): GradeRow => {
+    const a = byId.get(id), x = gm.get(id);
+    return { id, source: x?.source ?? 'student', graded: x?.graded_at ?? null, due: a ? gradeDay(a, tz.value) : null, learned: gradeLearned.value.get(id) ?? null };
+  };
+  if (g.skills) return skillsTimeline(g, row, id => (byId.has(id) ? gradeDay(byId.get(id)!, tz.value) : null));
+  const dates = gradeDates(g.items.filter(i => i.state === 'graded' || i.state === 'missing').map(i => row(i.id)), g.course.created_at, tz.value);
+  return timeline(g.engine, g.items.map(i => ({ ...i, gradedAt: dates.get(i.id)?.at ?? null })))
+    .map(p => ({ ...p, how: dates.get(p.itemId)?.how ?? 'due', until: dates.get(p.itemId)?.until ?? null }));
+}
+
+/** The same for a standards class: the grade its scores gave after each piece of work, at the level the class shows. */
+function skillsTimeline(g: CourseGrade, row: (assignmentId: string) => GradeRow, dueOf: (assignmentId: string) => string | null): GradePoint[] {
+  const { system } = g.skills!, id = g.course.id;
+  const mine = new Map(skillScores.value.filter(x => x.course_id === id).map(x => [x.id, x]));
+  // One piece of work can score several standards at once: that's one moment on the chart.
+  const works = new Map<string, { row: GradeRow; title: string; scores: SkillScore[] }>();
+  for (const s of skillsOf(id, system).scores) {
+    const own = mine.get(s.id), key = s.assignmentId ?? s.id;
+    const w = works.get(key);
+    if (w) { w.scores.push(s); continue; }
+    let r: GradeRow;
+    if (!own) r = { ...row(s.assignmentId!), id: key };
+    else {
+      // A score dated the day it was typed says nothing about when it was given; any other date was meant.
+      const typedDay = localDate(own.created_at, tz.value), meant = own.scored_on && own.scored_on !== typedDay ? own.scored_on : null;
+      r = { id: key, source: 'student', graded: null, due: meant ?? (s.assignmentId ? dueOf(s.assignmentId) : null), learned: own.created_at };
+    }
+    works.set(key, { row: r, title: s.title, scores: [s] });
+  }
+  const dates = gradeDates([...works.values()].map(w => w.row), g.course.created_at, tz.value);
+  const order = [...works].filter(([k]) => dates.has(k)).sort(([a], [b]) => dates.get(a)!.at.localeCompare(dates.get(b)!.at));
+  const pts: GradePoint[] = [], known: SkillScore[] = [];
+  let prev: { percent: number | null; level: string } | null = null;
+  for (const [key, w] of order) {
+    known.push(...w.scores);
+    const d = dates.get(key)!;
+    let after: { percent: number | null; letter: string | null; level: string };
+    if (g.tree) {
+      const pr = skillsTree(system, known, g.engine, g.tree.def, schoolPeriods.value, localDate(d.at, tz.value), chosenPeriods.value).res.primary;
+      after = { percent: pr.percent, letter: pr.letter, level: pr.key };
+    } else { const r = skillGrade(system, known, g.engine.scale); after = { percent: r.percent, letter: r.letter, level: '' }; }
+    // A new semester starts its own grade, so it isn't a rise or a drop from the last one.
+    const change = prev?.percent != null && after.percent != null && prev.level === after.level ? after.percent - prev.percent : null;
+    pts.push({ at: d.at, percent: after.percent, letter: after.letter, itemId: key, title: w.title, change, why: '', how: d.how, until: d.until });
+    prev = after;
+  }
+  // The teacher's gradebook can settle on a different level than the scores alone give: today's grade is the gradebook's.
+  const last = pts[pts.length - 1], shown = g.shown;
+  if (last && !g.tree && officialSkills(id) && shown.percent != null && shown.percent !== last.percent)
+    pts.push({ at: new Date(now.value).toISOString(), percent: shown.percent, letter: shown.letter, itemId: 'gradebook', title: "Your teacher's gradebook", change: last.percent == null ? null : shown.percent - last.percent, why: '', how: 'graded', until: null });
+  return pts;
 }
 export function courseRange(courseId: string) {
   const g = courseGrades.value.get(courseId);
