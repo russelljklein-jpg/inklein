@@ -46,6 +46,22 @@ async def main():
       await expect(DAY('2026-12-01').locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('a second tap before a finished task leaves keeps it', done_slip())
 
+    async def done_styles():
+      await pg.goto(BASE + '#/settings/look'); await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.locator('.fine > summary').click()
+      chips = pg.locator('.dp-chips .chip'); n = await chips.count(); assert n == 7, n
+      for i in range(n):   # each one plays on the sample and lands in its count
+        await chips.nth(i).click()
+        await expect(chips.nth(i)).to_have_attribute('aria-pressed', 'true')
+        await expect(pg.locator('.dp-foot')).to_contain_text(f'{i + 1} done')
+      await pg.evaluate("location.hash = '#/'")   # sample data starts over on reload, so stay in the app
+      row = DAY('2026-12-01').locator('.day-body > .task', has_text='Read Act III')
+      await row.first.locator('.check').click()
+      await expect(pg.locator('.fly-bird')).to_be_visible()
+      await expect(pg.locator('.done-today')).to_contain_text('1 done today')
+      await expect(pg.locator('.fly-layer')).to_have_count(0)
+    await step('finish style: every one plays in settings, and Today uses the choice', done_styles())
+
     async def plan_from_menu():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(400)
       row = pg.locator('.task', has_text='Problem set 9')

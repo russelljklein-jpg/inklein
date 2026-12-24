@@ -2,7 +2,7 @@ import { canInstall, installOpen } from '../ui/install';
 import { forget } from '../data/offline';
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
@@ -10,6 +10,9 @@ import { courseColor, courseName, courseShort, schoolPeriods, schoolTree, visibl
 import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
 import { PeriodTreeEditor, schoolRowFor, useTreeDraft } from './periods';
 import { DEFAULT_LOOK, look, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
+import { DONE_STYLES, doneStyle, finish, type DoneStyle } from '../lib/finish';
+import { haptic } from '../lib/haptics';
+import { reduced } from '../lib/motion';
 import { Hero } from '../ui/bits';
 import { ago, mins } from '../lib/format';
 import { ACCENTS, COURSE_COLORS } from './colors';
@@ -351,7 +354,7 @@ function Look() {
           </div></div>
       </div>
       <details class="card pad fine">
-        <summary><b>Fine-tune</b><span class="small muted">Headings, text size, spacing, corners</span></summary>
+        <summary><b>Fine-tune</b><span class="small muted">Headings, text size, spacing, corners, animation</span></summary>
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Headings</b></div>
           <div class="seg">{FONTS.map(([v, l]) => <button key={v} aria-pressed={p.font === v} onClick={() => save({ font: v })}>{l}</button>)}</div></div>
         {p.theme !== 'data' && <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Text size</b><p class="small muted">Small uses the Data look's sizes and spacing, with this look's colors and fonts.</p></div>
@@ -362,6 +365,7 @@ function Look() {
           <input class="range" type="range" min={0} max={26} step={1} value={p.radius ?? (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--radius')) || 0)}
             onInput={e => document.documentElement.style.setProperty('--radius', (e.target as HTMLInputElement).value + 'px')} onChange={e => save({ radius: +(e.target as HTMLInputElement).value })} /></label>
           {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
+        <DonePick />
         <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look' })}>Reset</button></div>
       </details>
       <Photos />
@@ -377,6 +381,47 @@ function Look() {
       </div>
       <SavedLooks />
     </div>
+  );
+}
+
+/** How a finished task leaves the list. Picking one plays it on a sample card. */
+function DonePick() {
+  const style = doneStyle();
+  const [step, setStep] = useState<'idle' | 'on' | 'gone' | 'back'>('idle'), [count, setCount] = useState(0);
+  const card = useRef<HTMLDivElement>(null), pip = useRef<HTMLSpanElement>(null), stop = useRef(() => {}), timer = useRef(0);
+  const run = (s: DoneStyle) => {
+    stop.current(); clearTimeout(timer.current);
+    setStep('idle');
+    // A frame at rest first, so playing twice in a row starts over.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!card.current) return;
+      setStep('on'); haptic('success');
+      stop.current = finish(card.current, s, () => {
+        setStep('gone'); setCount(n => n + 1);
+        timer.current = window.setTimeout(() => setStep('back'), 1700);
+      }, () => pip.current);
+    }));
+  };
+  useEffect(() => () => { stop.current(); clearTimeout(timer.current); }, []);
+  const on = step === 'on';
+  return (
+    <div class="set-row"><div class="grow done-pick">
+      <div><b>When you finish a task</b><p class="small muted">{DONE_STYLES.find(x => x.id === style)!.blurb}</p></div>
+      {(['Simple', 'Fun'] as const).map(k => (
+        <div key={k} class="dp-kind" role="group" aria-label={k}><span class="label">{k}</span>
+          <div class="dp-chips">{DONE_STYLES.filter(x => x.kind === k).map(x => <button key={x.id} class="chip" aria-pressed={style === x.id} onClick={() => { updatePrefs({ doneStyle: x.id }); run(x.id); }}>{x.name}</button>)}</div></div>
+      ))}
+      <div class="dp-stage">
+        <div class={'dp-slot ' + step}>
+          <div ref={card} class={'task' + (on ? ' done done-now' : '')} data-done={on ? style : undefined} style={{ '--c': 'var(--accent)' }}>
+            <button class="check" role="checkbox" aria-checked={on} aria-label="Try it on this sample task" onClick={() => { if (!on) run(style); }}><Icon name="check" /></button>
+            <span class="t-body"><span class="t-title"><span class="t-ink">Try it on this one</span></span><span class="t-meta"><span class="t-cls">Sample task</span></span></span>
+          </div>
+        </div>
+        <div class="dp-foot"><span><span class="done-pip" ref={pip}><Icon name="check" /></span>{count} done</span><button class="btn small" onClick={() => run(style)}>Play</button></div>
+      </div>
+      {reduced() && <p class="small muted">Your device is set to reduce motion, so finished tasks move without an animation.</p>}
+    </div></div>
   );
 }
 

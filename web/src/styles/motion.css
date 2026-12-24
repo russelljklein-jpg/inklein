@@ -11,17 +11,68 @@ html.intro:not([data-look="glass"]) .day.today .task:nth-child(-n+6) { animation
 html.intro .tabs .tab-ind { animation: fade .5s .2s both; }
 @keyframes settle { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
 
-/* Finishing a task, about a second in all: the box fills and its check is drawn, one faint ring leaves it, the title is
-   struck through, and after a beat the card fades and the list closes up behind it (lib/motion). The card leaves on a
-   timer in TaskRow, so change the two together. Uses scale, not transform, which belongs to rows gliding past. */
-.task.done-now { opacity: 1; animation: done-leave .2s cubic-bezier(.4, 0, 1, 1) .5s forwards; }
+/* Finishing a task. The student picks a style (You > Look > Fine-tune); all of them start the same way: the box fills
+   and its check is drawn. What happens inside the card is here, what leaves it is in lib/finish, and the times in
+   LEAVES there match these, so change the two together. Uses scale, not transform, which belongs to rows gliding past. */
+:root { --flood: #2f7d4f; --bird: #8a2032; --bird-2: #5e1220; }
+html[data-mode="dark"] { --flood: #2c8a55; --bird: #b8354d; --bird-2: #8a2032; }
+.task.done-now { opacity: 1; isolation: isolate; }
 .task.done-now .check { animation: done-press .42s var(--ease); }
-.task.done-now .check::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--good); opacity: 0; pointer-events: none; animation: done-ring .5s var(--ease) .1s; }
-.task.done-now .t-ink { transition: background-size .36s cubic-bezier(.4, 0, .1, 1) .12s; }
-@media (prefers-reduced-motion: reduce) { .task.done-now { animation: none; } }   /* stays put, checked, until it moves */
-@keyframes done-leave { to { opacity: 0; scale: .985; } }
 @keyframes done-press { from { scale: .88; } 45% { scale: 1.07; } }
+@keyframes done-leave { to { opacity: 0; scale: .985; } }
+
+/* Pen stroke: one faint ring leaves the box, the words are struck through, and the card fades. */
+.task[data-done="pen"] { animation: done-leave .2s cubic-bezier(.4, 0, 1, 1) .5s forwards; }
+.task[data-done="pen"] .check::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--good); opacity: 0; pointer-events: none; animation: done-ring .5s var(--ease) .1s; }
+.task[data-done="pen"] .t-ink { transition: background-size .36s cubic-bezier(.4, 0, .1, 1) .12s; }
 @keyframes done-ring { from { opacity: .55; } to { opacity: 0; transform: scale(1.7); } }
+
+/* Quiet: a check and a fade. */
+.task[data-done="quiet"] { animation: done-leave .2s ease-in .3s forwards; }
+
+/* Everything else floods the card with color from the box. */
+.task[data-done]:not([data-done="pen"]) .t-ink { background-size: 0 1.5px; }
+.task[data-done]:not([data-done="pen"], [data-done="quiet"])::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--over, var(--flood)); pointer-events: none; animation: done-flood var(--over-t, .46s) cubic-bezier(.5, 0, .3, 1) .09s both; }
+@keyframes done-flood { from { clip-path: circle(0 at 28px 26px); } to { clip-path: circle(150% at 28px 26px); } }
+.task[data-done="wash"] { --over: color-mix(in oklab, var(--good) 24%, var(--surface-solid, var(--surface))); --over-t: .6s; animation: done-lift .22s cubic-bezier(.4, 0, 1, 1) .64s forwards; }
+.task[data-done="wash"] .t-title { color: var(--ink); }
+@keyframes done-lift { to { opacity: 0; translate: 0 -8px; } }
+.task[data-done="pelican"] { --over: #8a2032; }
+/* On the deep colors the words turn white as the color passes. */
+.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-title, .t-meta, .t-meta *, .t-stats *, .hbtn) { color: #fff !important; transition: color .2s .16s; }
+.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-flag, .hbtn) { background: none; }
+.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) .handle { opacity: 0; transition: opacity .2s; }
+.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) .t-hover { background: none; box-shadow: none; }
+
+/* What carries a task off to the count. Positions are set in lib/finish. */
+.fly-layer { position: fixed; inset: 0; z-index: 75; overflow: hidden; pointer-events: none; contain: strict; }
+.fly-layer > *, .fly-carry > .fly-bird { position: absolute; left: 0; top: 0; }
+.fly-drop { width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: var(--flood); display: grid; place-items: center; }
+.fly-drop svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.fly-dot { width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--flood); }
+.fly-ring { width: 20px; height: 20px; margin: -10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--good); }
+.fly-plane > i { position: absolute; inset: 0; background: color-mix(in oklab, var(--flood) 74%, #fff); }
+.fly-plane > i:nth-child(2) { background: var(--flood); }
+.fly-plane > i:nth-child(3) { background: color-mix(in oklab, var(--flood) 62%, #000); }
+.fly-trail { width: 1px; height: 1px; overflow: visible; fill: none; }
+.fly-bird { width: 150px; height: 110px; overflow: visible; }
+.fly-bird * { transform-box: view-box; }
+.fly-bird .wn { transform-origin: 90px 58px; } .fly-bird .wf { transform-origin: 86px 60px; } .fly-bird .jaw, .fly-bird .pouch { transform-origin: 51px 45px; }
+
+/* Reduced motion: the card stays put, checked, until it moves. */
+@media (prefers-reduced-motion: reduce) { .task.task[data-done] { animation: none; } .task.task[data-done]::after { content: none; } }
+
+/* Choosing the style in settings: a sample card that plays each one. */
+.done-pick { display: grid; gap: 14px; }
+.done-pick .dp-kind { display: grid; gap: 7px; }
+.dp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-stage { position: relative; padding: 14px; border-radius: var(--r-sm); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.dp-stage .task { margin: 0; grid-template-columns: 28px minmax(0, 1fr) auto; }
+.dp-slot { min-height: 62px; }
+.dp-slot.gone .task { visibility: hidden; }
+.dp-slot.back .task { animation: fade .3s var(--ease); }
+.dp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: var(--t-sm); font-weight: 650; color: var(--ink-2); }
+.dp-foot > span { display: inline-flex; align-items: center; gap: 8px; }
 
 /* Counts that change (tab facts, folder counts) cross-fade instead of snapping. */
 .tab small { transition: opacity .25s; }

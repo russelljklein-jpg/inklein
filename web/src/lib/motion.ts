@@ -55,6 +55,17 @@ export function play(root: HTMLElement | null | undefined) {
   clipTimer = window.setTimeout(() => root.classList.remove('gliding'), duration);
 }
 
+/** How far an element still is from where it will rest, while it or anything around it glides. */
+export function glideShift(el: Element): { x: number; y: number } {
+  let x = 0, y = 0;
+  for (let n = el as HTMLElement | null; n; n = n.parentElement) {
+    if (gliding.get(n)?.playState !== 'running') continue;
+    const m = new DOMMatrix(getComputedStyle(n).transform);
+    x += m.m41; y += m.m42;
+  }
+  return { x, y };
+}
+
 /**
  * Big numbers tick up to their value. Writes only to the existing text node (which the view owns),
  * and stops the moment the view changes the number itself.
