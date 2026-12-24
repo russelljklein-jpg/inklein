@@ -80,12 +80,11 @@ html[data-look="bold"] .progress i { border-radius: var(--r-sm); }
 
 /* ---------- task row ---------- */
 .task { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 26px; gap: 0 12px; align-items: start; padding: var(--row-pad) 8px var(--row-pad) 16px;
-  background: var(--surface); border-radius: var(--r-sm); margin-bottom: 6px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
+  background: var(--surface); border-radius: 0 var(--r-sm) var(--r-sm) 0; margin-bottom: 6px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
   transition: background .25s, box-shadow .25s, opacity .3s, transform .3s var(--ease); -webkit-backdrop-filter: var(--panel-blur); backdrop-filter: var(--panel-blur); }
-/* The class colour is a soft wash of colour from the card's left edge, fading out under the checkbox, and the checkbox
-   ring takes the colour too. A background follows the rounded corners, so nothing bends or thins at the corners. */
-.task::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(90deg, color-mix(in oklab, var(--c) calc(var(--wash, 15) * 1%), transparent), transparent 140px); }
+/* The class colour is a straight strip down the card's left edge. A card with a strip has square left corners and rounds only
+   its right ones, so the strip is the same width from top to bottom at any corner roundness, and never bends or tapers. */
+.task::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--strip); background: var(--c); pointer-events: none; }
 .task .check:not([aria-checked="true"]) { box-shadow: inset 0 0 0 1.8px color-mix(in oklab, var(--c, var(--ink-3)) 75%, transparent); }
 .task .check:not([aria-checked="true"]):hover { box-shadow: inset 0 0 0 2.4px var(--c, var(--accent)); }
 .task:hover { box-shadow: var(--shadow), inset 0 0 0 1px var(--line-2); }
@@ -112,8 +111,8 @@ html[data-look="glass"] .check, html[data-look="classic"] .check { border-radius
 .task.done .t-title { color: var(--ink-3); }
 .task.done .t-ink { background-size: 100% 1.5px; }
 .t-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; font-size: var(--t-sm); color: var(--ink-2); }
-.t-cls { font-weight: 700; color: var(--c); }
-html[data-mode="dark"] .t-cls { color: var(--c); }
+.t-cls { font-weight: 700; }
+.t-cls.none { color: var(--ink-2); }
 .t-due.late { color: var(--bad); font-weight: 650; }
 .t-flag { display: inline-block; padding: 0 6px; line-height: 1.55; border-radius: 4px; font-size: 11.5px; font-weight: 700; background: var(--bad); color: #fff; }
 .t-flag.soft { background: var(--surface-2); color: var(--ink-2); }
@@ -149,14 +148,11 @@ html[data-mode="dark"] .t-cls { color: var(--c); }
 .t-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 2px; }
 
 /* looks */
-html[data-look="bold"] .task { border-radius: var(--r-sm); box-shadow: none; padding-left: 20px; }
-html[data-look="bold"] .task { --wash: 22; }
+html[data-look="bold"] .task { box-shadow: none; padding-left: 20px; }
 html[data-look="bold"] .t-title { font-weight: 650; }
 html[data-look="bold"] .check { border-radius: var(--r-sm); }
 html[data-look="data"] .task { margin-bottom: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--line); grid-template-columns: 22px minmax(0, 1fr) auto 22px; gap: 0 10px; }
 html[data-look="data"] .task + .task { margin-top: 1px; }
-html[data-look="data"] .task { --wash: 10; }
-html[data-mode="dark"] .task { --wash: 24; }
 html[data-look="data"] .check { width: 20px; height: 20px; border-radius: 5px; }
 html[data-look="data"] .t-title { font-weight: 540; -webkit-line-clamp: 1; }
 html[data-look="data"] .t-meta { font-size: 12.5px; }

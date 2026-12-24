@@ -415,7 +415,7 @@ function DonePick() {
         <div class={'dp-slot ' + step}>
           <div ref={card} class={'task' + (on ? ' done done-now' : '')} data-done={on ? style : undefined} style={{ '--c': 'var(--accent)' }}>
             <button class="check" role="checkbox" aria-checked={on} aria-label="Try it on this sample task" onClick={() => { if (!on) run(style); }}><Icon name="check" /></button>
-            <span class="t-body"><span class="t-title"><span class="t-ink">Try it on this one</span></span><span class="t-meta"><span class="t-cls">Sample task</span></span></span>
+            <span class="t-body"><span class="t-title"><span class="t-ink">Try it on this one</span></span><span class="t-meta"><span class="t-cls cls-label">Sample task</span></span></span>
           </div>
         </div>
         <div class="dp-foot"><span><span class="done-pip" ref={pip}><Icon name="check" /></span>{count} done</span><button class="btn small" onClick={() => run(style)}>Play</button></div>
