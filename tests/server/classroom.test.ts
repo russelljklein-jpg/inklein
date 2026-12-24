@@ -119,6 +119,18 @@ describe('later syncs', () => {
   });
 });
 
+describe('a hidden class', () => {
+  it('stays hidden and up to date, without notifications', async () => {
+    await reset(); await syncClassroom(sql, U, 'connect', g.deps());
+    await q`update courses set hidden = true where user_id = ${U} and source_id = 'his'`;
+    g.works.get('his')!.push(work('his', 'h9', 'Hidden class quiz')); g.works.get('bio')!.push(work('bio', 'w9', 'Shown class quiz'));
+    await syncClassroom(sql, U, 'scheduled', g.deps());
+    expect(await assignment('h9')).toMatchObject({ title: 'Hidden class quiz' });
+    expect((await q`select hidden from courses where user_id = ${U} and source_id = 'his'`)[0].hidden).toBe(true);
+    expect((await rows('notifications')).map(n => n.title)).toEqual(['New in Biology S1: Shown class quiz']);
+  });
+});
+
 describe('when things go wrong', () => {
   beforeEach(async () => { await reset(); await syncClassroom(sql, U, 'connect', g.deps()); });
 

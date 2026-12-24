@@ -174,7 +174,7 @@ function ClassPick({ importing }: { importing: boolean }) {
   const list = courses.value.filter(c => !c.archived).sort((a, b) => courseName(a).localeCompare(courseName(b)));
   return (
     <div class="stack" style={{ gap: 8 }}>
-      <div><h2 class="imp-h">Your classes</h2><p class="small muted">Turn off any you don't want to see. You can turn them back on in Settings.</p></div>
+      <div><h2 class="imp-h">Your classes</h2><p class="small muted">Turn off any you don't want. Inklein hides them and doesn't read their documents. Turn them back on any time in Settings.</p></div>
       <div class="imp-classes">
         {list.map((c, i) => { const su = setupOf(c.id), on = picked[c.id] ?? !c.hidden; return (
           <div key={c.id} class={on ? '' : 'off'} style={{ '--c': courseColor(c.id), '--i': Math.min(i, 10) }}>
