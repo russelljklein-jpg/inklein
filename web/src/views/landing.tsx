@@ -10,7 +10,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
-import { Wordmark } from '../ui/brand';
+import { Mark, Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
@@ -196,6 +196,7 @@ function Chapters() {
       <div class="lp-pin">
         <div class="lp-chap-nums" aria-hidden="true">{FEATURES.map((g, n) => <span key={g.key} class={at(n, i)}>0{n + 1}</span>)}</div>
         <div class="lp-chap-text">
+          <p class="lp-eyebrow">One app for the whole semester</p>
           <Tabs i={i} go={go} />
           <div class="lp-chap-words" aria-live="polite">{FEATURES.map((g, n) => <Words key={g.key} f={g} n={n} i={i} />)}</div>
         </div>
@@ -255,7 +256,42 @@ function Scene({ k }: { k: string }) {
 
 const Story = Chapters;
 
+/**
+ * The opening: once per visit, the page starts on maroon. The mark builds itself, the wordmark slides out beside it,
+ * then three maroon bands lift away one after another and the hero arrives behind them, piece by piece. Any tap, click
+ * or key skips it; with reduced motion it never plays.
+ */
+const INTRO_KEY = 'inklein.homeIntro';
+function useIntro() {
+  const [on] = useState(() => {
+    try {
+      if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+      if (sessionStorage.getItem(INTRO_KEY)) return false;
+      sessionStorage.setItem(INTRO_KEY, '1'); return true;
+    } catch { return false; }
+  });
+  const [stage, setStage] = useState<'play' | 'done'>(on ? 'play' : 'done');
+  useEffect(() => {
+    if (stage === 'done') return;
+    const end = () => setStage('done');
+    const t = setTimeout(end, 2600);
+    addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
+    return () => { clearTimeout(t); removeEventListener('pointerdown', end, true); removeEventListener('keydown', end, true); };
+  }, [stage]);
+  return { entering: on, playing: stage === 'play' };
+}
+
+function Intro() {
+  return (
+    <div class="lp-intro" aria-hidden="true">
+      <i class="b b0" /><i class="b b1" /><i class="b b2" />
+      <div class="lp-intro-logo"><Mark /><span class="lp-intro-word"><Wordmark /></span></div>
+    </div>
+  );
+}
+
 export function Landing() {
+  const intro = useIntro();
   const [busy, setBusy] = useState(false);
   // A sign-in that came back from Google but didn't finish leaves its reason here.
   const [err, setErr] = useState(() => { try { const m = sessionStorage.getItem('inklein.signinError') ?? ''; sessionStorage.removeItem('inklein.signinError'); return m; } catch { return ''; } });
@@ -269,7 +305,8 @@ export function Landing() {
     </div>
   );
   return (
-    <div class="lp">
+    <div class={'lp' + (intro.entering ? ' entering' : '')}>
+      {intro.playing && <Intro />}
       <header class="lp-top on-hero">
         <a class="lp-brand" href={BASE} aria-label="Inklein home"><Wordmark /></a>
         <nav class="lp-nav">
@@ -282,7 +319,7 @@ export function Landing() {
         <section class="lp-hero">
           <div class="lp-hero-text">
             <p class="lp-kicker"><span><Icon name="classroom" />Classroom</span><span><Icon name="grades" />Grades</span><span><Icon name="calendar" />Calendar</span></p>
-            <h1>All of school. One place.</h1>
+            <h1>{'All of school. One place.'.split(' ').flatMap((w, k) => [k ? ' ' : '', <span class="lp-w" key={k} style={{ '--k': k } as any}><span>{w}</span></span>])}</h1>
             <p class="lp-lede">Your assignments, grades and week, pulled together for you automatically.</p>
             {cta('hero')}
             {busy && isDesktop && <p class="small">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
@@ -292,7 +329,7 @@ export function Landing() {
         </section>
 
         <section class="lp-features" aria-labelledby="lp-features-h">
-          <div class="lp-features-head"><h2 id="lp-features-h" class="lp-h2">One app for the whole semester.</h2></div>
+          <h2 id="lp-features-h" class="sr">One app for the whole semester</h2>
           <Story />
         </section>
 
