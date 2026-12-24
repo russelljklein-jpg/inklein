@@ -124,11 +124,34 @@ function FlyThrough() {
   );
 }
 
+/* Locker: a maroon school locker door fills the screen. The latch clicks up, the door swings open on its hinge,
+   and inside everything is neatly in its place, with the wordmark in the middle. Then we lean in to the page. */
+const SHELF = ['sheet', 'syl', 'sheet', 'cal', 'grade', 'sticky', 'todo'] as const;
+function Locker() {
+  return (
+    <div class="lp-intro lk" aria-hidden="true">
+      <div class="lk-inside">
+        <div class="lk-shelf top">{SHELF.slice(0, 4).map((k, n) => <div key={n} class="lk-slot" style={{ '--i': n } as any}><Paper kind={k} c={STICKY[n]} /></div>)}</div>
+        <Logo cls="lp-intro-logo lk-logo" />
+        <div class="lk-shelf bottom">{SHELF.slice(4).map((k, n) => <div key={n} class="lk-slot" style={{ '--i': n + 4 } as any}><Paper kind={k} c={STICKY[n]} /></div>)}</div>
+      </div>
+      <div class="lk-door">
+        <div class="lk-vents">{Array.from({ length: 6 }, (_, k) => <i key={k} />)}</div>
+        <div class="lk-tag">Room 214</div>
+        <div class="lk-handle"><i /></div>
+        <div class="lk-vents low">{Array.from({ length: 6 }, (_, k) => <i key={k} />)}</div>
+        <span class="lk-sticker">A+</span>
+      </div>
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
   bell: { C: BellRings, ms: 3300, shift: .85 },
   ink: { C: InkDrop, ms: 3300, shift: 1.05 },
   fly: { C: FlyThrough, ms: 3200, shift: .95 },
+  locker: { C: Locker, ms: 3400, shift: 1.1 },
 } as const;
 export type IntroName = keyof typeof INTROS;

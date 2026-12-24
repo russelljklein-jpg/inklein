@@ -107,6 +107,11 @@ export function schedule(kind: string, ctx: Ctx, dest: AudioNode, t0: number) {
     for (let k = 0; k < 8; k++) tick(ctx, o, t0 + .1 + k * .175);
     bell(ctx, o, t0 + 1.43);
     whoosh(ctx, o, t0 + 1.95, .8, 500, 3000, .25);
+  } else if (kind === 'locker') {
+    tick(ctx, o, t0 + .35); tick(ctx, o, t0 + .42);
+    snap(ctx, o, t0 + .62, .45);
+    for (let k = 0; k < 6; k++) rustle(ctx, o, t0 + 1.0 + k * .08, .04);
+    chord(ctx, o, t0 + 1.35);
   } else if (kind === 'fly') {
     whoosh(ctx, o, t0, 2, 150, 2400, .32);
     for (let k = 0; k < 12; k++) whoosh(ctx, o, t0 + .5 + 1.25 * Math.sqrt(k / 12), .22, 900, 3800, .11);
