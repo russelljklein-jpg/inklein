@@ -16,7 +16,8 @@ import { courseById, courseColor, courseGrades, courseShort, lastSync, skillInfo
 import { addDays, ago, clock, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
 import { attachSortable } from '../lib/drag';
 import { openBeside } from '../lib/side';
-import { capture, play, reduced } from '../lib/motion';
+import { doneStyle, finish } from '../lib/finish';
+import { capture, play } from '../lib/motion';
 import { buildPlan, dayLoad, daysLoad, naturalDay, rows, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
 import { Icon } from '../ui/icons';
@@ -298,7 +299,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const a = r.a, done = a.status === 'done';
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   const [leaving, setLeaving] = useState(false);
-  const leave = useRef(0);
+  const row = useRef<HTMLDivElement>(null), stay = useRef(() => {});
   const lp = useLongPress(e => openMenu(e, assignmentMenu(a), true));
   const test = testFlag(r, t);
   const shown = done || leaving;
@@ -308,11 +309,10 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
     const page = document.querySelector('.page');
     if (done) { capture(page, a.id); setDone(a, false); return; }
     // Tapped again before it left: it was a slip, so it stays.
-    if (leaving) { clearTimeout(leave.current); setLeaving(false); return; }
+    if (leaving) { stay.current(); setLeaving(false); return; }
     setLeaving(true);
     haptic('success');
-    // Long enough for the check, the strike and the fade in motion.css.
-    leave.current = window.setTimeout(() => { capture(page, a.id); setDone(a, true); setLeaving(false); }, reduced() ? 300 : 700);
+    stay.current = finish(row.current!, doneStyle(), () => { capture(page, a.id); setDone(a, true); setLeaving(false); });
   };
   const click = (e: MouseEvent) => {
     if (selecting.value || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggleSelect(a.id); return; }
@@ -320,7 +320,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   };
   return (
     <div class={'task' + (shown ? ' done' : '') + (sel ? ' selected' : '') + (r.missing || r.overdue ? ' missing' : '') + (done ? ' no-handle' : '') + (leaving ? ' done-now' : '')}
-      data-id={a.id} style={{ '--c': courseColor(a.course_id), '--i': Math.min(i, 14) }}
+      ref={row} data-done={leaving ? doneStyle() : undefined} data-id={a.id} style={{ '--c': courseColor(a.course_id), '--i': Math.min(i, 14) }}
       onContextMenu={e => openMenu(e, assignmentMenu(a))} {...lp}>
       <button class="check" role="checkbox" aria-checked={shown} aria-label={`${shown ? 'Mark not done' : 'Mark done'}: ${a.title}`} onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="check" /></button>
       <button class="t-body" onClick={click} aria-label={`${a.title}. Edit`}>

@@ -36,6 +36,8 @@ export interface Prefs {
   show?: { priority?: boolean; time?: boolean; worth?: boolean };
   /** Phone vibration on taps (default on). */
   haptics?: boolean;
+  /** How a finished task leaves the list (lib/finish). */
+  doneStyle?: import('../lib/finish').DoneStyle;
   /** After finishing a task, ask how long it took, to learn time estimates (default on). */
   askTime?: boolean;
 }
