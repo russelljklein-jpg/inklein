@@ -1,7 +1,7 @@
 /** Google OAuth and REST calls: retries with backoff, pagination, and errors sorted into kinds the app can act on. */
 import type { Sql } from './db.ts';
 import { open, seal } from './crypto.ts';
-import { env } from './env.ts';
+import { ALLOWED_SCOPES, env } from './env.ts';
 
 export type ErrorKind = 'auth' | 'permission' | 'admin_blocked' | 'rate_limit' | 'api' | 'network';
 
@@ -129,11 +129,11 @@ export async function allPages<T>(url: string, key: string, token: string, d: De
 
 /** A valid access token for the user, refreshing and re-storing it when needed. */
 export async function accessToken(sql: Sql, userId: string, d: Deps): Promise<string> {
-  const [row] = await sql`select refresh_token_enc, access_token_enc, access_expires_at from google_tokens where user_id = ${userId}`;
+  const [row] = await sql`select refresh_token_enc, access_token_enc, access_expires_at, scopes from google_tokens where user_id = ${userId}`;
   if (!row) throw new GoogleError('Google isn\'t connected.', 'auth', 0, 'no_token');
   if (row.access_token_enc && row.access_expires_at && +new Date(row.access_expires_at) - d.now() > 120_000) return open(row.access_token_enc);
   try {
-    const t = await refreshAccess(await open(row.refresh_token_enc), d);
+    const t = await refreshAccess(await open(row.refresh_token_enc), d, currentScopes(row.scopes));
     await sql`update google_tokens set access_token_enc = ${await seal(t.access_token)},
       access_expires_at = ${new Date(d.now() + t.expires_in * 1000)}, updated_at = now()
       ${t.refresh_token ? sql`, refresh_token_enc = ${await seal(t.refresh_token)}` : sql``} where user_id = ${userId}`;
@@ -151,6 +151,16 @@ export async function accessToken(sql: Sql, userId: string, d: Deps): Promise<st
  * A short-lived token for Google's file picker in the student's browser. It carries drive.file alone (Google
  * narrows a refreshed token to the scopes asked for), so the page never holds Classroom or Calendar access.
  */
+/**
+ * The scopes to ask for when refreshing: what the account granted, minus anything Inklein no longer uses, so an old
+ * grant of documents.readonly (from before drive.file) never reaches an access token. Undefined (no narrowing) only
+ * when the grant is unknown.
+ */
+export function currentScopes(granted: string[] | null | undefined): string | undefined {
+  const keep = (granted ?? []).filter(s => ALLOWED_SCOPES.has(s));
+  return keep.length ? keep.join(' ') : undefined;
+}
+
 export async function pickerToken(sql: Sql, userId: string, d: Deps): Promise<{ token: string; expiresIn: number }> {
   const [row] = await sql`select refresh_token_enc from google_tokens where user_id = ${userId}`;
   if (!row) throw new GoogleError('Google isn\'t connected.', 'auth', 0, 'no_token');

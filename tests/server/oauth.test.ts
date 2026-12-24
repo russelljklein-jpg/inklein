@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle } from './fake-google';
 import { startConnect, finishConnect, disconnect } from '../../supabase/functions/_shared/oauth';
 import { open, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
+import { accessToken, currentScopes } from '../../supabase/functions/_shared/google';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 resetKeyForTests();
@@ -41,6 +42,17 @@ describe('connecting Google', () => {
     expect(await open(t.refresh_token_enc)).toBe('rt-new');
     expect(t.google_email).toBe('student@school.edu');
     expect((await q`select status from integrations where user_id = ${U} and service = 'classroom'`)[0].status).toBe('connected');
+  });
+  it('never uses a permission Inklein no longer asks for, even when an old grant still has it', async () => {
+    const DOCS = 'https://www.googleapis.com/auth/documents.readonly', FILE = 'https://www.googleapis.com/auth/drive.file';
+    const CW = 'https://www.googleapis.com/auth/classroom.coursework.me.readonly';
+    // An account that connected before drive.file: Google keeps documents.readonly in its grant (include_granted_scopes).
+    await q`update google_tokens set scopes = ${['openid', 'email', CW, DOCS, FILE]}, access_token_enc = null, access_expires_at = null where user_id = ${U}`;
+    g.refreshScopes = [];
+    await accessToken(sql, U, g.deps());
+    expect(g.refreshScopes).toEqual([['openid', 'email', CW, FILE].join(' ')]);
+    expect(currentScopes([DOCS, 'https://www.googleapis.com/auth/drive.readonly'])).toBeUndefined();
+    expect(currentScopes(['https://www.googleapis.com/auth/calendar.readonly'])).toBe('https://www.googleapis.com/auth/calendar.readonly');
   });
   it('accepts Google granting the coursework permission under its older name', async () => {
     const url = await startConnect(sql, { id: U, email: null }, 'classroom', null, cfg, 'cid');
