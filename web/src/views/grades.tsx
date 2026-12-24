@@ -84,7 +84,7 @@ export function Grades({ courseId }: { courseId?: string }) {
 }
 
 /** Classroom is connected but Docs isn't, so course documents can't be read. The one thing worth asking for. */
-const waitingDocs = () => new Set(docs.value.filter(d => !d.ignored && d.status === 'no_access').map(d => d.file_id)).size;
+const waitingDocs = () => new Set(docs.value.filter(d => !d.ignored && d.status === 'no_access' && !courseById.value.get(d.course_id)?.hidden).map(d => d.file_id)).size;
 const driveMissing = () => integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
 
 function ClassGrade({ courseId }: { courseId: string }) {

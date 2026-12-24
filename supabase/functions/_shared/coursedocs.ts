@@ -61,11 +61,11 @@ async function sha(text: string): Promise<string> {
 type GMat = { driveFile?: { driveFile?: { id: string; title?: string; alternateLink?: string } }; link?: { url: string; title?: string } };
 interface Found { fileId: string; title: string; url: string | null; foundIn: 'material' | 'announcement' | 'assignment'; postTitle: string; postedAt: string | null; alone?: boolean }
 
-/** List every likely course document in the student's Classroom classes and remember new ones. Never throws. */
+/** List every likely course document in the student's Classroom classes (not ones they've hidden) and remember new ones. Never throws. */
 export async function findClassDocs(sql: Sql, userId: string, d: Deps, o: { courseIds?: string[] } = {}): Promise<number> {
   let added = 0;
   try {
-    const classes = await sql`select id, name, source_id, gradebook_url from courses where user_id = ${userId} and source = 'classroom' and not archived
+    const classes = await sql`select id, name, source_id, gradebook_url from courses where user_id = ${userId} and source = 'classroom' and not archived and not hidden
       ${o.courseIds?.length ? sql`and id = any(${o.courseIds})` : sql``}`;
     if (!classes.length) return 0;
     const token = await accessToken(sql, userId, d);
@@ -170,7 +170,8 @@ export interface ReadOutcome { status: string; role: DocRole; grading: boolean; 
 
 /**
  * Read documents that are new, waiting for the reading service, or due a check, until `until`. Best-ranked first.
- * With `userId`/`courseId` only that student's or class's documents; `force` reads them all now.
+ * With `userId`/`courseId` only that student's or class's documents; `force` reads them all now. A class the student
+ * has hidden is left alone: its documents wait as they are, and are read once the class is shown again.
  */
 export async function readClassDocs(sql: Sql, d: Deps, o: { until: number; userId?: string; courseId?: string; docId?: string; force?: boolean; maxAi?: number }): Promise<{ read: number; added: number }> {
   const out = { read: 0, added: 0 };
@@ -180,7 +181,7 @@ export async function readClassDocs(sql: Sql, d: Deps, o: { until: number; userI
     const [doc] = await sql`update class_docs cd set status = 'reading', next_check_at = now() + interval '5 minutes'
       from (
         select x.id, x.status as was from class_docs x join profiles p on p.id = x.user_id and p.status = 'active'
-        where not x.ignored and x.id <> all(${[...tried, '00000000-0000-0000-0000-000000000000']}::uuid[])
+        where not x.ignored and not exists (select 1 from courses c where c.id = x.course_id and c.hidden) and x.id <> all(${[...tried, '00000000-0000-0000-0000-000000000000']}::uuid[])
           and (x.kind in ('doc', 'sheet', 'slides', 'pdf', 'word', 'other') or starts_with(x.file_id, 'upload:'))
           and (${!!o.force} or x.status = 'new' or (x.status in ('waiting', 'reading', 'read', 'no_access', 'unreadable') and x.next_check_at <= now()))
           and (starts_with(x.file_id, 'upload:') or exists (select 1 from integrations i where i.user_id = x.user_id and i.service = 'drive' and i.status = 'connected'))
@@ -584,10 +585,10 @@ export async function addLink(sql: Sql, userId: string, courseId: string, url: s
  */
 export async function needsPick(sql: Sql, userId: string, courseId?: string | null): Promise<{ id: string; title: string | null }[]> {
   const docs = await sql`select distinct on (file_id) file_id, title from class_docs
-    where user_id = ${userId} and not ignored and status = 'no_access' and not starts_with(file_id, 'upload:') ${courseId ? sql`and course_id = ${courseId}` : sql``}
+    where user_id = ${userId} and not ignored and status = 'no_access' and not starts_with(file_id, 'upload:') ${courseId ? sql`and course_id = ${courseId}` : sql`and course_id in (select id from courses where user_id = ${userId} and not hidden)`}
     order by file_id, greatest(rank_grading, rank_work) desc`;
   const books = await sql`select gradebook_url, gradebook_title from courses where user_id = ${userId} and not archived and gradebook_url is not null
-    and gradebook_checked_at is null ${courseId ? sql`and id = ${courseId}` : sql``}`;
+    and gradebook_checked_at is null ${courseId ? sql`and id = ${courseId}` : sql`and not hidden`}`;
   const out = new Map<string, string | null>(docs.map(r => [r.file_id as string, r.title as string | null]));
   for (const b of books) { const f = googleFileOf(b.gradebook_url); if (f && f.kind !== 'file' && !out.has(f.id)) out.set(f.id, b.gradebook_title ?? 'Teacher\'s gradebook'); }
   return [...out].slice(0, 100).map(([id, title]) => ({ id, title }));
@@ -703,7 +704,7 @@ export async function recheckDocs(sql: Sql, userId: string): Promise<number> {
 /** Everything the class page shows about its documents is read straight from class_docs by the app; this says what's still going on. */
 export async function docsBusy(sql: Sql, userId: string): Promise<{ reading: number; waiting: number }> {
   const [r] = await sql`select count(*) filter (where status in ('new', 'reading'))::int as reading, count(*) filter (where status = 'waiting')::int as waiting
-    from class_docs where user_id = ${userId} and not ignored`;
+    from class_docs where user_id = ${userId} and not ignored and course_id in (select id from courses where user_id = ${userId} and not hidden)`;
   return { reading: r?.reading ?? 0, waiting: r?.waiting ?? 0 };
 }
 

@@ -159,7 +159,7 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
   // On a sync the student (or their open app) asked for, every gradebook is read again, one read in the last minute
   // aside; the background schedule keeps to every 30 minutes.
   const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
-    where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived
+    where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived and not c.hidden
       and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - (case when ${!!o.all} then interval '1 minute' else interval '9 minutes' end)) limit 12`;
   let n = 0;
   for (const c of due) {

@@ -6,7 +6,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { addLink, addUpload, findClassDocs, needsPick, picked, readClassDocs, recheckDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
+import { addLink, addUpload, docsBusy, findClassDocs, needsPick, picked, readClassDocs, recheckDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
 import { resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
@@ -441,5 +441,27 @@ describe('Google\'s file picker (drive.file)', () => {
     const r = await picked(sql, U, [{ id: 'f-extra-000000000000000', name: 'Extra credit list', mimeType: DOC }], await cid('hist'), g.deps());
     expect(r.added).toBe(1);
     expect(await doc('f-extra-000000000000000')).toMatchObject({ kind: 'doc', found_in: 'student' });
+  });
+});
+
+describe('a class the student has hidden', () => {
+  it('is left alone: nothing found, read or asked for until it\'s shown again', async () => {
+    const F = 'f-extra-000000000000000', hist = await cid('hist');
+    await q`update courses set hidden = true where id = ${hist}`;
+    await q`update class_docs set status = 'new', next_check_at = now() where user_id = ${U} and file_id = ${F}`;
+    await q`delete from class_docs where user_id = ${U} and file_id = 'f-notes'`;
+    await findClassDocs(sql, U, g.deps());
+    expect(await doc('f-notes')).toBeUndefined();
+    await read();
+    expect(await doc(F)).toMatchObject({ status: 'new' });
+    expect(await docsBusy(sql, U)).toMatchObject({ reading: 0 });
+    await q`update class_docs set status = 'no_access' where user_id = ${U} and file_id = ${F}`;
+    expect((await needsPick(sql, U)).map(f => f.id)).not.toContain(F);
+
+    await q`update courses set hidden = false where id = ${hist}`;
+    expect((await needsPick(sql, U)).map(f => f.id)).toContain(F);
+    await q`update class_docs set status = 'new', next_check_at = now() where user_id = ${U} and file_id = ${F}`;
+    await read();
+    expect((await doc(F)).status).not.toBe('new');
   });
 });

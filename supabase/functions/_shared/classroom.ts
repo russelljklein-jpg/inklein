@@ -111,17 +111,17 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
 
   const [{ n: existingCount }] = await sql`select count(*)::int as n from courses where user_id = ${userId}`;
   const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
-  const courseRows: { id: string; sourceId: string; isNew: boolean; name: string; gradebook?: GGradebook }[] = [];
+  const courseRows: { id: string; sourceId: string; isNew: boolean; hidden: boolean; name: string; gradebook?: GGradebook }[] = [];
   let colorIdx = existingCount as number;
   for (const c of gcourses) {
     const [row] = await sql`insert into courses (user_id, source, source_id, name, section, link, color, term, last_seen_at, archived)
       values (${userId}, 'classroom', ${c.id}, ${c.name}, ${c.section ?? null}, ${c.alternateLink ?? null}, ${COURSE_COLORS[colorIdx % COURSE_COLORS.length]}, ${termOf(c.name)}, now(), false)
       on conflict (user_id, source, source_id) do update set name = excluded.name, section = excluded.section, link = excluded.link,
         last_seen_at = now(), archived = false, term = coalesce(courses.term, excluded.term)
-      returning id, (xmax = 0) as inserted`;
+      returning id, hidden, (xmax = 0) as inserted`;
     if (row.inserted) colorIdx++;
     await sql`insert into grading_policies (course_id, user_id) values (${row.id}, ${userId}) on conflict do nothing`;
-    courseRows.push({ id: row.id, sourceId: c.id, isNew: row.inserted, name: c.name, gradebook: c.gradebookSettings });
+    courseRows.push({ id: row.id, sourceId: c.id, isNew: row.inserted, hidden: row.hidden, name: c.name, gradebook: c.gradebookSettings });
   }
   if (gcourses.length) {
     // Classes no longer active in Classroom are archived (kept, with their grades).
@@ -135,7 +135,8 @@ export async function syncClassroom(sql: Sql, userId: string, trigger: 'manual' 
   // 2. Each class's work, submissions and grades.
   await pool(courseRows, 4, async course => {
     try {
-      await syncCourse(sql, userId, token, course, trigger === 'connect' || course.isNew, stats, d, tz);
+      // A hidden class stays up to date, so showing it again is instant, but says nothing about it.
+      await syncCourse(sql, userId, token, course, trigger === 'connect' || course.isNew || course.hidden, stats, d, tz);
       await sql`update sync_runs set checkpoint = jsonb_set(checkpoint, '{done}', coalesce(checkpoint->'done', '[]'::jsonb) || ${sql.json([course.sourceId] as never)}) where id = ${run.id}`;
     } catch (e) {
       const ge = e as GoogleError;
