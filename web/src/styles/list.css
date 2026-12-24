@@ -104,7 +104,7 @@ html[data-look="bold"] .progress i { border-radius: var(--r-sm); }
 .check[aria-checked="false"] svg { transition: none; }
 @keyframes pop { 40% { transform: scale(1.28); } }
 html[data-look="glass"] .check, html[data-look="classic"] .check { border-radius: 50%; }
-.t-body { display: grid; gap: 4px; min-width: 0; text-align: left; padding: 1px 0; }
+.t-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; text-align: left; padding: 1px 0; }
 .t-title { font-weight: 600; line-height: 1.3; font-size: var(--t-md); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color .3s; }
 /* The strike follows the words themselves, line by line, rather than crossing the whole box. */
 .t-ink { background: linear-gradient(currentColor, currentColor) 0 56% / 0 1.5px no-repeat; }
@@ -201,14 +201,17 @@ html[data-look="bold"] .done-toggle { border-radius: var(--r-sm); }
 .day-head:not([disabled]):hover .chev { color: var(--ink); }
 
 /* ---------- row: two small numbers (how long / how much of the grade), hover actions, selection ---------- */
-.t-stats { display: grid; grid-template-columns: 58px 46px; gap: 0 4px; align-self: center; text-align: center; }
+/* Each column grows with its text ("12h 45m", "100%"), so the two numbers always keep the gap between them. */
+.t-stats { display: grid; grid-template-columns: minmax(48px, max-content) minmax(50px, max-content); gap: 0 14px; align-self: center; text-align: center; }
 .stat { display: grid; justify-items: center; line-height: 1.05; min-width: 0; }
 .stat b, .stat small { white-space: nowrap; }
 .stat b { font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .stat small { font-size: 10.5px; font-weight: 600; color: var(--ink-3); }
 .stat small.hard { color: var(--warn); }
 html[data-look="bold"] .stat b { font: 800 17px/1 var(--font-display); }
-@media (max-width: 420px) { .t-stats { gap: 0 2px; grid-template-columns: 52px 42px; } .stat b { font-size: 13px; } }
+@media (max-width: 420px) { .t-stats { gap: 0 10px; grid-template-columns: minmax(40px, max-content) minmax(46px, max-content); } .stat b { font-size: 13px; } html[data-look="bold"] .stat b { font-size: 15px; } }
+/* On the narrowest phones the two numbers stack, so the title keeps its room. */
+@media (max-width: 350px) { .t-stats { grid-template-columns: minmax(46px, max-content); gap: 5px 0; } }
 /* On hover the two numbers fade and the buttons take their place: no box painted over the card. */
 .t-hover { position: absolute; right: 46px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .18s; }
 .t-stats { transition: opacity .18s; }
