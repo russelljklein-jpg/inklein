@@ -35,7 +35,7 @@ html[data-look="bold"] .seg button[aria-pressed="true"] { background: var(--ink)
 .switch[aria-checked="true"]::after { transform: translateX(17px); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 /* The class name on a quiet label: a pale wash of the class colour with the name in a deeper shade of it (a lighter one in dark mode). */
-.cls-label { display: inline-block; max-width: 100%; padding: 1px 7px; border-radius: min(5px, var(--radius)); background: color-mix(in srgb, var(--c) 12%, transparent); color: color-mix(in srgb, var(--c) 80%, #000); }
+.cls-label { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; padding: 1px 7px; border-radius: min(5px, var(--radius)); background: color-mix(in srgb, var(--c) 12%, transparent); color: color-mix(in srgb, var(--c) 80%, #000); }
 html[data-mode="dark"] .cls-label { background: color-mix(in srgb, var(--c) 18%, transparent); color: color-mix(in srgb, var(--c) 72%, #fff); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--ink-3)); flex: none; }
 .badge { display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 8px; border-radius: 5px; font-size: 11.5px; font-weight: 700; white-space: nowrap; background: var(--surface-2); color: var(--ink-2); }
