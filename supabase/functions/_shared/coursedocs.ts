@@ -235,13 +235,13 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   if ('problem' in w) {
     const mins = w.problem === 'needs_copy' ? CHECK_COPY_MIN : CHECK_OTHER_MIN;
     // A file the student hasn't chosen in Google's picker yet (drive.file): tell them once, per class and day.
-    if (w.problem === 'no_access' && doc.status === 'new') {
+    if (w.problem === 'no_access' && doc.status === 'new' && !['doc', 'sheet', 'slides'].includes(doc.kind)) {
       await notify(sql, userId, 'syllabus', `New class files in ${c.name}`, 'Choose them in Google so Inklein can read them: select them all, then press Select.',
         `/grades/${c.id}`, `pick:${c.id}:${today(d)}`);
     }
     await sql`update class_docs set status = ${w.problem}, kind = case when ${w.problem} = 'needs_copy' and kind = 'other' then 'pdf' else kind end, checked_at = now(),
       next_check_at = now() + make_interval(mins => ${mins}), last_error = null where id = ${doc.id}`;
-    return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'Inklein can\'t read this kind of file. Upload a PDF copy to read it.' : 'Choose this file in Google\'s file picker so Inklein can open it.' } };
+    return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'Inklein can\'t read this kind of file. Upload a PDF copy to read it.' : (['doc', 'sheet', 'slides'].includes(doc.kind) ? 'Your Google account can\'t open this file. Ask your teacher to share it, or upload a copy.' : 'Choose this file in Google\'s file picker so Inklein can open it.') } };
   }
   const text = w.text?.trim() ?? null;
   const hash = await sha(text ?? `pdf:${w.pdf?.length ?? 0}`);
@@ -585,12 +585,13 @@ export async function addLink(sql: Sql, userId: string, courseId: string, url: s
  */
 export async function needsPick(sql: Sql, userId: string, courseId?: string | null): Promise<{ id: string; title: string | null }[]> {
   const docs = await sql`select distinct on (file_id) file_id, title from class_docs
-    where user_id = ${userId} and not ignored and status = 'no_access' and not starts_with(file_id, 'upload:') ${courseId ? sql`and course_id = ${courseId}` : sql`and course_id in (select id from courses where user_id = ${userId} and not hidden)`}
+    where user_id = ${userId} and not ignored and status = 'no_access' and kind not in ('doc', 'sheet', 'slides') and not starts_with(file_id, 'upload:') ${courseId ? sql`and course_id = ${courseId}` : sql`and course_id in (select id from courses where user_id = ${userId} and not hidden)`}
     order by file_id, greatest(rank_grading, rank_work) desc`;
   const books = await sql`select gradebook_url, gradebook_title from courses where user_id = ${userId} and not archived and gradebook_url is not null
     and gradebook_checked_at is null ${courseId ? sql`and id = ${courseId}` : sql`and not hidden`}`;
   const out = new Map<string, string | null>(docs.map(r => [r.file_id as string, r.title as string | null]));
-  for (const b of books) { const f = googleFileOf(b.gradebook_url); if (f && f.kind !== 'file' && !out.has(f.id)) out.set(f.id, b.gradebook_title ?? 'Teacher\'s gradebook'); }
+  // A Google Sheets gradebook is read with spreadsheets.readonly; only a Drive file (PDF, Word) needs choosing.
+  for (const b of books) { const f = googleFileOf(b.gradebook_url); if (f && f.kind === 'file' && !out.has(f.id)) out.set(f.id, b.gradebook_title ?? 'Teacher\'s gradebook'); }
   return [...out].slice(0, 100).map(([id, title]) => ({ id, title }));
 }
 

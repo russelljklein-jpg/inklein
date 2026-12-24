@@ -49,7 +49,7 @@ export function Grades({ courseId }: { courseId?: string }) {
         </div>}
         {!driveMissing() && waitingDocs() > 0 && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
-          <span class="grow"><b>{waitingDocs() === 1 ? 'One class file needs' : `${waitingDocs()} class files need`} your OK</b><span>Your teachers posted {waitingDocs() === 1 ? 'it' : 'them'} in Classroom. Google keeps Drive files private, so give Inklein access once and it reads each class's syllabus and grading for you.</span></span>
+          <span class="grow"><b>{waitingDocs() === 1 ? 'One PDF or Word file needs' : `${waitingDocs()} PDF or Word files need`} your OK</b><span>Inklein reads your class Docs, Sheets and Slides by itself. Google lets it open PDF and Word files only after you choose them, so choose {waitingDocs() === 1 ? 'this one' : 'these'} once.</span></span>
           <button class="btn primary" onClick={() => chooseDocs()}><Icon name="drive" />Choose files</button>
         </div>}
         {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
@@ -84,7 +84,8 @@ export function Grades({ courseId }: { courseId?: string }) {
 }
 
 /** Classroom is connected but Docs isn't, so course documents can't be read. The one thing worth asking for. */
-const waitingDocs = () => new Set(docs.value.filter(d => !d.ignored && d.status === 'no_access' && !courseById.value.get(d.course_id)?.hidden).map(d => d.file_id)).size;
+// Only PDF and Word files need choosing (drive.file); class Docs, Sheets and Slides are read by themselves.
+const waitingDocs = () => new Set(docs.value.filter(d => !d.ignored && d.status === 'no_access' && !(['doc', 'sheet', 'slides'] as string[]).includes(d.kind) && !courseById.value.get(d.course_id)?.hidden).map(d => d.file_id)).size;
 const driveMissing = () => integrationFor('classroom')?.status === 'connected' && integrationFor('drive')?.status !== 'connected';
 
 function ClassGrade({ courseId }: { courseId: string }) {
