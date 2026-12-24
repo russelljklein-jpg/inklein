@@ -565,6 +565,11 @@ async def main():
       await o.locator('button', has_text='Connect Google').click(); await o.wait_for_timeout(800)
       await expect(o.locator('h1', has_text=re.compile("Almost there|Everything's in"))).to_be_visible(timeout=12000)
       await expect(o.locator('.onb-step')).to_contain_text('Class times from your calendar')
+      # A class turned off here stays off through the reloads that follow, and is gone from Grades.
+      counted = o.locator('.imp li', has_text='Classes').locator('.count'); n = int(await counted.inner_text())
+      off = o.locator('.imp-classes > div', has_text='US History')
+      await off.get_by_role('switch').click(); await o.wait_for_timeout(2500)
+      await expect(off).to_contain_text('Not shown'); await expect(counted).to_have_text(str(n - 1))
       await o.locator('button.primary', has_text='Continue').click()
       await o.locator('button', has_text='Show me around').click(); await o.wait_for_timeout(1600)
       await expect(o.locator('.hero h1', has_text='Tuesday')).to_be_visible()
@@ -584,6 +589,12 @@ async def main():
       assert {'', 'calendar', 'grades', 'insights', 'settings'} <= seen, seen
       await tip.locator('button', has_text='Finish').click()
       await expect(tip).to_have_count(0)
+      # Grades links straight to the class settings, where the class can be turned back on.
+      await o.evaluate("location.hash = '#/grades'"); await expect(o.locator('.class-row')).to_have_count(n - 1)
+      await o.locator('.hero a', has_text='Edit classes').click()
+      sw = o.get_by_role('switch', name=re.compile('Show US History')); await expect(sw).to_have_attribute('aria-checked', 'false')
+      await sw.click(); await o.locator('.hero button', has_text='Done').click()
+      await expect(o.locator('.class-row')).to_have_count(n)
     await step('onboarding: about you, one Google connect for everything, what was found, then the whole tutorial, every step', onboarding())
 
     async def skip_tutorial():

@@ -1,13 +1,13 @@
 /** First run: about you, connect Google (required: Inklein sets itself up from it), watch the import land, then a short tour. */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { connectGoogle, syncNow, updateProfile } from '../data/actions';
-import { assignments, backend, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
+import { connectGoogle, syncNow, updateCourse, updateProfile } from '../data/actions';
+import { backend, courses, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
 import { skipTutorial, startTutorial } from './tour';
-import { courseColor, courseName, setupOf, visibleCourses, classroom } from '../lib/derive';
+import { courseColor, courseName, liveAssignments, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
-import { Callout } from '../ui/kit';
+import { Callout, Switch } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
 import { openReport } from './report';
 
@@ -107,15 +107,18 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
   const failed = run?.status === 'error' ? (run.error || 'Classroom didn\'t answer.') : null;
   const drive = integrations.value.some(i => i.service === 'drive' && i.status === 'connected');
   const cal = integrations.value.some(i => i.service === 'calendar' && i.status === 'connected');
-  const courses = visibleCourses.value, nCls = courses.length;
-  const work = assignments.value.filter(a => !a.hidden).length;
-  const graded = grades.value.filter(g => g.state === 'graded').length;
-  const kinds = courses.map(c => setupOf(c.id).kind);
+  // Every count is for the classes being shown; ones switched off in the list below stay in it, to switch back on.
+  const shown = visibleCourses.value, nCls = shown.length, ids = new Set(shown.map(c => c.id));
+  const found = courses.value.filter(c => !c.archived).length;
+  const work = liveAssignments.value.length;
+  const graded = grades.value.filter(g => g.state === 'graded' && ids.has(g.course_id)).length;
+  const kinds = shown.map(c => setupOf(c.id).kind);
   const setUp = kinds.filter(k => k !== 'estimate' && k !== 'reading' && k !== 'copy').length;
-  const reading = docs.value.filter(d => d.status === 'new' || d.status === 'reading').length;
-  const docsRead = docs.value.filter(d => d.read_at).length;
-  const docWork = docs.value.reduce((a, d) => a + d.work_added, 0);
-  const times = new Set(meetings.value.map(m => m.course_id)).size;
+  const files = docs.value.filter(d => ids.has(d.course_id));
+  const reading = files.filter(d => d.status === 'new' || d.status === 'reading').length;
+  const docsRead = files.filter(d => d.read_at).length;
+  const docWork = files.reduce((a, d) => a + d.work_added, 0);
+  const times = new Set(meetings.value.map(m => m.course_id).filter(id => ids.has(id))).size;
   // After the classes arrive, give documents and calendars a moment to turn up before calling them done.
   const doneAt = useRef(0);
   if (!importing && !doneAt.current) doneAt.current = Date.now();
@@ -123,11 +126,11 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
   const docsNow = drive && (importing ? false : reading > 0 || (!docs.value.length && !settled(backend.kind === 'mock' ? 2500 : 12_000)));
   const calNow = cal && !importing && !times && !settled(backend.kind === 'mock' ? 2500 : 15_000);
   const stages: Stage[] = [
-    { key: 'cls', label: 'Classes', state: nCls ? (importing && !work ? 'now' : 'done') : importing ? 'now' : 'done', value: <Count n={nCls} /> },
-    { key: 'work', label: 'Assignments', state: !nCls ? 'wait' : importing ? 'now' : 'done', value: <Count n={work} /> },
+    { key: 'cls', label: 'Classes', state: found ? (importing && !work ? 'now' : 'done') : importing ? 'now' : 'done', value: <Count n={nCls} /> },
+    { key: 'work', label: 'Assignments', state: !found ? 'wait' : importing ? 'now' : 'done', value: <Count n={work} /> },
     { key: 'grades', label: 'Grades so far', state: !work ? (importing ? 'wait' : 'done') : importing ? 'now' : 'done', value: <Count n={graded} /> },
-    { key: 'setup', label: 'How each class is graded', state: !nCls ? 'wait' : importing || reading ? 'now' : 'done', value: nCls ? <><Count n={setUp} /> of {nCls}</> : null },
-    ...(drive ? [{ key: 'docs', label: 'Course documents', state: (importing ? 'wait' : docsNow ? 'now' : 'done') as StageState, value: docs.value.length ? <><Count n={docsRead} /> read{docWork ? <>, <Count n={docWork} /> assignments</> : ''}</> : importing ? null : docsNow ? null : 'None found' }] : []),
+    { key: 'setup', label: 'How each class is graded', state: !found ? 'wait' : importing || reading ? 'now' : 'done', value: nCls ? <><Count n={setUp} /> of {nCls}</> : null },
+    ...(drive ? [{ key: 'docs', label: 'Course documents', state: (importing ? 'wait' : docsNow ? 'now' : 'done') as StageState, value: files.length ? <><Count n={docsRead} /> read{docWork ? <>, <Count n={docWork} /> assignments</> : ''}</> : importing ? null : docsNow ? null : 'None found' }] : []),
     ...(cal ? [{ key: 'cal', label: 'Class times from your calendar', state: (importing ? 'wait' : calNow ? 'now' : 'done') as StageState, value: importing ? null : <Count n={times} /> }] : []),
   ];
   const core = !importing && !failed;
@@ -146,16 +149,40 @@ function Import({ next, partial }: { next: () => void; partial: string[] }) {
       <ol class="imp" aria-live="polite">
         {stages.map(s => <li key={s.key} class={s.state}><StageIcon state={s.state} /><span class="grow">{s.label}</span><span class="imp-v">{s.value}</span></li>)}
       </ol>
-      {courses.length > 0 && <div class="imp-classes">
-        {courses.map((c, i) => { const su = setupOf(c.id); return (
-          <div key={c.id} style={{ '--c': courseColor(c.id), '--i': Math.min(i, 10) }}><span class="dot" /><b class="grow">{courseName(c)}</b>
-            <span class={'imp-how ' + su.kind}>{su.kind === 'reading' ? <><i class="imp-spin" />Reading course documents</> : su.kind === 'estimate' ? (importing ? '' : 'Total points') : su.label}</span></div>); })}
-      </div>}
-      {!importing && !failed && !nCls && <Callout tone="warn">No classes turned up. Check that you connected your school Google account, or add classes yourself in Grades.</Callout>}
+      {found > 0 && <ClassPick importing={importing} />}
+      {!importing && !failed && !found && <Callout tone="warn">No classes turned up. Check that you connected your school Google account, or add classes yourself in Grades.</Callout>}
       <div class="row">{(failed || slow) && <button class="btn ghost" onClick={next}>Continue anyway</button>}<span class="grow" />
         <button class="btn primary big" disabled={!core} onClick={next}>{core ? 'Continue' : 'Bringing in your classes…'}</button></div>
       {core && !all && <p class="xs faint" style={{ textAlign: 'right' }}>Grading fills in by itself as documents are read.</p>}
     </>
+  );
+}
+
+/** The classes found, each with a switch: turning one off here is the same as hiding it in Settings > Classes. */
+function ClassPick({ importing }: { importing: boolean }) {
+  // The import reloads every couple of seconds, and a reload already on its way still has the old answer. The student's
+  // choice is held here until it's saved and loaded again, so a switch never flips back by itself.
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const seq = useRef<Record<string, number>>({});
+  const show = async (id: string, on: boolean) => {
+    const n = seq.current[id] = (seq.current[id] ?? 0) + 1;
+    setPicked(p => ({ ...p, [id]: on }));
+    await updateCourse(id, { hidden: !on });
+    await reload();
+    if (seq.current[id] === n) setPicked(({ [id]: _, ...rest }) => rest);
+  };
+  const list = courses.value.filter(c => !c.archived).sort((a, b) => courseName(a).localeCompare(courseName(b)));
+  return (
+    <div class="stack" style={{ gap: 8 }}>
+      <div><h2 class="imp-h">Your classes</h2><p class="small muted">Turn off any you don't want to see. You can turn them back on in Settings.</p></div>
+      <div class="imp-classes">
+        {list.map((c, i) => { const su = setupOf(c.id), on = picked[c.id] ?? !c.hidden; return (
+          <div key={c.id} class={on ? '' : 'off'} style={{ '--c': courseColor(c.id), '--i': Math.min(i, 10) }}>
+            <span class="imp-c"><b>{courseName(c)}</b>
+              <span class={'imp-how ' + (on ? su.kind : '')}>{!on ? 'Not shown' : su.kind === 'reading' ? <><i class="imp-spin" />Reading course documents</> : su.kind === 'estimate' ? (importing ? '' : 'Total points') : su.label}</span></span>
+            <Switch label={`Show ${courseName(c)}`} on={on} onChange={v => show(c.id, v)} /></div>); })}
+      </div>
+    </div>
   );
 }
 
@@ -186,7 +213,7 @@ function Count({ n }: { n: number }) {
 }
 
 function Ready({ finish }: { finish: (tour: boolean) => void }) {
-  const nCls = visibleCourses.value.length, work = assignments.value.filter(a => a.status !== 'done' && !a.hidden).length;
+  const nCls = visibleCourses.value.length, work = liveAssignments.value.filter(a => a.status !== 'done').length;
   return (
     <>
       <div class="stack" style={{ gap: 6 }}><h1>You're set</h1><p class="muted">Inklein keeps checking Classroom, your syllabi and your calendar, so new work, grades and changed deadlines show up by themselves.</p></div>
