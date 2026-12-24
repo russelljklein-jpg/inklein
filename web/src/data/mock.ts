@@ -72,6 +72,12 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       else Object.assign(row, p, { updated_at: iso(Date.now()) });
       return structuredClone(row) as T;
     },
+    async updateMany<T>(table: Table, ids: string[], patch: Partial<T>) {
+      await delay();
+      const out = list(table).filter(r => ids.includes(r.id as string));
+      for (const r of out) Object.assign(r, patch, { updated_at: iso(Date.now()) });
+      return structuredClone(out) as T[];
+    },
     async getOne<T>(table: Table, id: string) {
       await delay();
       const r = list(table).find(x => x.id === id);
@@ -275,6 +281,10 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       { id: id(), kind: 'due_changed', title: 'Deadline changed: Lab report: osmosis', body: 'Biology. Was due Wed, now due in 2 days.', url: '/assignments', created_at: at(-1, 10), read_at: null },
     ];
     s.changes = [{ id: 1, assignment_id: t4.id, course_id: bio.id, kind: 'graded', old: null, new: { earned: 78, possible: 100 }, source: 'sync', at: at(-3, 15) }];
+    // ?behind in the address: a pile of missing work, for tests and screenshots
+    if (new URLSearchParams(location.search).has('behind'))
+      ['Map quiz corrections', 'Vocab list 6', 'Reading log', 'Cell diagram', 'Verb chart', 'Primary source notes', 'Exit ticket', 'Practice set 4']
+        .forEach((title, i) => work([his, spa, bio][i % 3], title, { at: at(-2 - i) }, { late: true, est_minutes: 20 }));
     return s;
   }
 }

@@ -18,6 +18,8 @@ export interface Backend {
   /** Many rows in one round trip, e.g. every occurrence of a new recurring event. */
   insertMany<T>(table: Table, rows: Partial<T>[]): Promise<T[]>;
   update<T>(table: Table, match: Record<string, string>, patch: Partial<T>): Promise<T>;
+  /** The same change on many rows at once. Returns the changed rows. */
+  updateMany<T>(table: Table, ids: string[], patch: Partial<T>): Promise<T[]>;
   remove(table: Table, match: Record<string, string>): Promise<void>;
   /** Every row matching, e.g. every remaining occurrence of a recurring event's series. */
   removeWhere(table: Table, match: Record<string, string>, extra?: { gte?: [string, string] }): Promise<void>;
