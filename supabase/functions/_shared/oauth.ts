@@ -160,6 +160,9 @@ export async function finishConnect(sql: Sql, params: URLSearchParams, d: Deps, 
     await sql`update integrations set status = 'connected', scopes = ${[...neededFor(svc)]}, google_email = ${claims.email ?? null}, connected_at = coalesce(connected_at, now()),
       last_error = null, error_kind = null, updated_at = now() where user_id = ${userId} and service = ${svc}`;
     await sql`insert into app_events (user_id, name, props) values (${userId}, 'integration.connected', ${sql.json({ service: svc } as never)})`;
+    // Docs, Sheets and Slides that couldn't be opened before (no Docs permission yet) can be read now.
+    if (svc === 'drive') await sql`update class_docs set status = 'new', next_check_at = now(), attempts = 0
+      where user_id = ${userId} and status = 'no_access' and not ignored and kind in ('doc', 'sheet', 'slides')`;
   }
   if (short.length) return { redirect: back(st.return_to, { error: 'partial', service: short.join(',') }), ok: full.length > 0, userId, service, services: full };
   return { redirect: back(st.return_to, { connected: service }), ok: true, userId, service, services: full };

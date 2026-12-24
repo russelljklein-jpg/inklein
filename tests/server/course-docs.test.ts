@@ -455,11 +455,15 @@ describe('a class the student has hidden', () => {
     await read();
     expect(await doc(F)).toMatchObject({ status: 'new' });
     expect(await docsBusy(sql, U)).toMatchObject({ reading: 0 });
-    await q`update class_docs set status = 'no_access' where user_id = ${U} and file_id = ${F}`;
+    // As a PDF (only PDF and Word files are ever chosen in the picker).
+    await q`update class_docs set status = 'no_access', kind = 'pdf' where user_id = ${U} and file_id = ${F}`;
     expect((await needsPick(sql, U)).map(f => f.id)).not.toContain(F);
 
     await q`update courses set hidden = false where id = ${hist}`;
     expect((await needsPick(sql, U)).map(f => f.id)).toContain(F);
+    // A Google Doc Inklein can't open isn't for the picker: the student's account can't open it either.
+    await q`update class_docs set kind = 'doc' where user_id = ${U} and file_id = ${F}`;
+    expect((await needsPick(sql, U)).map(f => f.id)).not.toContain(F);
     await q`update class_docs set status = 'new', next_check_at = now() where user_id = ${U} and file_id = ${F}`;
     await read();
     expect((await doc(F)).status).not.toBe('new');

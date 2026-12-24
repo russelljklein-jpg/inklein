@@ -86,7 +86,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
     replacing.current = undefined;
   };
   const using = list.find(d => d.used_for.includes('grading'));
-  const waiting = list.filter(d => !d.ignored && d.status === 'no_access');
+  const waiting = list.filter(d => !d.ignored && d.status === 'no_access' && !(['doc', 'sheet', 'slides'] as string[]).includes(d.kind));
   const others = list.filter(d => !d.ignored && d !== using && d.grading && d.grading.confidence >= 0.8);
   return (
     <Modal wide title={`${c ? courseShort(c) : 'Class'} course documents`} onClose={onClose}
@@ -104,7 +104,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
         </div>
       </section>
 
-      {docsOk && waiting.length > 0 && <Callout tone="warn">{waiting.length === 1 ? 'One class file needs' : `${waiting.length} class files need`} your OK before Inklein can read {waiting.length === 1 ? 'it' : 'them'}. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId))}>{busy === 'pick' ? 'Opening…' : 'Choose them in Google'}</button>. Google keeps Drive files private, so Inklein can read them only after you choose them.</Callout>}
+      {docsOk && waiting.length > 0 && <Callout tone="warn">{waiting.length === 1 ? 'One PDF or Word file needs' : `${waiting.length} PDF or Word files need`} your OK before Inklein can read {waiting.length === 1 ? 'it' : 'them'}. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId))}>{busy === 'pick' ? 'Opening…' : 'Choose them in Google'}</button>. Google lets Inklein open PDF and Word files only after you choose them.</Callout>}
       {!docsOk && <Callout tone="warn">Inklein can't open Google Docs in this class yet. <button class="link" onClick={() => connectGoogle('drive', `/grades/${courseId}`)}>Allow Inklein to read class documents</button></Callout>}
 
       <section>
@@ -113,7 +113,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
         {!list.length ? <p class="small muted">{c?.source === 'classroom' ? 'No course documents in this class in Classroom yet. Inklein looks again on every sync.' : 'This class isn\'t from Classroom. Add its syllabus or course expectations below.'}</p>
           : <ul class="cd-list">
             {list.map(d => {
-              const st = STATUS[d.status];
+              const st = d.status === 'no_access' && (['doc', 'sheet', 'slides'] as string[]).includes(d.kind) ? 'Can\'t open' : STATUS[d.status];
               return (
                 <li key={d.id} class={d.ignored ? 'off' : ''}>
                   <Icon name={KIND_ICON[d.kind]} />
@@ -122,7 +122,8 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
                       {st && <span class={'cd-tag' + (d.status === 'needs_copy' || d.status === 'no_access' || d.status === 'unreadable' ? ' warn' : '')}>{st}</span>}</div>
                     <div class="xs muted">{usedText(d)}{d.checked_at && !d.ignored ? `${usedText(d) ? ' · ' : ''}checked ${ago(d.checked_at, now.value)}` : ''}</div>
                     {d.status === 'needs_copy' && !d.ignored && <div class="xs">Inklein can't read this kind of file. <button class="link" disabled={!!busy} onClick={() => { replacing.current = d.id; pick.current?.click(); }}>Upload a copy</button></div>}
-                    {d.status === 'no_access' && !d.ignored && <div class="xs">Inklein can open this only once you choose it. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId, [d.file_id]))}>Choose it in Google</button></div>}
+                    {d.status === 'no_access' && !d.ignored && (['doc', 'sheet', 'slides'] as string[]).includes(d.kind) && <div class="xs">Your Google account can't open this file. Ask your teacher to share it with you, or upload a copy.</div>}
+                    {d.status === 'no_access' && !d.ignored && !(['doc', 'sheet', 'slides'] as string[]).includes(d.kind) && <div class="xs">Inklein can open this only once you choose it. <button class="link" disabled={!!busy} onClick={() => run('pick', () => chooseDocs(courseId, [d.file_id]))}>Choose it in Google</button></div>}
                   </div>
                   <button class="link small" disabled={!!busy} onClick={() => ignoreDoc(courseId, d.id, !d.ignored)}>{d.ignored ? 'Use it' : 'Don\'t use'}</button>
                 </li>
