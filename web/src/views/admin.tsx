@@ -11,9 +11,11 @@ interface Svc { status: string; last_success_at?: string | null; last_error?: st
 interface AUser { id: string; email: string | null; display_name: string | null; role: string; status: string; created_at: string; last_active_at: string | null; classes: number; services: Record<string, Svc> }
 interface Run { id: string; email: string | null; service: string; trigger: string; status: string; started_at: string; error: string | null }
 interface Err { id: number; at: string; severity: string; category: string; service: string | null; email: string | null; message: string }
+interface Report { id: string; at: string; kind: 'problem' | 'idea' | 'question'; message: string; page: string | null; context: { app?: string; browser?: string; screen?: string }; email: string | null; name: string | null }
 interface Overview {
   counts: Record<string, number>; sync: Record<string, number>; users: AUser[]; runs: Run[]; errors: Err[];
   settings: Record<string, Record<string, unknown>>; audit: { at: string; action: string; actor: string | null; target: string | null }[]; aiCalls7d: number;
+  reports?: Report[];
 }
 
 const ago = (iso: string | null | undefined) => {
@@ -23,14 +25,17 @@ const ago = (iso: string | null | undefined) => {
 };
 const SVC_OK = new Set(['connected']);
 
-export function Admin() {
+type Tab = 'people' | 'reports' | 'health' | 'ai' | 'settings';
+export function Admin({ section }: { section?: string }) {
   const [o, setO] = useState<Overview | null>(null);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<'people' | 'health' | 'ai' | 'settings'>('people');
+  const [tab, setTab] = useState<Tab>(section === 'reports' ? 'reports' : 'people');
+  useEffect(() => { if (section === 'reports') setTab('reports'); }, [section]);
   const load = () => backend.fn<Overview>('admin', '/overview', {}).then(setO).catch(e => setErr((e as Error).message));
   useEffect(() => { load(); }, []);
   if (err) return <div class="page"><Empty title="Can't open admin">{err}</Empty></div>;
   if (!o) return <div class="page"><p class="small muted" style={{ marginTop: 30 }}>Loading…</p></div>;
+  const reports = o.reports ?? [];
   const c = o.counts, runs24 = (o.sync.ok ?? 0) + (o.sync.partial ?? 0) + (o.sync.error ?? 0);
   const okRate = runs24 ? Math.round(((o.sync.ok ?? 0) / runs24) * 100) : null;
 
@@ -60,7 +65,7 @@ export function Admin() {
       </div>
 
       <div class="seg admin-tabs" role="tablist" aria-label="Section">
-        {([['people', 'People'], ['health', 'Sync and errors'], ['ai', 'Reading'], ['settings', 'Settings']] as const).map(([k, l]) => <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {([['people', 'People'], ['reports', `Reports${reports.length ? ` (${reports.length})` : ''}`], ['health', 'Sync and errors'], ['ai', 'Reading'], ['settings', 'Settings']] as const).map(([k, l]) => <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
 
       {tab === 'people' && (
@@ -88,6 +93,17 @@ export function Admin() {
           </table>
         </div>
       )}
+
+      {tab === 'reports' && (!reports.length ? <Empty title="No open reports">Problems, ideas and questions people send show up here.</Empty> : <div class="stack" style={{ gap: 6 }}>{reports.map(r => (
+        <div key={r.id} class="card pad err-row report">
+          <div class="grow"><span class={'badge ' + (r.kind === 'problem' ? 'warn' : '')}>{r.kind}</span> <small class="faint">{r.name ?? r.email}, {ago(r.at)}{r.page ? `, on ${r.page}` : ''}</small>
+            <p class="report-msg">{r.message}</p>
+            <small class="faint">{[r.context.app, r.context.screen, r.context.browser].filter(Boolean).join(' · ')}</small></div>
+          <span class="row" style={{ gap: 4 }}>
+            {r.email && <a class="btn small ghost" href={`mailto:${r.email}?subject=${encodeURIComponent('Your message to Inklein')}&body=${encodeURIComponent(`\n\nYou wrote:\n${r.message.slice(0, 1000)}`)}`}>Reply</a>}
+            <button class="btn small ghost" onClick={() => act('/report', { reportId: r.id }, 'Marked resolved')}>Resolve</button></span>
+        </div>
+      ))}</div>)}
 
       {tab === 'health' && <>
         <section class="section">

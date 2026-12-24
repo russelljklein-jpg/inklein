@@ -19,11 +19,12 @@ import { Callout, Modal, Switch, askConfirm, askText, openMenu } from '../ui/kit
 import { href, route } from '../ui/router';
 import { integrationFor } from '../data/actions';
 import { DEFAULT_WIDGETS, WIDGETS } from './dashboard';
+import { HelpSec, openReport } from './report';
 import { TermsText } from './onboarding';
 import { replayAll, startTutorial } from './tour';
 import { ClassTimes, meetingText } from './classtimes';
 
-const SECTIONS: [string, string][] = [['look', 'Look'], ['general', 'General'], ['profile', 'Profile'], ['connections', 'Google'], ['classes', 'Classes'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms']];
+const SECTIONS: [string, string][] = [['look', 'Look'], ['general', 'General'], ['profile', 'Profile'], ['connections', 'Google'], ['classes', 'Classes'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms'], ['help', 'Help']];
 
 export function Settings({ section = 'look', onClose }: { section?: string; onClose?: () => void }) {
   const q = route.value.query;
@@ -46,6 +47,7 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
           {(section === 'look' || section === 'display') && <Look />}
           {section === 'general' && <General />}
           {section === 'privacy' && <Privacy />}
+          {section === 'help' && <HelpSec />}
           <SignOutRow />
         </div>
       </div>
@@ -127,6 +129,7 @@ function Conn({ s, i }: { s: Service; i?: Integration }) {
         <p class="small muted" style={{ marginTop: 4 }}>{info.reads}</p>
         {i?.google_email && live && <p class="small" style={{ marginTop: 6 }}>Account: {i.google_email}{i.last_success_at && <span class="faint"> · last synced {ago(i.last_success_at, now.value)}</span>}</p>}
         {i?.last_error && st !== 'connected' && <p class="small" style={{ marginTop: 6, color: 'var(--warn)' }}>{i.last_error}</p>}
+        {(st === 'failing' || st === 'expired') && <p class="small muted" style={{ marginTop: 6 }}>Still stuck? <button class="link" onClick={() => openReport()}>Report a problem</button></p>}
         {st === 'restricted' && <AdminHelp />}
         <div class="conn-actions">
           {!live && <button class="btn primary" onClick={() => connectGoogle(s)}><Icon name="google" />{st === 'expired' || st === 'restricted' ? 'Reconnect' : 'Connect'}</button>}

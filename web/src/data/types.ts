@@ -118,6 +118,8 @@ export interface Integration {
 
 export interface SyncRun { id: string; service: string; trigger: string; status: 'running' | 'ok' | 'partial' | 'error'; started_at: string; finished_at: string | null; stats: Record<string, unknown>; error: string | null }
 export interface Change { id: number; assignment_id: string | null; course_id: string | null; kind: string; old: Record<string, unknown> | null; new: Record<string, unknown> | null; source: string; at: string }
+/** A problem, idea or question sent from the app. Only admins read these. */
+export interface Feedback { id: string; kind: 'problem' | 'idea' | 'question'; message: string; page: string | null; context: { app?: string; browser?: string; screen?: string }; created_at: string }
 export interface Notification { id: string; kind: string; title: string; body: string | null; url: string | null; created_at: string; read_at: string | null }
 
 /**
@@ -148,7 +150,7 @@ export interface Snapshot {
   docReads?: Record<string, unknown>[];
 }
 
-export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores' | 'notes' | 'user_photos' | 'class_meetings';
+export type Table = 'profiles' | 'courses' | 'grading_policies' | 'grading_categories' | 'grading_periods' | 'assignments' | 'grades' | 'study_sessions' | 'calendars' | 'notifications' | 'folders' | 'doc_reads' | 'skill_scores' | 'notes' | 'user_photos' | 'class_meetings' | 'feedback';
 export interface Folder { id: string; user_id: string; name: string; course_id: string | null; created_at: string; updated_at: string }
 /** A class's weekly meeting. weekday 0 = Monday; minutes after midnight, local. */
 export interface ClassMeeting { id: string; user_id: string; course_id: string; weekday: number; start_min: number; end_min: number; source: 'calendar' | 'student'; created_at: string }

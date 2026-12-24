@@ -24,6 +24,7 @@ import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './view
 import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, Terms, needsTerms } from './views/onboarding';
 import { Landing } from './views/landing';
+import { ReportHost, SupportLink, openReport, supportMail } from './views/report';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
 import { Admin } from './views/admin';
@@ -38,9 +39,9 @@ export function App() {
   if (handoff) return <DesktopHandoff />;   // a browser tab finishing for the desktop app
   if (user.value === undefined) return null;
   if (user.value === null) return <><Landing /><Toasts /></>;
-  if (!loaded.value) return loadError.value ? <div class="center"><div class="stack" style={{ maxWidth: 420, textAlign: 'center' }}><h2>Couldn't load your work</h2><p class="muted">{loadError.value}</p><button class="btn primary" onClick={reload}>Try again</button></div></div> : null;
+  if (!loaded.value) return loadError.value ? <div class="center"><div class="stack" style={{ maxWidth: 420, textAlign: 'center' }}><h2>Couldn't load your work</h2><p class="muted">{loadError.value}</p><button class="btn primary" onClick={reload}>Try again</button><p class="small muted">Keeps happening? Email <SupportLink subject="Inklein won't load" /></p></div></div> : null;
   if (needsTerms()) return <><Terms /><Toasts /></>;
-  if (!profile.value?.onboarding?.done && route.value.parts[0] !== 'settings') return <><Onboarding /><Toasts /><MenuHost /><AskHost /></>;
+  if (!profile.value?.onboarding?.done && route.value.parts[0] !== 'settings') return <><Onboarding /><ReportHost /><Toasts /><MenuHost /><AskHost /></>;
   return <Shell />;
 }
 
@@ -140,7 +141,7 @@ function Shell() {
     case 'insights': view = <Insights />; break;
     case 'notes': view = r.parts[1] ? <FolderPage folderId={r.parts[1]} /> : <Today />; break;
     case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
-    case 'admin': view = profile.value?.role === 'admin' ? <Admin /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
+    case 'admin': view = profile.value?.role === 'admin' ? <Admin section={r.parts[1]} /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
   const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
@@ -152,6 +153,9 @@ function Shell() {
     ...(hasTour() ? [{ label: 'Tips for this page', icon: 'help', run: () => startTour() }] : []),
     { label: tipsOff() ? 'Turn tips back on' : 'Stop showing tips', icon: tipsOff() ? 'check' : 'close', run: () => setTipsOff(!tipsOff()) },
     { label: 'Search', icon: 'search', run: () => (searchOpen.value = true) },
+    { sep: true, label: '' },
+    { label: 'Report a problem', icon: 'flag', run: () => openReport() },
+    { label: 'Email support', icon: 'mail', href: supportMail() },
   ]);
   return (
     <div class="shell">
@@ -184,6 +188,7 @@ function Shell() {
       {addOpen.value && <AddAssignment />}
       <SelectBar /><FolderPicker /><NewFolder />
       <Search />
+      <ReportHost />
       <TourHost />
       <MenuHost />
       <AskHost />

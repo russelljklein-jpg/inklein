@@ -9,6 +9,7 @@ import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
+import { openReport } from './report';
 
 export function Onboarding() {
   const q = route.value.query;
@@ -37,6 +38,7 @@ export function Onboarding() {
           {step === 2 && <Import next={() => set(3)} partial={err === 'partial' ? missed : []} />}
           {step === 3 && <Ready finish={finish} />}
         </div>
+        <p class="xs faint" style={{ textAlign: 'center' }}>Stuck? <button class="link" style={{ fontSize: 'inherit' }} onClick={() => openReport(err ? 'problem' : 'question')}>Get help</button></p>
       </div>
     </div>
   );
