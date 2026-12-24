@@ -281,6 +281,24 @@ async def main():
       await expect(pg.locator('.maint')).to_have_count(0)
     await step('admin: accounts, settings, maintenance banner', admin())
 
+    async def report():
+      await pg.goto(BASE + '&admin#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('[aria-label="Help and tips"]').click()
+      await expect(pg.locator('.menu a', has_text='Email support')).to_have_attribute('href', re.compile('^mailto:support@inklein.app'))
+      await pg.locator('.menu button', has_text='Report a problem').click()
+      send = pg.locator('.modal button', has_text='Send')
+      await expect(send).to_be_disabled()
+      await expect(pg.locator('.modal textarea')).to_be_focused()
+      await pg.locator('.modal textarea').fill('My Biology grade is off by a point')
+      await send.click()
+      await expect(pg.locator('.toast', has_text='Sent')).to_be_visible()
+      await pg.evaluate("location.hash = '/admin/reports'"); await pg.wait_for_timeout(500)
+      row = pg.locator('.report', has_text='off by a point')
+      await expect(row).to_contain_text('on grades')
+      await row.locator('button', has_text='Resolve').click()
+      await expect(row).to_have_count(0)
+    await step('report a problem, read it in admin, resolve it', report())
+
     async def dept_standards():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(500)

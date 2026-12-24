@@ -17,7 +17,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   let signedIn = opts.signedIn ?? true;
   const authCbs: ((u: AuthUser | null) => void)[] = [];
   const snap: Snapshot = seed(NOW, U, !!opts.empty);
-  const tableOf: Record<Table, keyof Snapshot> = {
+  const tableOf: Record<Exclude<Table, 'feedback'>, keyof Snapshot> = {
     profiles: 'profile', courses: 'courses', grading_policies: 'policies', grading_categories: 'categories', grading_periods: 'periods',
     assignments: 'assignments', grades: 'grades', study_sessions: 'sessions', calendars: 'calendars', notifications: 'notifications', folders: 'folders', doc_reads: 'docReads', skill_scores: 'skillScores', notes: 'notes', user_photos: 'photos', class_meetings: 'meetings',
   };
@@ -26,7 +26,8 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   if (!snap.notes) snap.notes = [];
   if (!snap.photos) snap.photos = [];
   if (!snap.meetings) snap.meetings = [];
-  const list = (t: Table) => snap[tableOf[t]] as unknown as Record<string, unknown>[];
+  const reports: Record<string, unknown>[] = [];   // sent from the form; the app never loads these back
+  const list = (t: Table) => t === 'feedback' ? reports : snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
   const delay = () => new Promise(r => setTimeout(r, 30));
 
@@ -111,7 +112,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       if (name === 'account' && path === '/export') return structuredClone(snap) as T;
       if (name === 'account' && path === '/delete') { signedIn = false; return { ok: true } as T; }
       if (name === 'docs') return mockDocs(snap, path, b) as T;
-      if (name === 'admin') return mockAdmin(snap, path, body as Record<string, unknown>) as T;
+      if (name === 'admin') return mockAdmin(snap, path, body as Record<string, unknown>, reports) as T;
       throw new BackendError('Unknown function');
     },
     track() {}, reportError() {},
@@ -345,7 +346,7 @@ function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unkn
   throw new BackendError('Not found');
 }
 
-function mockAdmin(snap: Snapshot, path: string, b: Record<string, unknown>): unknown {
+function mockAdmin(snap: Snapshot, path: string, b: Record<string, unknown>, sent: Record<string, unknown>[]): unknown {
   const now = Date.now(), ago = (h: number) => iso(now - h * 36e5);
   if (path === '/overview') return {
     counts: { users: 7, active7d: 5, new7d: 2, classroom: 6, calendar: 4, drive: 3, broken: 1, errors7d: 2 },
@@ -370,8 +371,10 @@ function mockAdmin(snap: Snapshot, path: string, b: Record<string, unknown>): un
     settings: snap.settings,
     audit: [{ at: ago(26), action: 'settings.features', actor: 'alex@example.com', target: null, detail: { syllabus_ai: true } }],
     aiCalls7d: 9,
+    reports: sent.filter(r => !r.resolved_at).map(r => ({ ...r, at: r.created_at, email: 'alex@example.com', name: 'Alex Rivera' })).reverse(),
   };
   if (path === '/settings') { snap.settings[b.key as string] = b.value; return { key: b.key, value: b.value }; }
+  if (path === '/report') { const r = sent.find(x => x.id === b.reportId); if (r) r.resolved_at = iso(now); return { ok: true }; }
   if (path === '/user' || path === '/resolve' || path === '/sync') return { ok: true, status: 'ok' };
   throw new BackendError('Not found');
 }

@@ -53,6 +53,31 @@ describe('profiles', () => {
   });
 });
 
+describe('reports to the people who run Inklein', () => {
+  const D = '00000000-0000-0000-0000-00000000000d';
+  const send = (uid: string, message: string) => as(uid, q => q`insert into feedback (user_id, kind, message, page, context) values (${uid}, 'problem', ${message}, 'grades', '{"app":"browser"}') returning id`);
+  it('reach every admin in Updates, and only the sender can read theirs', async () => {
+    await sql`insert into auth.users (id, email) values (${D}, 'ruklein@packer.edu')`;
+    await send(A, 'My Biology grade is wrong');
+    const n = await sql`select user_id, title, body, url from notifications where kind = 'feedback'`;
+    expect(n).toEqual([{ user_id: D, title: 'Problem reported by Ava K', body: 'My Biology grade is wrong', url: '/admin/reports' }]);
+    expect(await as(A, q => q`select id from feedback`)).toHaveLength(1);
+    expect(await as(B, q => q`select id from feedback`)).toHaveLength(0);
+    await sql`delete from auth.users where id = ${D}`;
+  });
+  it("can't be sent as someone else, blank, already resolved, or changed later", async () => {
+    await fails(as(B, q => q`insert into feedback (user_id, kind, message) values (${A}, 'problem', 'x')`));
+    await fails(send(A, '   '));
+    await fails(as(A, q => q`insert into feedback (user_id, kind, message, resolved_at) values (${A}, 'idea', 'x', now())`));
+    await fails(as(A, q => q`update feedback set message = 'y'`));
+    await fails(as(A, q => q`delete from feedback`));
+  });
+  it('stop at twenty a day', async () => {
+    for (let i = 0; i < 20; i++) await send(B, `report ${i}`);
+    expect((await fails(send(B, 'one more'))).message).toContain('support@inklein.app');
+  });
+});
+
 describe('privacy between students', () => {
   it('owner can add and read their own work', async () => {
     const r = await as(A, async q => {

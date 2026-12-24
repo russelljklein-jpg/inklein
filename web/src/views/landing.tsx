@@ -306,7 +306,7 @@ export function Landing() {
             <p class="lp-lede">Your assignments, grades and week, pulled together for you automatically.</p>
             {cta('hero')}
             {busy && isDesktop && <p class="small">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
-            {err && <Callout tone="bad">{err}</Callout>}
+            {err && <Callout tone="bad">{err} Keeps happening? Email <a href="mailto:support@inklein.app">support@inklein.app</a>.</Callout>}
           </div>
           <Phone />
         </section>

@@ -4,6 +4,7 @@
 // POST /admin/settings {key, value}          key: sync | features | maintenance
 // POST /admin/user     {userId, status?, role?}
 // POST /admin/resolve  {errorId}
+// POST /admin/report   {reportId}             mark a student's report resolved
 // POST /admin/sync     {userId}               run a Classroom sync for that student now
 // POST /admin/ai                              AI calls, failures, speed and estimated cost by provider and model
 // POST /admin/eval                            read the built-in test set of syllabi and score the results
@@ -32,7 +33,7 @@ function checkSetting(key: string, v: unknown): Record<string, unknown> {
 serve('admin', async (req, sql, path) => {
   const me = await requireUser(req, sql);
   if (me.role !== 'admin') throw new HttpError(403, 'Admins only.');
-  const b = await body<{ key?: string; value?: unknown; userId?: string; status?: string; role?: string; errorId?: number }>(req);
+  const b = await body<{ key?: string; value?: unknown; userId?: string; status?: string; role?: string; errorId?: number; reportId?: string }>(req);
 
   if (path === '/ai') return json({ providers: providers(), usage: await usageSummary(sql) });
   if (path === '/eval') { await audit(sql, me.id, 'eval', null); return json(await runEval(sql, me.id, defaultDeps(), Date.now() + 140_000)); }
@@ -60,7 +61,9 @@ serve('admin', async (req, sql, path) => {
     const log = await sql`select a.at, a.action, a.detail, pa.email as actor, pt.email as target from audit_logs a
       left join profiles pa on pa.id = a.actor_id left join profiles pt on pt.id = a.target_user_id order by a.at desc limit 30`;
     const ai = await sql`select coalesce(sum(calls), 0)::int as calls from ai_usage where day > current_date - 7`;
-    return json({ counts, sync: Object.fromEntries(sync.map(s => [s.status, s.n])), users, runs, errors, settings, audit: log, aiCalls7d: ai[0]?.calls ?? 0 });
+    const reports = await sql`select f.id, f.created_at as at, f.kind, f.message, f.page, f.context, p.email, p.display_name as name
+      from feedback f join profiles p on p.id = f.user_id where f.resolved_at is null order by f.created_at desc limit 100`;
+    return json({ counts, sync: Object.fromEntries(sync.map(s => [s.status, s.n])), users, runs, errors, reports, settings, audit: log, aiCalls7d: ai[0]?.calls ?? 0 });
   }
 
   if (path === '/settings') {
@@ -87,6 +90,12 @@ serve('admin', async (req, sql, path) => {
   if (path === '/resolve') {
     if (!b.errorId) throw new HttpError(400, 'Which error?');
     await sql`update error_logs set resolved_at = now(), resolved_by = ${me.id} where id = ${b.errorId}`;
+    return json({ ok: true });
+  }
+
+  if (path === '/report') {
+    if (!b.reportId) throw new HttpError(400, 'Which report?');
+    await sql`update feedback set resolved_at = now(), resolved_by = ${me.id} where id = ${b.reportId}`;
     return json({ ok: true });
   }
 

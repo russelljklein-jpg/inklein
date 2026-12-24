@@ -28,6 +28,7 @@ Google Cloud is used for OAuth and the official Classroom, Calendar and Drive AP
 ## Data model (main tables)
 
 - `profiles`: one per auth user. `role` (`student`/`admin`) and `status` can't be changed by the student (column grants).
+- `feedback`: problems, ideas and questions sent from the app (Help menu, Settings → Help). Students insert and read their own; admins get a notification and read them under Admin → Reports.
 - `courses`: `source` + `source_id` unique per user. Sync owns `name`; the student's `nickname` is never overwritten.
 - `grading_policies` (one per course) and `grading_categories`: method (`unset`, `weighted`, `points`, `manual`), missing-work policy (`unknown`, `zero`, `exclude`), category averaging (`points`, `mean`), scale, rounding, drops, extra-credit categories.
 - `assignments`: every task and every gradebook item. The **official deadline** (`due_at` for a moment, `due_date` for a whole day) is separate from the student's **plan** (`planned_on`, plus `study_sessions`). A trigger stops students from changing an imported deadline or title; only sync can.

@@ -22,6 +22,7 @@ const P: Record<string, string> = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
   alert: 'M12 9v4M12 17h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 8h.01',
+  mail: 'M4 6h16v12H4zM4 7l8 6 8-6',
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   note: 'M5 4h14v10l-6 6H5zM13 20v-6h6M9 9h6M9 12.5h3',
   pin: 'M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6',
