@@ -283,6 +283,17 @@ export async function updateCourse(id: string, patch: Partial<Course>) {
   try { put(courses, await backend.update<Course>('courses', { id }, patch)); } catch (e) { put(courses, prev); fail(e); }
 }
 
+/** Read the gradebook just linked to a class, now, and say what came of it. */
+export async function readLinkedGradebook(courseId: string) {
+  toast('Reading the gradebook…');
+  try {
+    const r = await backend.fn<{ status: 'read' | 'problem' | 'hidden'; grades: number; message: string | null }>('docs', '/linked', { courseId });
+    await reload();
+    if (r.message) toast(r.message, { tone: 'error', ms: 9000 });
+    else toast(`Gradebook read. ${r.grades} grade${r.grades === 1 ? '' : 's'} from it.`);
+  } catch (e) { fail(e); }
+}
+
 /** Delete a class the student added (Classroom classes are hidden instead). Its work and grades go with it. */
 export async function removeCourse(c: Course) {
   if (c.source === 'classroom') return updateCourse(c.id, { hidden: true });

@@ -9,12 +9,13 @@
 // POST /docs/grading   {courseId, docId}                     use this document for the class's grading
 // POST /docs/recheck   {courseId}                            look for documents and read the class's documents again now
 // POST /docs/gradebook {courseId}                            read the teacher's linked Google Sheet; rows to review
+// POST /docs/linked    {courseId}                            read the gradebook just linked, and fill in its grades now
 // POST /docs/paste     {text}                                grades pasted in a layout the app couldn't read
 // POST /docs/retime    {courseId}                            class times changed: re-time the class's document work
 import { serve, requireUser, json, body, HttpError } from '../_shared/http.ts';
 import { defaultDeps, pickerToken } from '../_shared/google.ts';
 import { optEnv } from '../_shared/env.ts';
-import { aiGrades, readGradebook } from '../_shared/sheets.ts';
+import { aiGrades, readGradebook, readLinked } from '../_shared/sheets.ts';
 import { addLink, addUpload, findClassDocs, needsPick, picked, readClassDocs, setIgnored, useForGrading, type PickedFile } from '../_shared/coursedocs.ts';
 import { retime } from '../_shared/classtimes.ts';
 
@@ -69,6 +70,7 @@ serve('docs', async (req, sql, path) => {
       return json(r);
     }
     case '/gradebook': return json(await readGradebook(sql, user.id, b.courseId, d));
+    case '/linked': return json(await readLinked(sql, user.id, b.courseId, d));
     case '/retime': return json({ retimed: await retime(sql, user.id, b.courseId) });
   }
   throw new HttpError(404, 'Not found');

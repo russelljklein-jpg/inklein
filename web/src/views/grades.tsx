@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, syncNow, updateAssignment, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, readLinkedGradebook, updateAssignment, updateCourse, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, skillScores, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
@@ -125,7 +125,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       if (u === null) return;
       const url = /^https?:\/\//i.test(u) ? u.trim() : null;
       await updateCourse(c.id, { gradebook_url: url, gradebook_source: url ? 'student' : null, gradebook_title: null, gradebook_checked_at: null, gradebook_summary: null });
-      if (url && (googleFileOf(url) || publishedCsvOf(url))) { toast('Reading the gradebook…'); await syncNow(); }
+      if (url && (googleFileOf(url) || publishedCsvOf(url))) await readLinkedGradebook(c.id);
     } },
     { label: 'Rename, recolor or hide classes', icon: 'edit', run: () => go('/settings/classes') },
     ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, fakeDocsApis, work } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
-import { checkGradebooks } from '../../supabase/functions/_shared/sheets';
+import { checkGradebooks, readLinked } from '../../supabase/functions/_shared/sheets';
 import { findClassDocs as discoverDocs, readClassDocs } from '../../supabase/functions/_shared/coursedocs';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
@@ -254,5 +254,36 @@ describe('teacher gradebooks', () => {
     expect((await q`select title from assignments where course_id = ${ab} and title = 'Reflection on LC #2' and not hidden`)).toHaveLength(0);
     expect((await q`select title from notifications where user_id = ${U} and dedupe_key like ${'gradebook:std:' + ab + '%'} order by created_at`).map(r => r.title))
       .toEqual(['Gradebook: 16 new scores in E- Accelerated Biology', 'Gradebook: 1 changed, 1 taken out in E- Accelerated Biology']);
+  });
+
+  it('reads a gradebook as soon as it is linked, and says why when it can\'t', async () => {
+    const ab = await cid('abio');
+    const link = (url: string) => q`update courses set gradebook_url = ${url}, gradebook_source = 'student', gradebook_checked_at = null where id = ${ab}`;
+    const problem = async () => (await q`select gradebook_error from courses where id = ${ab}`)[0].gradebook_error;
+    await q`delete from skill_scores where course_id = ${ab}`;
+
+    // Not shared with the student: no grades, and the class says so.
+    await link('https://docs.google.com/spreadsheets/d/1NotSharedWithMexxxxxxxxxxxxx/edit');
+    const no = await readLinked(sql, U, ab, g.deps());
+    expect([no.status, no.message]).toEqual(['problem', 'Inklein can\'t open that sheet. Your teacher may not have shared it with your account.']);
+    expect(await problem()).toBe(no.message);
+    // A Drive link that isn't a Sheet or Doc is never read by a sync, so linking it has to say so.
+    await link('https://drive.google.com/file/d/1SomePdfGradebookxxxxxxxxxxxxx/view');
+    expect((await readLinked(sql, U, ab, g.deps())).message).toBe('That link isn\'t a Google Sheet or Doc.');
+
+    // The right link: the scores are in when it answers, and the problem is gone.
+    await link(`https://docs.google.com/spreadsheets/d/${STD_SHEET}/edit?gid=0`);
+    const ok = await readLinked(sql, U, ab, g.deps());
+    expect([ok.status, ok.message]).toEqual(['read', null]);
+    expect(ok.grades).toBeGreaterThanOrEqual(15);
+    expect(await problem()).toBeNull();
+
+    // Google access missing, and a hidden class.
+    await q`update integrations set status = 'disconnected' where user_id = ${U} and service = 'drive'`;
+    expect((await readLinked(sql, U, ab, g.deps())).message).toMatch(/^Connect Google Docs/);
+    await q`update integrations set status = 'connected' where user_id = ${U} and service = 'drive'`;
+    await q`update courses set hidden = true where id = ${ab}`;
+    expect((await readLinked(sql, U, ab, g.deps())).status).toBe('hidden');
+    await q`update courses set hidden = false where id = ${ab}`;
   });
 });

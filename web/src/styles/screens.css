@@ -608,6 +608,7 @@ button.gb-link:hover { color: var(--accent-text); }
 .docs-line > svg:last-child { width: 14px; height: 14px; }
 .docs-line .grow { min-width: 0; }
 .docs-line b { color: var(--ink); font-weight: 650; }
+.docs-line .docs-problem { display: block; margin-top: 3px; color: var(--warn, var(--accent-text)); }
 .docs-line:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .docs-line.document > svg:first-child, .docs-line.classroom > svg:first-child { color: var(--good); }
 .docs-line.reading > svg:first-child { animation: js-spin 1.1s linear infinite; }

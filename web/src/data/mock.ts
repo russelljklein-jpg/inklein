@@ -340,6 +340,11 @@ function mockDocs(snap: Snapshot, path: string, b: Record<string, string>): unkn
   if (!snap.integrations.some(i => i.service === 'drive' && i.status === 'connected')) throw new BackendError('Connect Google Docs and Sheets so Inklein can open course files.');
   // The demo has no AI key, so it answers the way Inklein does without one.
   if (path === '/paste') throw new BackendError('Inklein couldn\'t find scores in that. Copy the rows that show each assignment with its score.');
+  if (path === '/linked') {
+    if (!c.gradebook_url || !/docs\.google\.com/.test(c.gradebook_url)) return { status: 'problem', grades: 0, message: 'That link isn\'t a Google Sheet or Doc.' };
+    c.gradebook_checked_at = iso(Date.now());
+    return { status: 'read', grades: snap.grades.filter(g => g.course_id === c.id && g.state === 'graded').length, message: null };
+  }
   if (path === '/gradebook') {
     if (!c.gradebook_url || !/docs\.google\.com/.test(c.gradebook_url)) throw new BackendError('Inklein can only read a Google Sheet or Doc. For other gradebook sites, copy the grades and use Paste grades.');
     const work = snap.assignments.filter(a => a.course_id === c.id);
