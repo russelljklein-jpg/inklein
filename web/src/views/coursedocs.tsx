@@ -29,13 +29,14 @@ export function DocsLine({ courseId, onOpen }: { courseId: string; onOpen: () =>
   const icon = su.kind === 'document' ? 'doc' : su.kind === 'classroom' ? 'classroom' : su.kind === 'reading' ? 'sync' : su.kind === 'yours' ? 'edit' : su.kind === 'standards' ? 'scale' : 'info';
   // The teacher's gradebook, read on every sync once it's linked: when it was last read, and that the grade follows it.
   const c = courses.value.find(x => x.id === courseId);
-  const book = c?.gradebook_url && c.gradebook_checked_at ? `gradebook read ${ago(c.gradebook_checked_at, now.value)}${c.gradebook_summary?.letter ? `, says ${c.gradebook_summary.letter}` : ''}` : null;
+  const problem = c?.gradebook_url ? c.gradebook_error : null;
+  const book = c?.gradebook_url && !problem && c.gradebook_checked_at ? `gradebook read ${ago(c.gradebook_checked_at, now.value)}${c.gradebook_summary?.letter ? `, says ${c.gradebook_summary.letter}` : ''}` : null;
   const sub = [list.length ? `${list.length} document${list.length === 1 ? '' : 's'}` : null, work ? `${work} assignment${work === 1 ? '' : 's'} from them` : null,
     busy ? 'reading now' : checked ? `checked ${ago(checked, now.value)}` : null, book].filter(Boolean).join(' · ');
   return (
     <button class={'docs-line ' + su.kind} onClick={onOpen} title={su.detail}>
       <Icon name={icon} />
-      <span class="grow"><b>{su.label}</b>{sub && <span class="faint"> {sub}</span>}</span>
+      <span class="grow"><b>{su.label}</b>{sub && <span class="faint"> {sub}</span>}{problem && <span class="docs-problem">Gradebook: {problem}</span>}</span>
       <Icon name="chevron" />
     </button>
   );

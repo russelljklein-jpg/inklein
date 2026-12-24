@@ -98,13 +98,16 @@ serve('sync', async (req, sql, path) => {
     const until = Date.now() + 140_000, uid = user.id;
     background((async () => {
       const s = connect();
+      // Gradebooks first: reading documents can use up the time this has, and grades shouldn't wait on it.
+      try { await checkGradebooks(s, uid, d, { all: true }); }
+      catch (e) { await logError(s, { category: 'job', service: 'drive', userId: uid, message: `Gradebooks: ${(e as Error).message}` }); }
       try {
         // New documents posted since the last sync first, then every document (new, edited or not) is checked.
         if (has.has('classroom')) await findClassDocs(s, uid, d);
         await readClassDocs(s, d, { until, userId: uid });
       } catch (e) { await logError(s, { category: 'job', service: 'gemini', userId: uid, message: `Course documents: ${(e as Error).message}` }); }
-      // A gradebook found just now, or one that changed, fills in grades and work on this same sync.
-      try { await checkGradebooks(s, uid, d, { all: true }); }
+      // A gradebook found just now among them fills in grades and work on this same sync.
+      try { await checkGradebooks(s, uid, d); }
       catch (e) { await logError(s, { category: 'job', service: 'drive', userId: uid, message: `Gradebooks: ${(e as Error).message}` }); }
       // Work the documents and gradebooks added gets its standards and categories too.
       try { await settleDepartments(s, uid); await sortUncategorized(s, uid); } catch { /* the next sync tries again */ }

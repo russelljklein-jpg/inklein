@@ -18,7 +18,7 @@ import { categoryExamples, guessCategory } from './core/grades.ts';
 import { notify, scoreFor } from './classroom.ts';
 
 async function course(sql: Sql, userId: string, courseId: string) {
-  const [c] = await sql`select id, name, source, source_id, gradebook_url, gradebook_title, gradebook_source from courses where id = ${courseId} and user_id = ${userId}`;
+  const [c] = await sql`select id, name, source, source_id, hidden, gradebook_url, gradebook_title, gradebook_source from courses where id = ${courseId} and user_id = ${userId}`;
   if (!c) throw new HttpError(404, 'Class not found.');
   return c;
 }
@@ -155,15 +155,19 @@ export async function readGradebook(sql: Sql, userId: string, courseId: string, 
  * Inklein yet) is added to the class, graded, with the sheet's category and date when it gives them; when
  * Classroom later posts the same work, Classroom's copy takes over. Checked at most every 30 minutes per class.
  */
-export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { all?: boolean } = {}): Promise<number> {
+export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { all?: boolean; courseId?: string } = {}): Promise<number> {
   // On a sync the student (or their open app) asked for, every gradebook is read again, one read in the last minute
-  // aside; the background schedule keeps to every 30 minutes.
-  const due = await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
+  // aside; the background schedule keeps to every 30 minutes. With courseId (a gradebook just linked), that one class,
+  // whatever its link is and whenever it was read: a link that can't be read has to say so.
+  const due = o.courseId ? await sql`select id, name from courses where id = ${o.courseId} and user_id = ${userId} and gradebook_url is not null and not archived and not hidden`
+    : await sql`select c.id, c.name from courses c join integrations i on i.user_id = c.user_id and i.service = 'drive' and i.status = 'connected'
     where c.user_id = ${userId} and c.gradebook_url ~* 'docs\\.google\\.com/(spreadsheets|document)/d/' and not c.archived and not c.hidden
       and (c.gradebook_checked_at is null or c.gradebook_checked_at < now() - (case when ${!!o.all} then interval '1 minute' else interval '9 minutes' end)) limit 12`;
   let n = 0;
   for (const c of due) {
     try {
+      // Claimed before it's read, so a sync running at the same time doesn't read the same sheet alongside this.
+      await sql`update courses set gradebook_checked_at = now() where id = ${c.id}`;
       const got = await fetchGradebook(sql, userId, c.id, d);
       // A standards class's sheet (Bio's: a column per standard score under Skill 1-4) is read score by score.
       const sys = await systemOf(sql, c.id);
@@ -172,7 +176,7 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
         for (const t of got.tabs) { const r = parseStandardsSheet(t.text, sys, got.who); if (r && (r.scores.length || r.official)) { std = r; break; } }
         if (std) {
           const res = await applyStandards(sql, userId, c.id, std, got.title);
-          await sql`update courses set gradebook_checked_at = now() where id = ${c.id}`;
+          await sql`update courses set gradebook_checked_at = now(), gradebook_error = ${std.scores.length ? null : NO_GRADES} where id = ${c.id}`;
           const what = [res.added && `${res.added} new score${res.added === 1 ? '' : 's'}`, res.changed && `${res.changed} changed`, res.removed && `${res.removed} taken out`].filter(Boolean).join(', ');
           if (what) {
             n++;
@@ -183,6 +187,7 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
         }
       }
       const { rows, title } = await readGradebook(sql, userId, c.id, d, got);
+      await sql`update courses set gradebook_error = ${rows.length ? null : NO_GRADES} where id = ${c.id}`;
       const applied: string[] = [];
       for (const r of rows) {
         if (!r.match || r.change === 'same' || !(r.possible > 0)) continue;
@@ -228,13 +233,38 @@ export async function checkGradebooks(sql: Sql, userId: string, d: Deps, o: { al
           `gradebook:added:${c.id}:${added.join('|').slice(0, 300)}`);
       }
     } catch (e) {
-      await sql`update courses set gradebook_checked_at = now() where id = ${c.id}`;
+      await sql`update courses set gradebook_checked_at = now(), gradebook_error = ${problemText(e)} where id = ${c.id}`;
       await sql`insert into error_logs (severity, category, service, user_id, message) values ('warning', 'import', 'drive', ${userId}, ${('Gradebook sheet: ' + (e as Error).message).slice(0, 2000)})`;
     }
   }
   // Work added from a gradebook that Classroom also lists (posted later, or under a longer title): one copy.
   await mergeTwins(sql, userId);
   return n;
+}
+
+const NO_GRADES = 'Inklein opened the gradebook but found no grades of yours in it yet.';
+
+/** Why a gradebook couldn't be read, in words for the student. */
+function problemText(e: unknown): string {
+  if (e instanceof HttpError || e instanceof SheetError) return e.message;
+  if (e instanceof GoogleError && e.kind === 'auth') return 'Reconnect Google in Settings so Inklein can open the gradebook.';
+  if (e instanceof GoogleError && e.kind === 'admin_blocked') return 'Your school\'s Google admin has blocked Inklein from opening the gradebook.';
+  return 'Inklein couldn\'t read the gradebook just now. It tries again on every sync.';
+}
+
+export interface LinkedRead { status: 'read' | 'problem' | 'hidden'; grades: number; message: string | null }
+
+/** Read one class's linked gradebook now, fill in its grades, and say how it went. */
+export async function readLinked(sql: Sql, userId: string, courseId: string, d: Deps): Promise<LinkedRead> {
+  const c = await course(sql, userId, courseId);
+  if (!c.gradebook_url) throw new HttpError(422, 'Link the gradebook first.');
+  if (c.hidden) return { status: 'hidden', grades: 0, message: 'This class is hidden, so Inklein doesn\'t read its gradebook. Show the class to fill in its grades.' };
+  await checkGradebooks(sql, userId, d, { courseId });
+  const [r] = await sql`select gradebook_error as problem,
+      (select count(*) from skill_scores where course_id = c.id and source = 'gradebook')::int
+        + (select count(*) from grades where course_id = c.id and source = 'gradebook' and state = 'graded')::int as n
+    from courses c where c.id = ${courseId}`;
+  return { status: r.problem ? 'problem' : 'read', grades: r.n, message: r.problem };
 }
 
 /** The department standards a class is graded on, when it is. */
