@@ -9,7 +9,7 @@ jobs:
   practice:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { part: ['1 5','6 10','11 14','15 17'] } }
+    strategy: { fail-fast: false, matrix: { part: ['1 5','6 16','17 20','21 23','gui x'] } }
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
@@ -22,6 +22,13 @@ jobs:
           Start-Process $chrome "--no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof $url"
           Start-Sleep 8
           Start-Process powershell '-NoProfile -ExecutionPolicy Bypass -File demo-video\shots.ps1 C:\shots 420'
+          if ($a -eq 'gui') {
+            cmd /c '"demo-video\Start INKLEIN demo.cmd"'; Start-Sleep 12
+            Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 45
+            Add-Type 'using System;using System.Runtime.InteropServices;public class K{[DllImport("user32.dll")]public static extern void keybd_event(byte a,byte b,uint c,UIntPtr d);}'
+            foreach ($k in 17,18,83) { [K]::keybd_event($k,0,0,[UIntPtr]::Zero) }; Start-Sleep -Milliseconds 700; foreach ($k in 83,18,17) { [K]::keybd_event($k,0,2,[UIntPtr]::Zero) }
+            Start-Sleep 5; Get-Content 'demo-video\last run.txt'; exit 0
+          }
           powershell -NoProfile -STA -ExecutionPolicy Bypass -File demo-video\inklein-demo.ps1 -Auto -Practice -From $a -To $b
           $code = $LASTEXITCODE
           Start-Sleep 2

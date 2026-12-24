@@ -2,7 +2,7 @@
  "liveReady": false,
  "scenes": [
   {
-   "title": "1. Home page: what INKLEIN is",
+   "title": "Home page: what INKLEIN is",
    "steps": [
     {
      "op": "goto",
@@ -85,6 +85,17 @@
      "ms": 2500
     },
     {
+     "op": "click",
+     "name": "^Class files",
+     "role": "any",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
      "op": "say",
      "text": "It links to the privacy policy and states that Inklein follows Google's Limited Use rules."
     },
@@ -109,7 +120,7 @@
    ]
   },
   {
-   "title": "2. Signing in with Google",
+   "title": "Signing in with Google",
    "steps": [
     {
      "op": "say",
@@ -175,7 +186,7 @@
    ]
   },
   {
-   "title": "3. Permissions explained before Google asks",
+   "title": "Permissions explained before Google asks",
    "steps": [
     {
      "op": "say",
@@ -199,13 +210,13 @@
     },
     {
      "op": "point",
-     "name": "^Opens only the class files",
+     "name": "^Reads the Docs, Sheets and Slides",
      "optional": true,
      "timeout": 4
     },
     {
      "op": "say",
-     "text": "Class files are read-only too, and only for setting up grading and due dates."
+     "text": "For class files, it reads the Docs, Sheets and Slides teachers attach in Classroom. That is read-only, and it never browses the student's Drive."
     },
     {
      "op": "pause",
@@ -231,7 +242,7 @@
    ]
   },
   {
-   "title": "4. Google's permission screen and client ID",
+   "title": "Google's permission screen and client ID",
    "steps": [
     {
      "op": "wait",
@@ -256,7 +267,7 @@
     },
     {
      "op": "say",
-     "text": "The screen names the app and lists every permission it asks for. The student checks each box and allows them.",
+     "text": "The screen names the app and lists every permission: reading Classroom, reading Google Docs, Sheets and Slides, using the files the student picks, reading calendar events and the calendar list, and managing the one calendar Inklein creates. The student checks each box and allows them.",
      "only": "live"
     },
     {
@@ -268,7 +279,7 @@
    ]
   },
   {
-   "title": "5. Importing classes, assignments and grades",
+   "title": "Importing classes, assignments and grades",
    "steps": [
     {
      "op": "say",
@@ -285,6 +296,11 @@
      "name": "^Course documents$",
      "optional": true,
      "timeout": 4
+    },
+    {
+     "op": "say",
+     "text": "Course documents shows how many attached files it has read so far. The student hasn't selected any of them.",
+     "only": "live"
     },
     {
      "op": "wait",
@@ -329,17 +345,16 @@
    ]
   },
   {
-   "title": "6. Grading set up from a class file",
+   "title": "Grading set up from a class file",
+   "only": "practice",
    "steps": [
     {
      "op": "goto",
-     "text": "inklein.app/demo/?agreed&notips",
-     "only": "practice"
+     "text": "inklein.app/demo/?agreed&notips"
     },
     {
      "op": "pause",
-     "ms": 2500,
-     "only": "practice"
+     "ms": 2500
     },
     {
      "op": "click",
@@ -436,7 +451,533 @@
    ]
   },
   {
-   "title": "7. Choosing which calendars are read",
+   "title": "Every class file found and read, with no picking",
+   "only": "live",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Grades",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Nobody picked any files. Inklein looked through the materials teachers attached in every one of this student's classes, and read the Google Docs, Sheets and Slides by itself."
+    },
+    {
+     "op": "scroll",
+     "amount": 350
+    },
+    {
+     "op": "pause",
+     "ms": 2000
+    },
+    {
+     "op": "scroll",
+     "amount": 350
+    },
+    {
+     "op": "pause",
+     "ms": 2000
+    },
+    {
+     "op": "say",
+     "text": "Each class now says where its grading rules came from. A student in this many classes has dozens of attached files, and usually doesn't know which one holds the grading policy or the homework dates."
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    }
+   ]
+  },
+  {
+   "title": "Google Docs: a syllabus sets the grading (documents.readonly)",
+   "only": "live",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^World History",
+     "role": "link",
+     "timeout": 60,
+     "you": "Open the World History demo class"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "This is one class. Its teacher attached a course expectations document, a homework calendar and a gradebook in Classroom."
+    },
+    {
+     "op": "click",
+     "name": "^(From |Total points|Reading course|Set up|.*standards)",
+     "role": "button",
+     "timeout": 60,
+     "you": "Click the line under the grade that says where the grading came from"
+    },
+    {
+     "op": "wait",
+     "name": "course documents$",
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Here is every document Inklein found for the class, and what it took from each. The grading weights came from the course expectations, which is a Google Doc."
+    },
+    {
+     "op": "point",
+     "name": "^How it's graded$"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "scrollto",
+     "name": "Course Expectations",
+     "role": "link"
+    },
+    {
+     "op": "point",
+     "name": "Course Expectations",
+     "role": "link"
+    },
+    {
+     "op": "say",
+     "text": "This is the teacher's original document. The weights are the same ones Inklein is using."
+    },
+    {
+     "op": "click",
+     "name": "Course Expectations",
+     "role": "link",
+     "url": "docs\\.google\\.com",
+     "timeout": 20,
+     "you": "Open the course expectations document"
+    },
+    {
+     "op": "pause",
+     "ms": 6000
+    },
+    {
+     "op": "scroll",
+     "amount": 300
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+w",
+     "iftitle": "Google (Docs|Sheets|Slides)"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    }
+   ]
+  },
+  {
+   "title": "Google Slides: a homework calendar becomes assignments (presentations.readonly)",
+   "only": "live",
+   "steps": [
+    {
+     "op": "say",
+     "text": "The homework calendar is a Google Slides file. Inklein read it with the presentations read-only permission."
+    },
+    {
+     "op": "point",
+     "name": "Homework Calendar",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "Homework Calendar",
+     "role": "link",
+     "url": "docs\\.google\\.com",
+     "timeout": 20,
+     "you": "Open the homework calendar"
+    },
+    {
+     "op": "pause",
+     "ms": 6000
+    },
+    {
+     "op": "scroll",
+     "amount": 300
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+w",
+     "iftitle": "Google (Docs|Sheets|Slides)"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "name": "^Done$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "name": "^Today",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Each homework item on that slide is now in the student's list, with the same due date."
+    },
+    {
+     "op": "scrollto",
+     "name": "Read chapter 4"
+    },
+    {
+     "op": "point",
+     "name": "Read chapter 4"
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    }
+   ]
+  },
+  {
+   "title": "Google Sheets: a gradebook fills in grades (spreadsheets.readonly)",
+   "only": "live",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Grades",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1000
+    },
+    {
+     "op": "click",
+     "name": "^World History",
+     "role": "link",
+     "timeout": 60,
+     "you": "Open the World History demo class"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^(From |Total points|Reading course|Set up|.*standards)",
+     "role": "button",
+     "timeout": 60,
+     "you": "Click the line under the grade that says where the grading came from"
+    },
+    {
+     "op": "wait",
+     "name": "course documents$",
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "The gradebook is a Google Sheet. Inklein reads only this student's row, with the spreadsheets read-only permission."
+    },
+    {
+     "op": "scrollto",
+     "name": "Gradebook",
+     "role": "link"
+    },
+    {
+     "op": "point",
+     "name": "Gradebook",
+     "role": "link"
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "Gradebook",
+     "role": "link",
+     "url": "docs\\.google\\.com",
+     "timeout": 20,
+     "you": "Open the gradebook"
+    },
+    {
+     "op": "pause",
+     "ms": 6000
+    },
+    {
+     "op": "scroll",
+     "amount": 300
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "keys",
+     "text": "ctrl+w",
+     "iftitle": "Google (Docs|Sheets|Slides)"
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "name": "^Done$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "say",
+     "text": "The same scores are in Inklein, marked as coming from the gradebook."
+    },
+    {
+     "op": "scrollto",
+     "name": "^Every grade"
+    },
+    {
+     "op": "point",
+     "name": "^gradebook$",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 4000
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    }
+   ]
+  },
+  {
+   "title": "Proof: a new homework file is read with no student action",
+   "only": "live",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Today",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "say",
+     "text": "This is the reason automatic access is needed. The teacher is about to post a new homework document in Classroom. The student will not click anything. The clock in the corner shows the time."
+    },
+    {
+     "op": "pause",
+     "ms": 9000
+    },
+    {
+     "op": "wait",
+     "name": "Industrial Revolution worksheet",
+     "timeout": 1800,
+     "you": "As the teacher, on another device or profile, post the Unit 3 Homework file, then don't touch this window (up to 20 minutes; cut the wait)"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "Inklein found the new document by itself, read it, and added the homework with its due date. The student did nothing."
+    },
+    {
+     "op": "scrollto",
+     "name": "Industrial Revolution worksheet"
+    },
+    {
+     "op": "point",
+     "name": "Industrial Revolution worksheet"
+    },
+    {
+     "op": "pause",
+     "ms": 4500
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    }
+   ]
+  },
+  {
+   "title": "Why drive.file is not enough",
+   "only": "live",
+   "steps": [
+    {
+     "op": "click",
+     "name": "^Grades",
+     "role": "link",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 1000
+    },
+    {
+     "op": "click",
+     "name": "^World History",
+     "role": "link",
+     "timeout": 60,
+     "you": "Open the World History demo class"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^(From |Total points|Reading course|Set up|.*standards)",
+     "role": "button",
+     "timeout": 60,
+     "you": "Click the line under the grade that says where the grading came from"
+    },
+    {
+     "op": "wait",
+     "name": "course documents$",
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "say",
+     "text": "With the narrower drive dot file permission, every new file would work like this PDF. Inklein can see that it was posted in Classroom, but it can't read it."
+    },
+    {
+     "op": "scrollto",
+     "name": "^Needs your OK$"
+    },
+    {
+     "op": "point",
+     "name": "^Needs your OK$"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "It stays unread until the student notices it, opens Google's file picker and selects it. A student who doesn't know a homework file was posted can't pick it, so they would miss the assignment."
+    },
+    {
+     "op": "click",
+     "name": "^Choose it in Google$",
+     "role": "button"
+    },
+    {
+     "op": "pause",
+     "ms": 3500
+    },
+    {
+     "op": "click",
+     "name": "^Open Google$",
+     "role": "button"
+    },
+    {
+     "op": "picker",
+     "timeout": 40,
+     "you": "Click the file"
+    },
+    {
+     "op": "pause",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "^Select$",
+     "role": "button",
+     "enabled": true,
+     "fixed": true,
+     "timeout": 15,
+     "you": "Select the file and press Select"
+    },
+    {
+     "op": "wait",
+     "name": "^Inklein can read",
+     "timeout": 240
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "Inklein still uses the picker for PDF and Word files, so it asks for no wider access than it needs. It never lists or searches the student's Drive, it opens only files attached in their classes, and it never changes a file."
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "click",
+     "name": "^Done$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    }
+   ]
+  },
+  {
+   "title": "Choosing which calendars are read",
    "steps": [
     {
      "op": "click",
@@ -459,7 +1000,7 @@
     },
     {
      "op": "say",
-     "text": "In Settings, Google page, each connection says exactly what it reads."
+     "text": "In Settings, on the Google page, each connection says exactly what it reads."
     },
     {
      "op": "pause",
@@ -514,7 +1055,7 @@
    ]
   },
   {
-   "title": "8. Calendar events in the planner (calendar.events.readonly)",
+   "title": "Calendar events in the planner (calendar.events.readonly)",
    "steps": [
     {
      "op": "say",
@@ -603,7 +1144,7 @@
    ]
   },
   {
-   "title": "9. Study time that avoids events",
+   "title": "Study time that avoids events",
    "steps": [
     {
      "op": "click",
@@ -729,7 +1270,7 @@
    ]
   },
   {
-   "title": "10. Sending the plan to INKLEIN's own calendar",
+   "title": "Sending the plan to INKLEIN's own calendar",
    "steps": [
     {
      "op": "say",
@@ -803,7 +1344,7 @@
    ]
   },
   {
-   "title": "11. Today: the daily list",
+   "title": "Today: the daily list",
    "steps": [
     {
      "op": "scroll",
@@ -917,7 +1458,7 @@
    ]
   },
   {
-   "title": "12. Spreading out the week",
+   "title": "Spreading out the week",
    "steps": [
     {
      "op": "click",
@@ -958,7 +1499,7 @@
    ]
   },
   {
-   "title": "13. A class page and what-if grades",
+   "title": "A class page and what-if grades",
    "steps": [
     {
      "op": "click",
@@ -1026,7 +1567,7 @@
    ]
   },
   {
-   "title": "14. Insights",
+   "title": "Insights",
    "steps": [
     {
      "op": "click",
@@ -1081,7 +1622,7 @@
    ]
   },
   {
-   "title": "15. Notes, search and updates",
+   "title": "Notes, search and updates",
    "steps": [
     {
      "op": "say",
@@ -1188,7 +1729,7 @@
    ]
   },
   {
-   "title": "16. Settings",
+   "title": "Settings",
    "steps": [
     {
      "op": "click",
@@ -1291,7 +1832,7 @@
    ]
   },
   {
-   "title": "17. Controlling and deleting data",
+   "title": "Controlling and deleting data",
    "steps": [
     {
      "op": "click",

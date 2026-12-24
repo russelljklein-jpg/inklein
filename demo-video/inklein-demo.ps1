@@ -298,8 +298,9 @@ function Play($scenes, [bool]$practice) {
   $result = 'Finished.'
   try {
     foreach ($sc in $scenes) {
+      if ($sc.only -and ($sc.only -eq 'practice') -ne $practice) { continue }
       Note $sc.title
-      [void]$script:chaps.Add(@((Now), ($sc.title -replace '^\d+\. ', '')))
+      [void]$script:chaps.Add(@((Now), $sc.title))
       foreach ($s in $sc.steps) {
         if ($s.only -eq 'live' -and $practice) { continue }
         if ($s.only -eq 'practice' -and -not $practice) { continue }
@@ -355,7 +356,8 @@ if ($plan.liveReady) { $modes += 'Real demo on inklein.app' }
 $mode = Drop $modes
 if (-not $plan.liveReady) { [void](Lab 'The real demo turns on once automatic file reading is live on inklein.app.') }
 [void](Lab 'Start from')
-$start = Drop @($plan.scenes | ForEach-Object { $_.title })
+$n = 0
+$start = Drop @($plan.scenes | ForEach-Object { $n++; "$n. " + $_.title + $(if ($_.only -eq 'live') { ' (real demo only)' }) })
 [void](Lab 'Speed')
 $sp = Drop @('Normal', 'Faster', 'Slower')
 $ev = New-Object System.Windows.Forms.Button; $ev.Text = 'Add the sample soccer practice to Google Calendar'; $ev.AutoSize = $true; $p.Controls.Add($ev)
