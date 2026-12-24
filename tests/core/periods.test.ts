@@ -36,6 +36,12 @@ describe('placing work in grading periods', () => {
     expect(place({ title: 'Essay', date: '2026-07-01' }, null, t, SCHOOL)).toMatchObject({ key: null, how: 'none' });
     expect(place({ title: 'Essay', date: '2026-07-01' }, 'nope', t, SCHOOL).key).toBe(null);   // a stale choice is ignored
   });
+  it('puts work due between two periods in the next one, never leaving it out', () => {
+    const t = roadmap();
+    expect(place({ title: 'Lab', date: '2026-11-08' }, null, t, SCHOOL)).toMatchObject({ key: 'q2', how: 'date' });   // the Sunday after Q1 ends
+    expect(place({ title: 'Lab', date: '2027-04-03' }, null, t, SCHOOL)).toMatchObject({ key: 'q4', how: 'date' });
+    expect(place({ title: 'Lab', date: '2027-06-20' }, null, t, SCHOOL).key).toBe(null);   // after the year ends
+  });
   it('sends a semester exam to the exam part, even when it lands a few days after the last quarter', () => {
     const t: PeriodTree = { preset: 'custom', nodes: [{ key: 's1', name: 'Semester 1', weight: 50, children: [
       { key: 'q1', name: 'Quarter 1', weight: 40, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 40, ref: 'Q2' }, { key: 's1x', name: 'Midterm exam', weight: 20, exam: true }] }] };
