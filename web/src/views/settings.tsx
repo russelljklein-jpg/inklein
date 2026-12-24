@@ -96,7 +96,7 @@ function ProfileSec() {
 const SERVICE_INFO: Record<Service, { name: string; icon: string; reads: string }> = {
   classroom: { name: 'Google Classroom', icon: 'classroom', reads: 'Reads your classes, assignments, due dates, attached materials, and your own submissions and grades. It can\'t see classmates or change anything in Classroom.' },
   calendar: { name: 'Google Calendar', icon: 'calendar', reads: 'Reads events from the calendars you choose so plans fit around them. Writes only to a separate “Inklein study plan” calendar it creates.' },
-  drive: { name: 'Class files in Drive', icon: 'drive', reads: 'Reads only the files you choose in Google\'s file picker (Docs, Sheets, Slides, PDFs and Word files), like syllabi and gradebooks, to set up grading, add dates and fill in grades. Never edits anything and can\'t see the rest of your Drive.' },
+  drive: { name: 'Class files in Drive', icon: 'drive', reads: 'Reads the Google Docs, Sheets and Slides attached in your Classroom classes, like syllabi and gradebooks, to set up grading, add dates and fill in grades. PDF and Word files only if you choose them in Google\'s file picker. Never edits anything and never browses your Drive.' },
 };
 const STATUS_TEXT: Record<string, string> = { connected: 'Connected', awaiting: 'Waiting for you to finish', expired: 'Access expired', restricted: 'Blocked by your school', failing: 'Having trouble', disconnected: 'Not connected' };
 

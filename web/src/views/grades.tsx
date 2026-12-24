@@ -43,7 +43,7 @@ export function Grades({ courseId }: { courseId?: string }) {
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
-          <span class="grow"><b>Let Inklein read your course documents</b><span>Choose your class files in Google once, and Inklein reads each class's course expectations and syllabi, sets up its grading, and adds homework and due dates from them. Read-only, and only the files you choose.</span></span>
+          <span class="grow"><b>Let Inklein read your course documents</b><span>Inklein reads the Docs, Sheets and Slides your teachers attach in Classroom, sets up each class's grading, and adds homework and due dates from them. Read-only, and only files posted in your classes.</span></span>
           <button class="btn primary" onClick={() => connectGoogle('drive', '/grades')}><Icon name="drive" />Connect Google Docs</button>
         </div>}
         {!driveMissing() && waitingDocs() > 0 && <div class="drive-ask card">

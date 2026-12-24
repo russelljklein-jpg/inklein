@@ -235,7 +235,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
     const mins = w.problem === 'needs_copy' ? CHECK_COPY_MIN : CHECK_OTHER_MIN;
     // A file the student hasn't chosen in Google's picker yet (drive.file): tell them once, per class and day.
     if (w.problem === 'no_access' && doc.status === 'new') {
-      await notify(sql, userId, 'syllabus', `New class files in ${c.name}`, 'Choose them in Google so Inklein can read them. They\'re already selected: just press Select.',
+      await notify(sql, userId, 'syllabus', `New class files in ${c.name}`, 'Choose them in Google so Inklein can read them: select them all, then press Select.',
         `/grades/${c.id}`, `pick:${c.id}:${today(d)}`);
     }
     await sql`update class_docs set status = ${w.problem}, kind = case when ${w.problem} = 'needs_copy' and kind = 'other' then 'pdf' else kind end, checked_at = now(),
@@ -579,8 +579,8 @@ export async function addLink(sql: Sql, userId: string, courseId: string, url: s
 // ---------------------------------------------------------------------------
 
 /**
- * Inklein can open only the Drive files a student picks for it. These are the ones it found (in Classroom, or a
- * linked gradebook) and can't open yet: the picker opens with them already selected, so it's one click.
+ * Files Inklein found (in Classroom, or a linked gradebook) and can't open yet: PDF and Word files, which only
+ * drive.file covers, and anything the student's Google account can't open. The picker opens showing just these.
  */
 export async function needsPick(sql: Sql, userId: string, courseId?: string | null): Promise<{ id: string; title: string | null }[]> {
   const docs = await sql`select distinct on (file_id) file_id, title from class_docs

@@ -36,7 +36,7 @@ Use your personal Google account at https://console.cloud.google.com (school acc
 5. **Data access → Add or remove scopes**: add
    - `.../auth/classroom.courses.readonly`, `.../auth/classroom.coursework.me.readonly`, `.../auth/classroom.courseworkmaterials.readonly`, `.../auth/classroom.announcements.readonly`
    - `.../auth/calendar.calendarlist.readonly`, `.../auth/calendar.events.readonly`, `.../auth/calendar.app.created`
-   - `.../auth/drive.file` (non-sensitive). Also enable the **Google Picker API**, **Google Drive API**, **Google Docs API**, **Google Sheets API** and **Google Slides API**, and create an API key restricted to the Picker API and your site's address; save it as the GitHub Actions variable `GOOGLE_PICKER_API_KEY`
+   - `.../auth/documents.readonly`, `.../auth/spreadsheets.readonly`, `.../auth/presentations.readonly` (sensitive) and `.../auth/drive.file` (non-sensitive, PDFs and Word files only). Also enable the **Google Picker API**, **Google Drive API**, **Google Docs API**, **Google Sheets API** and **Google Slides API**, and create an API key restricted to the Picker API and your site's address; save it as the GitHub Actions variable `GOOGLE_PICKER_API_KEY`
 6. **Clients → Create client → Web application** named `Inklein web`.
    - Authorized JavaScript origins: `https://inklein.app`
    - Authorized redirect URIs:
@@ -116,4 +116,4 @@ Google Workspace for Education admins decide which apps students can use. Until 
 
 ## Going public later (more than 100 users, no warning screen)
 
-Google verification is required for Classroom and Calendar scopes (sensitive): a privacy policy and home page on a domain you own, a demo video, and review time. Course documents use `drive.file` with Google's file picker, which is not sensitive and needs no review.
+Google verification is required for Classroom and Calendar scopes (sensitive): a privacy policy and home page on a domain you own, a demo video, and review time. Course documents use the sensitive Docs, Sheets and Slides read-only scopes (reviewed with the same video), plus `drive.file` with Google's file picker for PDFs and Word files.

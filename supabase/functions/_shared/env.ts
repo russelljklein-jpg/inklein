@@ -32,11 +32,15 @@ export const SCOPES = {
     'https://www.googleapis.com/auth/calendar.events.readonly',
     'https://www.googleapis.com/auth/calendar.app.created',
   ],
-  // Course documents (named 'drive' for history): drive.file, Google's narrowest Drive permission. Inklein can open
-  // only the files the student picks for it in Google's file picker (web/src/lib/picker.ts), which opens showing the
-  // class files Inklein found. Docs, Sheets and Slides are read through their own APIs; a PDF or
-  // Word file is downloaded through Drive. No other file in the student's Drive is reachable.
+  // Course documents (named 'drive' for history). Docs, Sheets and Slides attached in the student's Classroom classes
+  // are read with the per-format read-only scopes, found and re-read by background sync with no student action (new
+  // files teachers post all term are the point). Inklein never lists or searches Drive. PDF and Word files, which
+  // those scopes don't cover, are opened with drive.file: only ones the student picks in Google's file picker
+  // (web/src/lib/picker.ts).
   drive: [
+    'https://www.googleapis.com/auth/documents.readonly',
+    'https://www.googleapis.com/auth/spreadsheets.readonly',
+    'https://www.googleapis.com/auth/presentations.readonly',
     'https://www.googleapis.com/auth/drive.file',
   ],
 } as const;
