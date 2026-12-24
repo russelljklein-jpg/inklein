@@ -37,7 +37,7 @@ const CHIPS: { tone: string; mark: string; title: string; sub: string }[] = [
 // Getting started, in three steps.
 const STEPS: { title: string; line: string }[] = [
   { title: 'Sign in with Google', line: 'Use your school account.' },
-  { title: 'Pick your class files', line: 'One tap in Google’s file picker.' },
+  { title: 'Class files read for you', line: 'Syllabi and gradebooks your teachers post.' },
   { title: 'That’s it', line: 'Your classes, work and grades fill in.' },
 ];
 
@@ -47,7 +47,7 @@ const DATA: { icon: string; name: string; short: string; what: string }[] = [
   { icon: 'user', name: 'Google sign-in', short: 'Your name, email and photo.', what: 'Your name, email address and profile picture, to create your account.' },
   { icon: 'classroom', name: 'Classroom, read-only', short: 'Classes, assignments and your grades.', what: 'Your classes, assignments, class materials and announcements, and your own submissions and grades. Used to build your assignment list and calculate your grades. Inklein never changes anything in Classroom.' },
   { icon: 'calendar', name: 'Calendar', short: 'Reads the calendars you pick. Writes only to its own.', what: 'Reads the calendars you choose so study times don\'t overlap your events. Creates one calendar of its own, "Inklein study plan", and writes only to that one.' },
-  { icon: 'drive', name: 'Drive, files you choose', short: 'Only the class files you pick.', what: 'Opens only the class files you pick in Google\'s file picker, such as a syllabus, course expectations or a gradebook sheet, to find grading policies and due dates. It can\'t see anything else in your Drive.' },
+  { icon: 'drive', name: 'Class files (read-only)', short: 'Only files posted in your classes.', what: 'Reads the Google Docs, Sheets and Slides your teachers attach in Classroom, such as a syllabus, course expectations or a gradebook sheet, to find grading policies and due dates. PDF and Word files only if you choose them in Google\'s file picker. It never edits them and never browses your Drive.' },
 ];
 
 // The 55-second film: wide on computers, tall on phones. Nothing downloads until someone presses play.

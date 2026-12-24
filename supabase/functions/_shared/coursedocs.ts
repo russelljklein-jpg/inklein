@@ -579,8 +579,8 @@ export async function addLink(sql: Sql, userId: string, courseId: string, url: s
 // ---------------------------------------------------------------------------
 
 /**
- * Inklein can open only the Drive files a student picks for it. These are the ones it found (in Classroom, or a
- * linked gradebook) and can't open yet: the picker opens showing just these.
+ * Files Inklein found (in Classroom, or a linked gradebook) and can't open yet: PDF and Word files, which only
+ * drive.file covers, and anything the student's Google account can't open. The picker opens showing just these.
  */
 export async function needsPick(sql: Sql, userId: string, courseId?: string | null): Promise<{ id: string; title: string | null }[]> {
   const docs = await sql`select distinct on (file_id) file_id, title from class_docs
