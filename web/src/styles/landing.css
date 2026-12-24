@@ -81,84 +81,130 @@
 /* Section headings below the hero. */
 .lp-h2 { font: var(--display-weight) clamp(38px, 5vw, 72px)/.92 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; max-width: 14ch; }
 
-/* Features as a scroll story (views/landing.tsx Story). The stage is pinned; the words scroll. --p (0 to 1) is how far
-   through the current feature you are, and scrolls the screen inside the phone. --tone is the current feature's colour. */
-.lp-features { max-width: 1240px; margin: 0 auto; padding: clamp(72px, 12vh, 140px) var(--page-x) clamp(24px, 4vh, 48px); }
-.lp-story { --p: 0; --tone: var(--accent); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); }
-.lp-story-text { grid-column: 1; grid-row: 1; }
-.lp-story-stage { grid-column: 2; grid-row: 1; position: sticky; top: 0; height: 100vh; height: 100svh; display: grid; place-items: center; align-content: center; gap: 22px; }
+/* Features as scroll stops (views/landing.tsx useStops and the three versions). The section is one screen tall per feature
+   and pins .lp-pin; while it is on screen the page snaps to one .lp-stop per feature and never skips one, so it always rests
+   on a feature. Changing feature plays a short timed animation. --tone is the current feature's colour. */
+.lp-features-head { max-width: 1240px; margin: 0 auto; padding: clamp(72px, 12vh, 140px) var(--page-x) clamp(8px, 2vh, 24px); }
+html.lp-snapping { scroll-snap-type: y mandatory; }
+html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start; }
+.lp-stops { --tone: var(--accent); position: relative; height: calc(var(--n) * 100svh); }
+.lp-stop { position: absolute; left: 0; width: 1px; height: 100svh; scroll-snap-align: start; scroll-snap-stop: always; pointer-events: none; }
+.lp-pin { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+.lp-glow { position: absolute; width: 60vmin; aspect-ratio: 1; border-radius: 50%; background: var(--tone); opacity: .28; filter: blur(80px); transition: background-color .7s var(--ease); z-index: 0; pointer-events: none; }
 
-/* The words: a coloured label, a headline whose words rise in one after another, a line, and one fact. */
-.lp-story-step { min-height: 92vh; display: grid; align-content: center; }
-.lp-story-card { display: grid; gap: 16px; justify-items: start; }
-.lp-story-label { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 10px; border-radius: 999px; font-size: var(--t-sm); font-weight: 700;
-  color: var(--c); background: color-mix(in oklab, var(--c) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 25%, transparent); }
-.lp-story-label svg { width: 16px; height: 16px; }
-.lp-story-label em { font-style: normal; font-weight: 600; color: var(--ink-3); margin-left: 6px; font-variant-numeric: tabular-nums; }
-.lp-story-step h3 { font: var(--display-weight) clamp(48px, 5.8vw, 92px)/.88 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; max-width: 10ch; }
-.lp-story-step h3 span { display: inline-block; opacity: .18; transform: translateY(.35em); transition: opacity .55s var(--ease), transform .7s cubic-bezier(.2, .8, .2, 1); transition-delay: calc(var(--k) * 55ms); }
-.lp-story-step.on h3 span { opacity: 1; transform: none; }
-.lp-story-step h3 span:last-child { color: var(--c); }
-.lp-story-step p { font-size: clamp(17px, 1.6vw, 21px); line-height: 1.45; color: var(--ink-2); max-width: 32ch; opacity: .3; transition: opacity .5s var(--ease) .15s; }
-.lp-story-fact { display: flex; align-items: center; gap: 12px; font: var(--display-weight) clamp(22px, 2vw, 28px)/1 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; color: var(--ink);
-  opacity: .25; transition: opacity .5s var(--ease) .25s; }
-.lp-story-fact::before { content: ""; width: 34px; height: 3px; border-radius: 2px; background: var(--c); }
-.lp-story-step.on p, .lp-story-step.on .lp-story-fact { opacity: 1; }
-.lp-story-label { opacity: .4; transition: opacity .4s var(--ease); }
-.lp-story-step.on .lp-story-label { opacity: 1; }
+.lp-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.lp-tabs button { --c: var(--accent); display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 15px 0 11px; border: 0; border-radius: 999px; cursor: pointer;
+  background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink-2); font: 650 var(--t-sm)/1 var(--font); transition: background-color .35s var(--ease), color .35s var(--ease); }
+.lp-tabs button svg { width: 16px; height: 16px; }
+.lp-tabs button:hover { color: var(--ink); }
+.lp-tabs button.on { background: var(--c); color: #fff; }
+.lp-words { --c: var(--accent); display: grid; gap: 16px; justify-items: start; }
+.lp-count { font: var(--display-weight) 22px/1 var(--font-display); letter-spacing: .04em; color: var(--c); animation: lp-fade .5s var(--ease) both; }
+.lp-count em { font-style: normal; color: var(--ink-3); }
+.lp-words h3 { font: var(--display-weight) clamp(48px, 5.6vw, 88px)/.88 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; max-width: 10ch; }
+.lp-words h3 span { display: inline-block; animation: lp-rise .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--k) * 60ms); }
+.lp-words h3 span:last-child { color: var(--c); }
+.lp-words p { font-size: clamp(17px, 1.6vw, 21px); line-height: 1.45; color: var(--ink-2); max-width: 32ch; animation: lp-fade .6s var(--ease) .25s both; }
+.lp-fact { display: flex; align-items: center; gap: 12px; font: var(--display-weight) clamp(22px, 2vw, 28px)/1 var(--font-display); letter-spacing: var(--display-tracking);
+  text-transform: uppercase; color: var(--ink); animation: lp-fade .6s var(--ease) .4s both; }
+.lp-fact::before { content: ""; width: 34px; height: 3px; border-radius: 2px; background: var(--c); }
+@keyframes lp-rise { from { opacity: 0; transform: translateY(.45em); } }
+@keyframes lp-fade { from { opacity: 0; transform: translateY(10px); } }
 
-/* The stage: a glow in the feature's colour, the phone (which leans a little differently for each feature) and the
-   updates that pop out around it. */
-.lp-story-glow { position: absolute; width: 78%; aspect-ratio: 1; border-radius: 50%; background: var(--tone); opacity: .3; filter: blur(70px); transition: background-color .7s var(--ease); z-index: -1; }
-.lp-story-rig { position: relative; transform-style: preserve-3d; will-change: transform;
-  transform: perspective(1600px) translate3d(var(--tx, 0), var(--ty, 0), 0) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotateZ(var(--rz, 0deg)) scale(var(--sc, 1));
-  transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
-.lp-story-phone { height: min(620px, calc(100svh - 190px)); aspect-ratio: 390 / 844; }
-.lp-story-screen { position: absolute; inset: 0; overflow: hidden; clip-path: inset(100% 0 0 0); transition: clip-path .75s cubic-bezier(.7, 0, .2, 1); z-index: 1; }
-.lp-story-screen.past { clip-path: inset(0 0 0 0); z-index: 1; }
-.lp-story-screen.on { clip-path: inset(0 0 0 0); z-index: 2; }
-.lp-story-scroll { position: absolute; top: 0; left: 0; width: 100%; height: auto; transform: translateY(calc(var(--p) * -36%)); will-change: transform; }
-.lp-story-screen:not(.on) .lp-story-scroll { transform: none; }
-.lp-story-tabs { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
+/* A phone screen and its tab bar, which stays at the bottom. */
+.lp-scr { position: absolute; top: 0; left: 0; width: 100%; height: auto; }
+.lp-scr-tabs { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
+
 .lp-pop { --c: var(--accent); position: absolute; z-index: 3; display: flex; align-items: center; gap: 11px; width: 236px; padding: 12px 15px 12px 12px; border-radius: 18px;
-  background: rgba(255, 255, 255, .94); color: #141110; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 20px 44px rgba(20, 10, 10, .18), inset 0 0 0 1px rgba(0, 0, 0, .05);
-  font-size: 12.5px; line-height: 1.3; opacity: 0; transform: translateY(14px) scale(.86); pointer-events: none;
-  transition: opacity .35s var(--ease), transform .5s cubic-bezier(.3, 1.5, .5, 1); }
+  background: rgba(255, 255, 255, .95); color: #141110; font-size: 12.5px; line-height: 1.3; box-shadow: 0 18px 44px rgba(20, 10, 10, .22);
+  opacity: 0; transform: translateY(14px) scale(.94); transition: opacity .3s var(--ease), transform .3s var(--ease); pointer-events: none; }
 .lp-pop i { width: 10px; height: 34px; border-radius: 6px; background: var(--c); flex: none; }
 .lp-pop b { display: block; font-size: 14px; font-weight: 650; }
 .lp-pop span span { color: #6a625e; }
-.lp-pop.on { opacity: 1; transform: none; transition-delay: .25s; }
-.lp-pop.p1.on { transition-delay: .45s; }
-.lp-pop.p0 { left: -42%; top: 16%; } .lp-pop.p1 { right: -40%; top: 58%; }
-.lp-story-dots { display: flex; gap: 8px; }
-.lp-story-dots i { width: 8px; height: 8px; border-radius: 99px; background: var(--line-2, var(--line)); transition: width .35s var(--ease), background-color .35s var(--ease); }
-.lp-story-dots i.on { width: 28px; background: var(--tone); }
+.lp-pop.on { opacity: 1; transform: none; transition: opacity .45s var(--ease) .5s, transform .6s cubic-bezier(.34, 1.5, .64, 1) .5s; }
+.lp-pop.p1.on { transition-delay: .75s; }
 
-/* Phones: the phone is pinned in the top part of the screen and each feature's words slide up over its lower half. */
+/* A: Spotlight. Words left, an upright phone right; the next screen slides in over the last one. */
+.lp-spot .lp-pin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 4vw, 64px);
+  max-width: 1240px; margin: 0 auto; padding: 0 var(--page-x); overflow: visible; }
+.lp-spot-text { display: grid; gap: clamp(22px, 4vh, 40px); align-content: center; }
+.lp-spot-stage { position: relative; display: grid; place-items: center; height: 100%; }
+.lp-spot-stage .lp-glow { top: 50%; left: 50%; translate: -50% -50%; }
+.lp-spot-rig { position: relative; z-index: 1; animation: lp-settle .8s cubic-bezier(.34, 1.4, .64, 1); }
+@keyframes lp-settle { from { transform: translateY(10px) rotate(-1.2deg) scale(.985); } }
+.lp-spot-phone { height: min(640px, calc(100svh - 150px)); aspect-ratio: 390 / 844; }
+.lp-sc { position: absolute; inset: 0; overflow: hidden; transition: transform .75s cubic-bezier(.7, 0, .2, 1), filter .75s var(--ease); }
+.lp-sc.next { transform: translateX(102%); }
+.lp-sc.past { transform: translateX(-30%); filter: brightness(.55); }
+.lp-sc.on { z-index: 2; }
+.lp-spot .lp-pop.p0 { left: calc(50% - 400px); top: 24%; } .lp-spot .lp-pop.p1 { right: calc(50% - 400px); top: 62%; }
+
+/* B: Chapters. Each stop is a full panel in the feature's colour (the hero's photo over it), with a huge number; its
+   phone rises from the bottom and the last one leaves upward. */
+.lp-chap .lp-pin { isolation: isolate; color: #fff; background: var(--tone); transition: background-color .7s var(--ease);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); align-items: center; padding: 0 max(var(--page-x), calc((100% - 1180px) / 2)); }
+.lp-chap .lp-pin::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url(/photos/angular-roof.webp) center / cover;
+  mix-blend-mode: multiply; filter: grayscale(1) contrast(1.15); opacity: .55; }
+.lp-chap-num { position: absolute; z-index: -1; left: max(var(--page-x), calc((100% - 1180px) / 2)); bottom: -.16em; font: var(--display-weight) min(46svh, 34vw)/1 var(--font-display);
+  color: rgba(255, 255, 255, .1); animation: lp-num .9s cubic-bezier(.2, .8, .2, 1) both; pointer-events: none; }
+@keyframes lp-num { from { transform: translateY(18%); opacity: 0; } }
+.lp-chap-text { display: grid; gap: clamp(22px, 4vh, 40px); }
+.lp-chap .lp-tabs button { background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .85); }
+.lp-chap .lp-tabs button.on { background: #fff; color: var(--c); }
+.lp-chap .lp-words h3 span:last-child { color: #fff; text-decoration: underline; text-decoration-thickness: .08em; text-underline-offset: .12em; }
+.lp-chap .lp-count, .lp-chap .lp-count em { color: rgba(255, 255, 255, .75); }
+.lp-chap .lp-words p { color: rgba(255, 255, 255, .88); }
+.lp-chap .lp-fact { color: #fff; } .lp-chap .lp-fact::before { background: #fff; }
+.lp-chap-stage { position: relative; height: 100%; }
+.lp-chap-ph { position: absolute; left: 50%; bottom: 0; translate: -50% 0; transition: transform .85s cubic-bezier(.7, 0, .2, 1), opacity .85s var(--ease); }
+.lp-chap-ph.next { transform: translateY(105%); }
+.lp-chap-ph.past { transform: translateY(-40%) scale(.9); opacity: 0; }
+.lp-chap-phone { height: min(720px, calc(100svh - 90px)); aspect-ratio: 390 / 844; translate: 0 12%; box-shadow: 0 40px 90px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.lp-chap .lp-pop.p0 { left: -150px; top: 22%; } .lp-chap .lp-pop.p1 { right: -150px; top: 52%; }
+
+/* C: Lineup. All four phones in a row; each stop slides the row so the next phone comes to the middle and grows. */
+.lp-line .lp-pin { --ph: min(700px, calc(100svh - 250px)); --pw: calc(var(--ph) * 390 / 844); display: grid; grid-template-rows: auto 1fr; justify-items: center;
+  padding: clamp(28px, 6vh, 64px) var(--page-x) 0; }
+.lp-line .lp-glow { left: 50%; bottom: 10%; translate: -50% 0; width: 70vmin; }
+.lp-line-text { position: relative; z-index: 1; display: grid; gap: 18px; justify-items: center; text-align: center; }
+.lp-line .lp-tabs { justify-content: center; }
+.lp-line .lp-words { justify-items: center; gap: 12px; }
+.lp-line .lp-words h3 { max-width: none; font-size: clamp(40px, 4.6vw, 72px); }
+.lp-line .lp-count, .lp-line .lp-fact { display: none; }
+.lp-line-track { position: relative; width: 100%; align-self: end; height: calc(var(--ph) + 24px); }
+.lp-line-ph { position: absolute; left: 50%; bottom: 0; width: var(--pw); transform: translateX(calc(-50% + var(--d) * var(--pw) * var(--spread, 1.16))) scale(.8); transform-origin: 50% 100%;
+  opacity: .45; filter: saturate(.6); transition: transform .8s cubic-bezier(.7, 0, .2, 1), opacity .8s var(--ease), filter .8s var(--ease); }
+.lp-line-ph.on { transform: translateX(-50%) scale(1); opacity: 1; filter: none; z-index: 1; }
+.lp-line-phone { height: var(--ph); aspect-ratio: 390 / 844; translate: 0 14%; }
+
 @media (max-width: 860px) {
-  .lp-features { padding-bottom: 0; }
-  .lp-story { display: block; }
-  .lp-story-stage { align-content: start; padding-top: 7svh; gap: 0; }
-  .lp-story-phone { height: 62svh; --r: 44px; --bez: 7px; }
+  .lp-tabs { gap: 5px; flex-wrap: nowrap; }
+  .lp-tabs button { min-height: 34px; padding: 0 11px 0 9px; gap: 5px; font-size: 13px; }
+  .lp-tabs button svg { width: 14px; height: 14px; }
+  .lp-words { gap: 10px; }
+  .lp-words h3 { font-size: clamp(34px, 9.4vw, 46px); max-width: none; }
+  .lp-words p { font-size: var(--t-md); }
+  .lp-fact { display: none; }
   .lp-device-island { height: 18px; top: 7px; }
-  .lp-story-glow { width: 120%; top: 5%; }
-  .lp-story-dots { display: none; }
   .lp-pop { width: 172px; padding: 9px 11px 9px 9px; gap: 8px; font-size: 11px; border-radius: 14px; }
   .lp-pop b { font-size: 12.5px; } .lp-pop i { height: 28px; width: 8px; }
-  .lp-pop.p0 { left: -16%; top: 10%; } .lp-pop.p1 { right: -16%; top: 40%; }
-  .lp-story-text { position: relative; z-index: 4; margin-top: -100svh; }
-  .lp-story-step { min-height: 100svh; align-content: end; padding-bottom: 5svh; }
-  .lp-story-step:first-child { padding-top: 60svh; }
-  .lp-story-card { gap: 10px; padding: 20px 20px 22px; border-radius: 26px; background: color-mix(in oklab, var(--bg) 90%, transparent);
-    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 -10px 40px rgba(20, 10, 10, .12), inset 0 0 0 1px var(--line); }
-  .lp-story-step h3 { font-size: clamp(36px, 10vw, 48px); max-width: none; }
-  .lp-story-step p { font-size: var(--t-md); }
-  .lp-story-step:not(.on) .lp-story-card { opacity: .6; }
+  .lp-pop.p1 { display: none; }
+  /* Spotlight and Chapters stack: tabs and words on top, the phone below, running off the bottom. */
+  .lp-spot .lp-pin, .lp-chap .lp-pin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; gap: 22px;
+    padding: max(28px, 5svh) var(--page-x) 0; overflow: hidden; }
+  .lp-spot-text, .lp-chap-text { gap: 16px; }
+  .lp-spot-stage { place-items: start center; }
+  .lp-spot-phone, .lp-chap-phone { height: auto; width: min(300px, 74vw); --r: 44px; --bez: 7px; }
+  .lp-chap-phone { translate: 0 0; }
+  .lp-chap-ph { bottom: auto; top: 0; }
+  .lp-spot .lp-pop.p0, .lp-chap .lp-pop.p0 { left: -2%; top: 18%; }
+  .lp-chap-num { font-size: 52vw; }
+  .lp-line .lp-pin { --spread: .8; --ph: min(520px, calc(100svh - 280px)); padding-top: max(28px, 5svh); }
+  .lp-line .lp-device { --r: 40px; --bez: 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp-story-step h3 span, .lp-story-rig, .lp-story-screen, .lp-pop, .lp-story-glow { transition: none; }
-  .lp-story-rig { transform: none; }
-  .lp-story-scroll { transform: none; }
+  .lp-words *, .lp-count, .lp-chap-num, .lp-spot-rig { animation: none !important; }
+  .lp-sc, .lp-chap-ph, .lp-line-ph, .lp-pop, .lp-glow, .lp-chap .lp-pin { transition: none !important; }
 }
 
 /* Film: on a dark band, with its heading. */
