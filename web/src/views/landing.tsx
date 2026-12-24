@@ -175,11 +175,13 @@ function Tabs({ i, go }: { i: number; go: (n: number) => void }) {
   );
 }
 
-/** The words for one feature. key={i} restarts the entrance each time the feature changes. */
-function Words({ f, n }: { f: Feature; n: number }) {
+/** Where a feature stands against the current one: on screen, already passed, or still to come. */
+const at = (n: number, i: number) => (n === i ? ' on' : n < i ? ' past' : ' next');
+
+/** The words for one feature. All four are stacked in one place; the current one glides in as the last glides out. */
+function Words({ f, n, i }: { f: Feature; n: number; i: number }) {
   return (
-    <div class="lp-words" key={f.key} style={{ '--c': f.tone } as any} aria-live="polite">
-      <span class="lp-count">{String(n + 1).padStart(2, '0')}<em> / 0{FEATURES.length}</em></span>
+    <div class={'lp-words' + at(n, i)} style={{ '--c': f.tone } as any} aria-hidden={n !== i}>
       <h3>{f.title.split(' ').flatMap((w, k) => [k ? ' ' : '', <span key={k} style={{ '--k': k } as any}>{w}</span>])}</h3>
       <p>{f.line}</p>
       <b class="lp-fact">{f.fact}</b>
@@ -187,42 +189,10 @@ function Words({ f, n }: { f: Feature; n: number }) {
   );
 }
 
-/** One feature's phone screen: the real screen and its tab bar. */
-const Screen = ({ g }: { g: Feature }) => (
-  <>
-    <img class="lp-scr" src={MEDIA + 'screen-' + g.key + '.webp'} width={390} height={1350} loading="lazy" alt="" />
-    <img class="lp-scr-tabs" src={MEDIA + 'tabs-' + g.key + '.webp'} width={390} height={65} loading="lazy" alt="" />
-  </>
-);
-
-const Pops = ({ g, on }: { g: Feature; on: boolean }) => <>{g.pops.map(([t, sub], k) => (
-  <div key={g.key + k} class={'lp-pop p' + k + (on ? ' on' : '')} style={{ '--c': g.tone } as any}><i /><span><b>{t}</b><span>{sub}</span></span></div>
-))}</>;
-
-/** Option A, Spotlight: tabs and words on the left, one upright phone on the right. Each stop slides the next screen in. */
-function Spotlight() {
-  const { i, root, go } = useStops(FEATURES.length);
-  const f = FEATURES[i];
-  return (
-    <div class="lp-stops lp-spot" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
-      <Marks />
-      <div class="lp-pin">
-        <div class="lp-spot-text"><Tabs i={i} go={go} /><Words f={f} n={i} /></div>
-        <div class="lp-spot-stage" aria-hidden="true">
-          <div class="lp-glow" />
-          <div class="lp-spot-rig" key={f.key}>
-            <Device class="lp-spot-phone">
-              {FEATURES.map((g, n) => <div key={g.key} class={'lp-sc' + (n === i ? ' on' : n < i ? ' past' : ' next')}><Screen g={g} /></div>)}
-            </Device>
-          </div>
-          {FEATURES.map((g, n) => <Pops key={g.key} g={g} on={n === i} />)}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Option B, Chapters: each stop is a full colour panel in the feature's colour with a huge number; its phone rises in. */
+/**
+ * The features as chapters: one full panel per feature in its colour (the hero's photo over it), with a huge number,
+ * the words, and the real app screen floating beside them. Changing feature crossfades and glides everything together.
+ */
 function Chapters() {
   const { i, root, go } = useStops(FEATURES.length);
   const f = FEATURES[i];
@@ -230,50 +200,30 @@ function Chapters() {
     <div class="lp-stops lp-chap" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
       <Marks />
       <div class="lp-pin">
-        <span class="lp-chap-num" key={'n' + i} aria-hidden="true">0{i + 1}</span>
-        <div class="lp-chap-text"><Tabs i={i} go={go} /><Words f={f} n={i} /></div>
+        <div class="lp-chap-nums" aria-hidden="true">{FEATURES.map((g, n) => <span key={g.key} class={at(n, i)}>0{n + 1}</span>)}</div>
+        <div class="lp-chap-text">
+          <Tabs i={i} go={go} />
+          <div class="lp-chap-words" aria-live="polite">{FEATURES.map((g, n) => <Words key={g.key} f={g} n={n} i={i} />)}</div>
+        </div>
         <div class="lp-chap-stage" aria-hidden="true">
           {FEATURES.map((g, n) => (
-            <div key={g.key} class={'lp-chap-ph' + (n === i ? ' on' : n < i ? ' past' : ' next')}>
-              <Device class="lp-chap-phone"><Screen g={g} /></Device>
-              <Pops g={g} on={n === i} />
+            <div key={g.key} class={'lp-shot' + at(n, i)}>
+              <img class="lp-scr" src={MEDIA + 'screen-' + g.key + '.webp'} width={390} height={1350} loading="lazy" alt="" />
+              <img class="lp-scr-tabs" src={MEDIA + 'tabs-' + g.key + '.webp'} width={390} height={62} loading="lazy" alt="" />
             </div>
           ))}
+          <div class="lp-pops">
+            {FEATURES.map((g, n) => g.pops.map(([t, sub], k) => (
+              <div key={g.key + k} class={'lp-pop p' + k + at(n, i)} style={{ '--c': g.tone } as any}><i /><span><b>{t}</b><span>{sub}</span></span></div>
+            )))}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-/** Option C, Lineup: all four phones in a row; each stop slides the row so the next one comes to the middle and grows. */
-function Lineup() {
-  const { i, root, go } = useStops(FEATURES.length);
-  const f = FEATURES[i];
-  return (
-    <div class="lp-stops lp-line" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length, '--i': i } as any}>
-      <Marks />
-      <div class="lp-pin">
-        <div class="lp-glow" />
-        <div class="lp-line-text"><Tabs i={i} go={go} /><Words f={f} n={i} /></div>
-        <div class="lp-line-track" aria-hidden="true">
-          {FEATURES.map((g, n) => (
-            <div key={g.key} class={'lp-line-ph' + (n === i ? ' on' : '')} style={{ '--d': n - i } as any}>
-              <Device class="lp-line-phone"><Screen g={g} /></Device>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Which version of the feature section to show. Chapters by default; ?story=a or ?story=c shows the others while one is picked.
-const STORIES = { a: Spotlight, b: Chapters, c: Lineup } as const;
-function Story() {
-  const k = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('story')) || 'b';
-  const S = STORIES[k as keyof typeof STORIES] ?? Chapters;
-  return <S />;
-}
+const Story = Chapters;
 
 export function Landing() {
   const [busy, setBusy] = useState(false);
