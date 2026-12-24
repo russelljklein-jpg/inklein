@@ -307,10 +307,10 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .lp-intro .ik-mark .ik-cap { animation: lp-cap .5s cubic-bezier(.34, 1.6, .64, 1) .4s both; }
 @keyframes lp-build { from { clip-path: inset(100% 0 0 0); transform: translateY(12%); } to { clip-path: inset(0); } }
 @keyframes lp-cap { from { opacity: 0; transform: translateY(-60%); } }
-.lp-intro-word { display: flex; animation: lp-word .55s cubic-bezier(.2, .8, .2, 1) .6s both; }
-.lp-intro-word .ik-word { height: clamp(40px, 8.5vmin, 74px); width: auto; fill: currentColor; }
-.lp-intro-word .ik-cap { fill: currentColor; opacity: .75; }
-@keyframes lp-word { from { clip-path: inset(0 100% 0 0); transform: translateX(-14px); } to { clip-path: inset(0 0 0 0); } }
+.lp-intro-word { display: flex; animation: lp-word .8s cubic-bezier(.2, .8, .2, 1) .15s both; }
+.lp-intro-word .ik-word { height: clamp(54px, 12vmin, 112px); width: auto; fill: currentColor; }
+.lp-intro-word .ik-cap { fill: currentColor; opacity: 1; }
+@keyframes lp-word { from { clip-path: inset(0 100% 0 0); transform: translateX(-24px); } to { clip-path: inset(-10% -10% -10% 0); } }
 
 /* The hero arriving behind the lifting bands. */
 
@@ -344,9 +344,9 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
   animation: ps-open .85s cubic-bezier(.7, 0, .25, 1) 2.55s both; }
 @keyframes ps-open { to { --hole: 150vmax; } }
 .ps-field { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-.ps-orbit { position: absolute; left: 0; top: 0; animation: ps-swirl 1.75s cubic-bezier(.45, 0, .85, .4) var(--dl) both; }
+.ps-orbit { position: absolute; left: 0; top: 0; animation: ps-swirl 1.5s cubic-bezier(.45, 0, .85, .4) var(--dl) both; }
 @keyframes ps-swirl { from { transform: rotate(var(--a0)); } to { transform: rotate(calc(var(--a0) + 300deg)); } }
-.ps-item { position: absolute; left: 0; top: 0; animation: ps-pull 1.75s cubic-bezier(.5, 0, .9, .5) var(--dl) both; }
+.ps-item { position: absolute; left: 0; top: 0; animation: ps-pull 1.5s cubic-bezier(.5, 0, .9, .5) var(--dl) both; }
 @keyframes ps-pull {
   0% { transform: translateX(calc(var(--r0) * 1.25)) rotate(var(--sp)) scale(var(--s)); opacity: 0; }
   12% { opacity: 1; }
@@ -369,15 +369,10 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .pp.grade .pl { width: 70% !important; }
 .pp.todo { width: 150px; height: 44px; grid-template-columns: 20px 1fr; align-items: center; align-content: center; gap: 10px; border-radius: 10px; }
 .pp.todo .bx { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(20, 17, 16, .3); }
-.ps-ring { position: absolute; left: 50%; top: 50%; width: 40vmin; height: 40vmin; margin: -20vmin 0 0 -20vmin; border-radius: 50%; box-shadow: 0 0 0 3px rgba(255, 255, 255, .7);
-  opacity: 0; animation: ps-ring .9s cubic-bezier(.2, .8, .2, 1) 1.72s forwards; }
-@keyframes ps-ring { 0% { opacity: .9; transform: scale(.1); } 100% { opacity: 0; transform: scale(2.2); } }
 .ps-logo { animation: ps-logo-out .55s cubic-bezier(.5, 0, .75, 0) 2.5s both; }
 @keyframes ps-logo-out { to { opacity: 0; transform: scale(1.5); } }
-.ps .ik-mark { animation: ps-snap .7s cubic-bezier(.34, 1.7, .5, 1) 1.68s both; }
-.ps .ik-mark .ik-body, .ps .ik-mark .ik-cap { animation: none; }
 @keyframes ps-snap { from { opacity: 0; transform: scale(.2) rotate(-25deg); } }
-.ps .lp-intro-word { animation-delay: 1.95s; }
+.ps .lp-intro-word { animation: ps-snap .75s cubic-bezier(.34, 1.6, .5, 1) 1.68s both; }
 
 /* Bell rings (views/intros.tsx BellRings). */
 .br { display: block; perspective: 1200px; }
@@ -397,7 +392,8 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .br-face .nm { position: absolute; font: var(--display-weight) calc(var(--cs) * .1)/1 var(--font-display); color: #1b1514; }
 .nm.n0 { top: 13%; left: 50%; translate: -50% 0; } .nm.n1 { right: 13%; top: 50%; translate: 0 -50%; } .nm.n2 { bottom: 13%; left: 50%; translate: -50% 0; } .nm.n3 { left: 13%; top: 50%; translate: 0 -50%; }
 .br-mark { position: absolute; left: 50%; top: 62%; translate: -50% 0; color: #9e1631; }
-.br-mark .ik-mark { height: calc(var(--cs) * .08); width: auto; fill: currentColor; display: block; }
+.br-mark .ik-word { height: calc(var(--cs) * .055); width: auto; fill: currentColor; display: block; }
+.br-mark .ik-cap { fill: currentColor; }
 .br-face .hand { position: absolute; left: 50%; bottom: 50%; transform-origin: 50% 100%; border-radius: 99px; }
 .hand.hr { width: calc(var(--cs) * .03); height: 26%; margin-left: calc(var(--cs) * -.015); background: #1b1514; transform: rotate(-3deg); animation: br-hr 1.4s cubic-bezier(.4, 0, .2, 1) both; }
 @keyframes br-hr { from { transform: rotate(-18deg); } to { transform: rotate(0deg); } }
@@ -408,6 +404,3 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .br-face .pin { position: absolute; left: 50%; top: 50%; width: calc(var(--cs) * .05); height: calc(var(--cs) * .05); translate: -50% -50%; border-radius: 50%; background: #c8102e; box-shadow: 0 0 0 3px #1b1514; }
 .br-crack { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #1b1514; stroke-width: .7; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: br-crack .25s ease-out 1.75s forwards; }
 @keyframes br-crack { to { stroke-dashoffset: 0; } }
-.br-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 4px rgba(255, 255, 255, .8); opacity: 0; animation: br-wave 1s cubic-bezier(.2, .8, .2, 1) forwards; }
-.br-ring.r1 { animation-delay: 1.42s; } .br-ring.r2 { animation-delay: 1.56s; } .br-ring.r3 { animation-delay: 1.7s; }
-@keyframes br-wave { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.9); } }
