@@ -1,6 +1,6 @@
 /**
  * The public home page at inklein.app: what Inklein is, what it reads from Google and why, and the way in.
- * Kept visual and short: a maroon hero with the phone app, a phone that steps through four features, the film, three steps, a
+ * Kept visual and short: a maroon hero with the phone app, four features shown one stop at a time, the film, three steps, a
  * closing sign-in band, and the data notice.
  * Google's verification asks for exactly this: a home page that isn't only a sign-in box, on Inklein's own
  * domain, linking the same Privacy Policy as the consent screen. index.html carries a plain-HTML copy of the
@@ -132,81 +132,147 @@ function Phone() {
 }
 
 /**
- * The features as a scroll story. The phone stays pinned while the words scroll past; the feature in the middle of the
- * window decides the screen, the colour and the updates that pop out, and how far you are through it scrolls the
- * screen inside the phone. On computers the words sit beside the phone; on phones they slide up over its lower half.
+ * Scroll stops for the features. The section is one screen tall per feature and pins its stage; while it is on screen the page
+ * snaps (CSS scroll snapping, one stop per feature, never skipping one), so it always rests on a feature and never halfway
+ * between two. Changing feature plays a short timed animation instead of following the scroll. Tapping a tab jumps to its stop.
  */
-function Story() {
+function useStops(count: number) {
   const [i, setI] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const steps = useRef<(HTMLElement | null)[]>([]);
   useEffect(() => {
+    const html = document.documentElement;
     let raf = 0;
     const measure = () => {
       raf = 0;
-      const mid = innerHeight / 2;
-      let at = 0, p = 0;
-      steps.current.forEach((el, n) => {
-        if (!el) return;
-        const r = el.getBoundingClientRect();
-        if (r.top <= mid) { at = n; p = Math.min(1, Math.max(0, (mid - r.top) / r.height)); }
-      });
-      setI(at);
-      const st = root.current?.style;
-      if (st) {
-        // One continuous number for the whole story (feature + how far through it), so the phone's motion never jumps
-        // between features: it swings side to side, leans, bobs and breathes as you scroll.
-        const t = at + p, s1 = Math.sin(t * Math.PI), c1 = Math.cos(t * Math.PI);
-        st.setProperty('--p', p.toFixed(3));
-        st.setProperty('--ry', (s1 * 16).toFixed(2) + 'deg');
-        st.setProperty('--rz', (c1 * -4).toFixed(2) + 'deg');
-        st.setProperty('--rx', (Math.sin(t * Math.PI * 2) * 5).toFixed(2) + 'deg');
-        st.setProperty('--ty', (Math.sin(t * Math.PI * 2) * -22).toFixed(1) + 'px');
-        st.setProperty('--tx', (s1 * -18).toFixed(1) + 'px');
-        st.setProperty('--sc', (1 + 0.05 * s1 * s1).toFixed(3));
-      }
+      const el = root.current; if (!el) return;
+      const r = el.getBoundingClientRect(), vh = innerHeight;
+      setI(Math.min(count - 1, Math.max(0, Math.round(-r.top / vh))));
+      // Snap only while the section is on screen, so the rest of the page scrolls freely.
+      html.classList.toggle('lp-snapping', r.top < vh * 0.6 && r.bottom > vh * 0.4);
     };
     const on = () => { if (!raf) raf = requestAnimationFrame(measure); };
     measure();
     addEventListener('scroll', on, { passive: true }); addEventListener('resize', on);
-    return () => { removeEventListener('scroll', on); removeEventListener('resize', on); cancelAnimationFrame(raf); };
-  }, []);
+    return () => { removeEventListener('scroll', on); removeEventListener('resize', on); cancelAnimationFrame(raf); html.classList.remove('lp-snapping'); };
+  }, [count]);
+  const go = (n: number) => { const el = root.current; if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY + n * innerHeight, behavior: 'smooth' }); };
+  return { i, root, go };
+}
+
+/** The stop markers the page snaps to, one per feature. */
+const Marks = () => <>{FEATURES.map((g, n) => <i key={g.key} class="lp-stop" style={{ top: n * 100 + 'svh' } as any} />)}</>;
+
+/** A feature's tabs: icon and name, the current one filled in its colour. */
+function Tabs({ i, go }: { i: number; go: (n: number) => void }) {
+  return (
+    <div class="lp-tabs" role="tablist" aria-label="Features">
+      {FEATURES.map((g, n) => (
+        <button key={g.key} role="tab" aria-selected={n === i} class={n === i ? 'on' : ''} style={{ '--c': g.tone } as any} onClick={() => go(n)}>
+          <Icon name={g.icon} /><span>{g.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The words for one feature. key={i} restarts the entrance each time the feature changes. */
+function Words({ f, n }: { f: Feature; n: number }) {
+  return (
+    <div class="lp-words" key={f.key} style={{ '--c': f.tone } as any} aria-live="polite">
+      <span class="lp-count">{String(n + 1).padStart(2, '0')}<em> / 0{FEATURES.length}</em></span>
+      <h3>{f.title.split(' ').flatMap((w, k) => [k ? ' ' : '', <span key={k} style={{ '--k': k } as any}>{w}</span>])}</h3>
+      <p>{f.line}</p>
+      <b class="lp-fact">{f.fact}</b>
+    </div>
+  );
+}
+
+/** One feature's phone screen: the real screen and its tab bar. */
+const Screen = ({ g }: { g: Feature }) => (
+  <>
+    <img class="lp-scr" src={MEDIA + 'screen-' + g.key + '.webp'} width={390} height={1350} loading="lazy" alt="" />
+    <img class="lp-scr-tabs" src={MEDIA + 'tabs-' + g.key + '.webp'} width={390} height={65} loading="lazy" alt="" />
+  </>
+);
+
+const Pops = ({ g, on }: { g: Feature; on: boolean }) => <>{g.pops.map(([t, sub], k) => (
+  <div key={g.key + k} class={'lp-pop p' + k + (on ? ' on' : '')} style={{ '--c': g.tone } as any}><i /><span><b>{t}</b><span>{sub}</span></span></div>
+))}</>;
+
+/** Option A, Spotlight: tabs and words on the left, one upright phone on the right. Each stop slides the next screen in. */
+function Spotlight() {
+  const { i, root, go } = useStops(FEATURES.length);
   const f = FEATURES[i];
   return (
-    <div class="lp-story" ref={root} style={{ '--tone': f.tone } as any} data-at={f.key}>
-      <div class="lp-story-stage" aria-hidden="true">
-        <div class="lp-story-glow" />
-        <div class="lp-story-rig">
-          <Device class="lp-story-phone">
-            {FEATURES.map((g, n) => (
-              <div key={g.key} class={'lp-story-screen' + (n === i ? ' on' : n < i ? ' past' : '')}>
-                <img class="lp-story-scroll" src={MEDIA + 'screen-' + g.key + '.webp'} width={390} height={1350} loading="lazy" alt="" />
-                <img class="lp-story-tabs" src={MEDIA + 'tabs-' + g.key + '.webp'} width={390} height={65} loading="lazy" alt="" />
-              </div>
-            ))}
-          </Device>
-          {FEATURES.map((g, n) => g.pops.map(([t, sub], k) => (
-            <div key={g.key + k} class={'lp-pop p' + k + (n === i ? ' on' : '')} style={{ '--c': g.tone } as any}>
-              <i /><span><b>{t}</b><span>{sub}</span></span>
-            </div>
-          )))}
+    <div class="lp-stops lp-spot" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
+      <Marks />
+      <div class="lp-pin">
+        <div class="lp-spot-text"><Tabs i={i} go={go} /><Words f={f} n={i} /></div>
+        <div class="lp-spot-stage" aria-hidden="true">
+          <div class="lp-glow" />
+          <div class="lp-spot-rig" key={f.key}>
+            <Device class="lp-spot-phone">
+              {FEATURES.map((g, n) => <div key={g.key} class={'lp-sc' + (n === i ? ' on' : n < i ? ' past' : ' next')}><Screen g={g} /></div>)}
+            </Device>
+          </div>
+          {FEATURES.map((g, n) => <Pops key={g.key} g={g} on={n === i} />)}
         </div>
-        <div class="lp-story-dots">{FEATURES.map((g, n) => <i key={g.key} class={n === i ? 'on' : ''} />)}</div>
-      </div>
-      <div class="lp-story-text">
-        {FEATURES.map((g, n) => (
-          <article key={g.key} ref={el => { steps.current[n] = el; }} class={'lp-story-step' + (n === i ? ' on' : '')} style={{ '--c': g.tone } as any}>
-            <div class="lp-story-card">
-              <span class="lp-story-label"><Icon name={g.icon} />{g.label}<em>{String(n + 1).padStart(2, '0')} / 0{FEATURES.length}</em></span>
-              <h3>{g.title.split(' ').flatMap((w, k) => [k ? ' ' : '', <span key={k} style={{ '--k': k } as any}>{w}</span>])}</h3>
-              <p>{g.line}</p>
-              <b class="lp-story-fact">{g.fact}</b>
-            </div>
-          </article>
-        ))}
       </div>
     </div>
   );
+}
+
+/** Option B, Chapters: each stop is a full colour panel in the feature's colour with a huge number; its phone rises in. */
+function Chapters() {
+  const { i, root, go } = useStops(FEATURES.length);
+  const f = FEATURES[i];
+  return (
+    <div class="lp-stops lp-chap" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length } as any}>
+      <Marks />
+      <div class="lp-pin">
+        <span class="lp-chap-num" key={'n' + i} aria-hidden="true">0{i + 1}</span>
+        <div class="lp-chap-text"><Tabs i={i} go={go} /><Words f={f} n={i} /></div>
+        <div class="lp-chap-stage" aria-hidden="true">
+          {FEATURES.map((g, n) => (
+            <div key={g.key} class={'lp-chap-ph' + (n === i ? ' on' : n < i ? ' past' : ' next')}>
+              <Device class="lp-chap-phone"><Screen g={g} /></Device>
+              <Pops g={g} on={n === i} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Option C, Lineup: all four phones in a row; each stop slides the row so the next one comes to the middle and grows. */
+function Lineup() {
+  const { i, root, go } = useStops(FEATURES.length);
+  const f = FEATURES[i];
+  return (
+    <div class="lp-stops lp-line" ref={root} style={{ '--tone': f.tone, '--n': FEATURES.length, '--i': i } as any}>
+      <Marks />
+      <div class="lp-pin">
+        <div class="lp-glow" />
+        <div class="lp-line-text"><Tabs i={i} go={go} /><Words f={f} n={i} /></div>
+        <div class="lp-line-track" aria-hidden="true">
+          {FEATURES.map((g, n) => (
+            <div key={g.key} class={'lp-line-ph' + (n === i ? ' on' : '')} style={{ '--d': n - i } as any}>
+              <Device class="lp-line-phone"><Screen g={g} /></Device>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Which version of the feature section to show. Chapters by default; ?story=a or ?story=c shows the others while one is picked.
+const STORIES = { a: Spotlight, b: Chapters, c: Lineup } as const;
+function Story() {
+  const k = (typeof location !== 'undefined' && new URLSearchParams(location.search).get('story')) || 'b';
+  const S = STORIES[k as keyof typeof STORIES] ?? Chapters;
+  return <S />;
 }
 
 export function Landing() {
@@ -246,7 +312,7 @@ export function Landing() {
         </section>
 
         <section class="lp-features" aria-labelledby="lp-features-h">
-          <h2 id="lp-features-h" class="lp-h2">One app for the whole semester.</h2>
+          <div class="lp-features-head"><h2 id="lp-features-h" class="lp-h2">One app for the whole semester.</h2></div>
           <Story />
         </section>
 
