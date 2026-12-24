@@ -404,3 +404,26 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .br-face .pin { position: absolute; left: 50%; top: 50%; width: calc(var(--cs) * .05); height: calc(var(--cs) * .05); translate: -50% -50%; border-radius: 50%; background: #c8102e; box-shadow: 0 0 0 3px #1b1514; }
 .br-crack { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #1b1514; stroke-width: .7; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: br-crack .25s ease-out 1.75s forwards; }
 @keyframes br-crack { to { stroke-dashoffset: 0; } }
+
+/* Ink drop (views/intros.tsx InkDrop). The blobs share a "goo" filter so they merge like liquid. */
+.ink { background: #f4efe8; animation: ink-away .5s ease 2.55s both; }
+@keyframes ink-away { to { opacity: 0; } }
+.ink-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ink-goo { fill: #9e1631; }
+.ink-goo > * { transform-box: fill-box; transform-origin: 50% 50%; }
+.ink-drop { animation: ink-fall .6s cubic-bezier(.55, 0, 1, .45) both; }
+@keyframes ink-fall { 0% { transform: translateY(-620px) scale(.8, 1.4); } 85% { transform: translateY(-20px) scale(.85, 1.35); } 100% { transform: translateY(0) scale(1.6, .5); opacity: 0; } }
+.ink-pool { animation: ink-pool .9s cubic-bezier(.2, .9, .3, 1) .58s both; }
+@keyframes ink-pool { 0% { transform: scale(0); } 30% { transform: scale(1.25, .9); } 100% { transform: scale(1); } }
+.ink-sp { animation: ink-sp .75s cubic-bezier(.15, .8, .3, 1) calc(.58s + var(--k) * 8ms) both; }
+@keyframes ink-sp { 0% { transform: translate(0, 0) scale(.4); } 100% { transform: translate(var(--x), var(--y)) scale(1); } }
+.ink-flood { animation: ink-flood .8s cubic-bezier(.6, 0, .3, 1) 1.55s both; }
+@keyframes ink-flood { 0% { transform: scale(0); } 100% { transform: scale(15); } }
+.ink-lines path { fill: none; stroke: #9e1631; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: ink-draw .55s cubic-bezier(.4, 0, .2, 1) calc(.75s + var(--k) * 110ms) forwards; }
+@keyframes ink-draw { to { stroke-dashoffset: 0; } }
+.ink-logo { animation: ink-logo-out .45s cubic-bezier(.5, 0, .75, 0) 2.45s both; }
+.ink .lp-intro-word { animation: ink-word .8s cubic-bezier(.2, .8, .2, 1) 1.95s both; }
+@keyframes ink-word { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
+@keyframes ink-logo-out { to { opacity: 0; transform: translateY(-20px); } }
+@media (max-aspect-ratio: 1/1) { .ink-svg { transform: scale(1.75); } }

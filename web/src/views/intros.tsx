@@ -74,9 +74,41 @@ function BellRings() {
   );
 }
 
+/* Ink drop: one drop of maroon ink falls onto paper and splashes. The ink races outwards, drawing a checkbox, a week,
+   a grade and a line as it goes, then floods the page maroon and settles into the wordmark; the hero is behind it. */
+const SPATTER = Array.from({ length: 12 }, (_, n) => {
+  const a = n * 30 + ((n * 17) % 20), d = 90 + ((n * 41) % 120);
+  return { x: Math.cos(a * Math.PI / 180) * d, y: Math.sin(a * Math.PI / 180) * d * .8, r: 6 + ((n * 7) % 12) };
+});
+const INK_LINES = [
+  'M300 420 h70 v70 h-70 z M312 455 l20 22 l34 -44',                        // a checkbox, ticked
+  'M610 300 h150 v120 h-150 z M610 340 h150 M660 300 v120 M710 300 v120',     // a week
+  'M440 300 l35 -95 l35 95 M452 268 h46',                                     // an A
+  'M330 690 q60 -40 120 0 t120 0 t120 0',                                     // a line underneath
+  'M620 560 l40 -40 l35 30 l60 -70',                                          // a chart going up
+];
+function InkDrop() {
+  return (
+    <div class="lp-intro ink" aria-hidden="true">
+      <svg class="ink-svg" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet">
+        <defs><filter id="ink-goo"><feGaussianBlur stdDeviation="9" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" /></filter></defs>
+        <g class="ink-lines">{INK_LINES.map((d, n) => <path key={n} d={d} pathLength={1} style={{ '--k': n } as any} />)}</g>
+        <g filter="url(#ink-goo)" class="ink-goo">
+          <ellipse class="ink-drop" cx="500" cy="500" rx="20" ry="26" />
+          <circle class="ink-pool" cx="500" cy="500" r="70" />
+          {SPATTER.map((p, n) => <circle key={n} class="ink-sp" cx="500" cy="500" r={p.r} style={{ '--x': p.x + 'px', '--y': p.y + 'px', '--k': n } as any} />)}
+          <circle class="ink-flood" cx="500" cy="500" r="60" />
+        </g>
+      </svg>
+      <Logo cls="lp-intro-logo ink-logo" />
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
   bell: { C: BellRings, ms: 3300, shift: .85 },
+  ink: { C: InkDrop, ms: 3300, shift: 1.05 },
 } as const;
 export type IntroName = keyof typeof INTROS;
