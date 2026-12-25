@@ -110,7 +110,7 @@ export interface GradeHistory { id: number; course_id: string | null; assignment
 
 export interface RecurrenceRule { weekdays: number[]; interval_weeks: number; start_date: string; end_date: string | null;
   /** Repeats on these days of the school's rotating schedule instead of on weekdays, at this time. */
-  cycle_days?: number[]; start_min?: number; len_min?: number;
+  cycle_days?: number[]; /** Every this many times through the schedule. */ interval_cycles?: number; start_min?: number; len_min?: number;
   /** The time zone it was made in, so its time of day stays put. */
   tz?: string }
 

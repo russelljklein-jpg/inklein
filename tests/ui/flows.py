@@ -499,6 +499,26 @@ async def main():
         await expect(cols.nth(i).locator('.ev.own', has_text='Lab block')).to_have_count(want)
     await step('an event repeats on days of the 7-day schedule', seven_day_repeat())
 
+    async def every_other_cycle():
+      await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
+      await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Lab block')
+      await pg.get_by_text('7-day', exact=True).click(); await pg.locator('.daybtn.on').click()
+      await pg.get_by_label('Day 5', exact=True).click(); await pg.locator('.repeat-opts select').first.select_option('2')
+      await expect(pg.locator('.repeat-opts')).to_contain_text('of every other cycle')
+      await pg.locator('.btn.primary', has_text='Add').last.click(); await pg.wait_for_timeout(400)
+      seen = []
+      for _ in range(7):
+        heads, cols = await pg.locator('.cal-dh:not(:first-child)').all_inner_texts(), pg.locator('.cal-col')
+        for i, h in enumerate(heads):
+          n = await cols.nth(i).locator('.ev.own', has_text='Lab block').count()
+          if re.search(r'Day 5$', h): seen.append(n)
+          else: assert n == 0, h
+        await pg.get_by_label('Next week').click(); await pg.wait_for_timeout(250)
+      on = seen[seen.index(1):]
+      assert len(on) >= 3 and all(n == (i + 1) % 2 for i, n in enumerate(on)), seen
+    await step('an event on every other cycle of the 7-day schedule', every_other_cycle())
+
     async def biweekly_invite():
       await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
       await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()

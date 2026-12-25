@@ -28,7 +28,7 @@ type Base = Partial<Session>;
 
 /** The dates a rule lands on. With no end date, a weekly one runs two years. */
 export function ruleDates(rule: RecurrenceRule): string[] {
-  if (rule.cycle_days?.length) return schoolDays.value ? datesOnDays(repeatable(schoolDays.value), rule.cycle_days, rule.start_date, rule.end_date) : [];
+  if (rule.cycle_days?.length) return schoolDays.value ? datesOnDays(repeatable(schoolDays.value), rule.cycle_days, rule.start_date, rule.end_date, { n: rule.interval_cycles ?? 1, from: rule.start_date }) : [];
   return datesOnWeekdays(rule.weekdays, rule.interval_weeks, rule.start_date, rule.end_date ?? addDays(today.value, 730));
 }
 
@@ -87,11 +87,16 @@ export async function followSchoolDays() {
   const all = movedDates(placed, map, Array.from({ length: 10 }, (_, i) => i + 1), t, null);
   const renumbered = Object.keys(map).some(d => d >= t && placed[d] !== map[d]);
   if (!all.leave.length && !renumbered) return;
+  // What was remembered starts partway through; the days already past are the same in both.
+  const before = { ...Object.fromEntries(Object.entries(map).filter(([d]) => d < t)), ...placed };
   moving = true;
   try {
     for (const [id, s] of series) {
       const rule = s.recurrence_rule!, mine = sessions.value.filter(x => x.recurrence_id === id);
-      const { leave, join } = movedDates(placed, map, rule.cycle_days!, rule.start_date > t ? rule.start_date : t, rule.end_date);
+      // Every other cycle counts on from the last one that happened, which no longer moves. Before any has, from the start.
+      const had = mine.map(x => localDate(x.starts_at, z)).filter(d => rule.cycle_days!.includes(before[d])).sort();
+      const every = { n: rule.interval_cycles ?? 1, from: had.filter(d => d < t).pop() ?? (rule.start_date >= t ? rule.start_date : had[0] ?? rule.start_date) };
+      const { leave, join } = movedDates(before, map, rule.cycle_days!, rule.start_date > t ? rule.start_date : t, rule.end_date, every);
       const have = new Set(mine.map(x => localDate(x.starts_at, z)));
       const add = join.filter(d => !have.has(d));
       if (add.length) {
@@ -114,12 +119,14 @@ export async function followSchoolDays() {
 
 export type Repeat = 'off' | 'week' | 'cycle';
 
+const EVERY: Record<number, string> = { 2: 'other', 3: 'third', 4: 'fourth' };
+
 /** Day 1 to Day 7 as buttons, and what that comes to. */
-export function CycleDays({ days, onChange, start, end }: { days: number[]; onChange: (d: number[]) => void; start: string; end: string }) {
+export function CycleDays({ days, every, onChange, start, end }: { days: number[]; every: number; onChange: (d: number[]) => void; start: string; end: string }) {
   const s = schoolDays.value, typed = !fromCalendar.value;
   const [edit, setEdit] = useState(false);
   if (!s || edit) return <CycleSetup on={start} onDone={s ? () => setEdit(false) : undefined} />;
-  const dates = datesOnDays(repeatable(s), days, start, end);
+  const dates = datesOnDays(repeatable(s), days, start, end, { n: every, from: start });
   return (
     <>
       <div class="row" role="group" aria-label="Days of the schedule" style={{ flexWrap: 'wrap' }}>
@@ -127,7 +134,7 @@ export function CycleDays({ days, onChange, start, end }: { days: number[]; onCh
           onClick={() => onChange(days.includes(n) ? days.filter(d => d !== n) : [...days, n].sort((a, b) => a - b))}>{n}</button>)}
       </div>
       <p class="xs faint">{!days.length ? 'Pick at least one day.' : !dates.length ? 'No school days match before it ends.'
-        : `${days.map(n => `Day ${n}`).join(', ')}: ${dates.length} ${dates.length === 1 ? 'time' : 'times'}, starting ${dayLabel(dates[0], today.value).replace(/^To/, 'to')}.`}{' '}
+        : `${days.map(n => `Day ${n}`).join(', ')}${every > 1 ? ` of every ${EVERY[every]} cycle` : ''}: ${dates.length} ${dates.length === 1 ? 'time' : 'times'}, starting ${dayLabel(dates[0], today.value).replace(/^To/, 'to')}.`}{' '}
         {typed ? <button type="button" class="link" onClick={() => setEdit(true)}>Change the schedule</button> : 'The days come from your Google Calendar.'}</p>
     </>
   );

@@ -71,9 +71,23 @@ export function repeatable(s: SchoolDays): Record<string, number> {
 /** The last day of the school year `day` is in. */
 export const schoolYearEnd = (day: string) => `${+day.slice(0, 4) + (day.slice(5, 7) >= '07' ? 1 : 0)}-06-30`;
 
+/** Which time through the schedule each date is in: 0, then 1 once the numbers start over. */
+function cycles(map: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  let c = 0, prev = 0;
+  for (const d of Object.keys(map).sort()) { if (map[d] < prev) c++; prev = map[d]; out[d] = c; }
+  return out;
+}
+
+/** Every `n` times through the schedule. The first of the days on or after `from` is in one that counts. */
+export interface Every { n: number; from: string }
+
 /** Dates from `start` through `end` that fall on one of `days`. */
-export function datesOnDays(map: Record<string, number>, days: number[], start: string, end: string | null): string[] {
-  return Object.keys(map).filter(d => d >= start && (!end || d <= end) && days.includes(map[d])).sort();
+export function datesOnDays(map: Record<string, number>, days: number[], start: string, end: string | null, every: Every = { n: 1, from: start }): string[] {
+  const on = Object.keys(map).filter(d => days.includes(map[d])).sort(), all = on.filter(d => d >= start && (!end || d <= end));
+  if (every.n <= 1) return all;
+  const cycle = cycles(map), first = on.find(d => d >= every.from);
+  return first ? all.filter(d => (cycle[d] - cycle[first]) % every.n === 0) : [];
 }
 
 /** Dates from `start` through `end` on the given weekdays (0 = Sunday), every `everyN` weeks. */
@@ -86,10 +100,10 @@ export function datesOnWeekdays(weekdays: number[], everyN: number, start: strin
 
 /**
  * When the school moves its days (a snow day pushes everything back), which dates something that repeats on `days`
- * leaves and which it joins, from `from` on. Dates past the last one now known are left as they were.
+ * leaves and which it joins, from `from` on. With `every`, both maps must reach back to the date it counts from. Dates past the last one now known are left as they were.
  */
-export function movedDates(before: Record<string, number>, after: Record<string, number>, days: number[], from: string, end: string | null): { leave: string[]; join: string[] } {
+export function movedDates(before: Record<string, number>, after: Record<string, number>, days: number[], from: string, end: string | null, every?: Every): { leave: string[]; join: string[] } {
   const last = Object.keys(after).sort().pop() ?? '';
-  const was = new Set(datesOnDays(before, days, from, end)), is = new Set(datesOnDays(after, days, from, end));
+  const was = new Set(datesOnDays(before, days, from, end, every)), is = new Set(datesOnDays(after, days, from, end, every));
   return { leave: [...was].filter(d => d <= last && !is.has(d)), join: [...is].filter(d => !was.has(d)) };
 }
