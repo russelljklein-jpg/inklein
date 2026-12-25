@@ -10,6 +10,7 @@ import { assignments, categories, courses, docs, grades, history, integrations, 
 import type { Assignment, ClassDoc, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
 import { gradeDates, type GradeDate, type GradeRow } from './gradedates';
+import { pointsFor, pointsInUse } from './gpapoints';
 import { gpaOverYears, gradeIn, guessGradYear, schoolYearEnd } from './gradyear';
 import { dark } from './look';
 import { shade } from '../views/colors';
@@ -469,9 +470,10 @@ export const syncProblem = computed(() => {
 });
 export const displayName = computed(() => profile.value?.display_name?.split(' ')[0] ?? '');
 
-/** Unweighted GPA from each class's letter and its scale's grade points (A = 4.0 …). Null if no class has a letter. */
+/** Unweighted GPA from each class's letter and the student's points for it (A = 4.0 …). Null if no class has a letter. */
 export const gpa = computed<{ value: number; classes: number } | null>(() => {
-  const pts = visibleCourses.value.map(c => courseGrades.value.get(c.id)?.shown.gpa).filter((x): x is number => x != null);
+  const points = pointsInUse(profile.value?.prefs.gpaPoints);
+  const pts = visibleCourses.value.map(c => { const s = courseGrades.value.get(c.id)?.shown; return s && pointsFor(s.letter, points, s.gpa); }).filter((x): x is number => x != null);
   return pts.length ? { value: Math.round((pts.reduce((a, b) => a + b, 0) / pts.length) * 100) / 100, classes: pts.length } : null;
 });
 

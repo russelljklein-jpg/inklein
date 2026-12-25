@@ -1,5 +1,5 @@
 import { canInstall, installOpen } from '../ui/install';
-import { GradYearField } from './gpa';
+import { GpaPoints, GradYearField } from './gpa';
 import { forget } from '../data/offline';
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
@@ -8,6 +8,7 @@ import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, rem
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
 import { courseColor, courseName, courseShort, gradYear, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
+import { pointsInUse } from '../lib/gpapoints';
 import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
 import { PeriodTreeEditor, schoolRowFor, useTreeDraft } from './periods';
 import { DEFAULT_LOOK, headerOf, look, photoFor, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
@@ -436,11 +437,14 @@ function DonePick() {
 
 /** How Inklein behaves, as opposed to how it looks. */
 function General() {
+  const [points, setPoints] = useState(false);
   const pr = profile.value?.prefs;
   return (
     <div class="stack" style={{ gap: 26 }}>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={pr?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
+        <div class="set-row"><div class="grow"><b>GPA points</b><p class="small muted">What each letter counts as. An A- is {pointsInUse(pr?.gpaPoints)['A-']} now.</p></div><button class="btn small" onClick={() => setPoints(true)}>Change</button></div>
+        {points && <GpaPoints onClose={() => setPoints(false)} />}
         <div class="set-row"><div class="grow"><b>Vibration</b><p class="small muted">A light tap on phones when you finish a task, drag or flip a switch.</p></div><Switch label="Vibration" on={pr?.haptics !== false} onChange={v => updatePrefs({ haptics: v })} /></div>
         <div class="set-row"><div class="grow"><b>Ask how long work took</b><p class="small muted">One tap in the Done message, while Inklein is still learning your pace. It makes time estimates fit you.</p></div><Switch label="Ask how long work took" on={pr?.askTime !== false} onChange={v => updatePrefs({ askTime: v })} /></div>
         {canInstall() && <div class="set-row"><div class="grow"><b>Get the app</b><p class="small muted">Inklein on your home screen or Dock, in its own window, opening offline.</p></div><button class="btn small" onClick={() => (installOpen.value = true)}><Icon name="download" />Install</button></div>}
