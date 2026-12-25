@@ -128,13 +128,14 @@ export function Today() {
         {backend.kind === 'mock' && <div class="banner"><div><b>This is a preview</b><span>Made-up classes. Nothing is saved.</span></div></div>}
         <Filters />
         <MissingAll list={all.filter(r => r.a.status !== 'done' && TYPES.missing(r) && passes(r))} />
-        <div class="stagger">
-          <TodayBlock plan={plan} t={t} />
-          {plan.thisWeek.length > 0 && <WeekBlock k="w:this" title="Rest of this week" days={plan.thisWeek} plan={plan} t={t} onSpread={() => setSpread([t, ...plan.thisWeek])} />}
-          <WeekBlock k="w:next" title="Next week" days={plan.nextWeek} plan={plan} t={t} onSpread={() => setSpread(plan.nextWeek)} />
+        <div class={'stagger tcols' + (plan.thisWeek.length ? '' : ' two')}>
+          <div class="tcol c1"><TodayBlock plan={plan} t={t} /></div>
+          {plan.thisWeek.length > 0 && <div class="tcol c2"><WeekBlock k="w:this" title="Rest of this week" days={plan.thisWeek} plan={plan} t={t} onSpread={() => setSpread([t, ...plan.thisWeek])} /></div>}
+          <div class="tcol c3"><WeekBlock k="w:next" title="Next week" days={plan.nextWeek} plan={plan} t={t} onSpread={() => setSpread(plan.nextWeek)} /></div>
+          <div class="tcol c4">
           {plan.later.length > 0 && <ListBlock k="later" title="Later" list={plan.later} t={t} />}
           {plan.noDate.length > 0 && <ListBlock k="nodate" title="No due date" list={plan.noDate} t={t} />}
-          {plan.done.length > 0 && <ListBlock k="done" title="Completed" list={plan.done} t={t} />}
+          {plan.done.length > 0 && <ListBlock k="done" title="Completed" list={plan.done} t={t} />}</div>
         </div>
       </div>
       {spread && <Panel title="Spread out my work" sub="Moves which day you'll work on things. Deadlines stay put." onClose={() => setSpread(null)}><Spread days={spread} /></Panel>}

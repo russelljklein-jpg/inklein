@@ -1,0 +1,114 @@
+/* Filling a wide screen: prototypes behind ?fit=a|b|c in the mock build. Phones are untouched. */
+@media (min-width: 1100px) {
+  html[data-fit] { --gap: clamp(24px, 2.4vw, 44px); }
+  html[data-fit] .page, html[data-fit] .page.narrow, html[data-fit] .hero-in, html[data-fit] .hero-in.narrow { max-width: none; }
+  html[data-fit] .fab { right: var(--page-x); }
+  /* Header: title on the left, what it says about today on the right, so it takes less height. */
+  html[data-fit] .hero-in { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 48px; align-items: end; }
+  html[data-fit] .hero-in > h1, html[data-fit] .hero-in > .sub { grid-column: 1; }
+  html[data-fit] .hero-in > :not(h1, .sub, .hero-close) { grid-column: 2; justify-self: end; text-align: right; }
+  html[data-fit] .hero-in > .summary { grid-row: 1; margin: 0; }
+  html[data-fit] .hero-in > .updated { grid-row: 2; }
+  html[data-fit] .hero-in > .gpa { grid-row: 1 / span 2; }
+  html[data-fit] .gpa-stat { text-align: left; }
+  html[data-fit][data-look="bold"] .hero { padding-top: 18px; padding-bottom: 20px; }
+
+  /* ---------- Today ---------- */
+  html[data-fit] .tcols { display: grid; column-gap: var(--gap); align-items: start; }
+  html[data-fit] .tcols > .tcol { min-width: 0; }
+  html[data-fit] .tcol > :first-child { margin-top: 0; }
+  html[data-fit] .tcol > .week:first-child > .week-head { padding-top: 26px; }
+  /* A: today on the left and it stays put; everything ahead on the right */
+  html[data-fit="a"] .tcols { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: auto auto 1fr; }
+  html[data-fit="a"] .c1 { grid-row: 1 / span 3; position: sticky; top: 70px; }
+  html[data-fit="a"] :is(.c2, .c3, .c4) { grid-column: 2; }
+  html[data-fit="a"] .c2 + .c3 > .week > .week-head { padding-top: 6px; } html[data-fit="a"] .c2 + .c3 > .week { margin-top: 34px; }
+  /* B: three columns side by side */
+  html[data-fit="b"] .tcols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html[data-fit="b"] .tcols.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html[data-fit="b"] .c4 { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--gap); align-items: start; }
+  html[data-fit="b"] .c4 > .week { margin-top: 34px; } html[data-fit="b"] .c4 > .week > .week-head { padding-top: 6px; }
+  /* C: today across the top, then each day of the week is its own column */
+  html[data-fit="c"] .tcols { grid-template-columns: minmax(0, 1fr); }
+  html[data-fit="c"] .day.today > .day-body { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 0 12px; align-items: stretch; }
+  html[data-fit="c"] .c1 .task { grid-template-columns: 28px minmax(0, 1fr) 26px; }
+  html[data-fit="c"] .c1 .t-stats { grid-row: 2; grid-column: 2; justify-content: start; margin-top: 8px; }
+  html[data-fit="c"] .c1 .handle { grid-row: 1; grid-column: 3; }
+  html[data-fit="c"] .tcol > .week { margin-top: 28px; } html[data-fit="c"] .tcol > .week:first-child > .week-head { padding-top: 6px; }
+  html[data-fit="c"] :is(.c2, .c3) .collapse > div:has(> .day) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 14px; align-items: start; }
+  html[data-fit="c"] :is(.c2, .c3) .day-head { flex-wrap: wrap; padding-top: 12px; min-height: 74px; align-content: start; }
+  html[data-fit="c"] :is(.c2, .c3) .day-head :is(.chev, .d2) { display: none; }
+  html[data-fit="c"] :is(.c2, .c3) .day-head .dinfo { flex: 1 1 100%; }
+  html[data-fit="c"] :is(.c2, .c3) .task { grid-template-columns: 26px minmax(0, 1fr) 22px; }
+  html[data-fit="c"] :is(.c2, .c3) .t-stats { display: none; }
+  html[data-fit="c"] .c4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; column-gap: var(--gap); align-items: start; }
+
+  /* ---------- Grades ---------- */
+  /* A: tiles that fill the window */
+  html[data-fit="a"] .class-list { display: flex; flex-wrap: wrap; gap: 14px; min-height: calc(100vh - 340px); }
+  html[data-fit="a"] .page:has(.drive-ask) .class-list { min-height: calc(100vh - 440px); }
+  html[data-fit="a"] .class-row { flex: 1 1 380px; min-height: 190px; grid-template-rows: auto 1fr auto auto; padding: 22px 22px 20px 30px; }
+  html[data-fit="a"] .class-row .cr-name { font: var(--display-weight) 28px/1.05 var(--font-display); letter-spacing: var(--display-tracking); grid-column: 1 / 3; }
+  html[data-fit="a"] .class-row .letter { grid-row: 2 / span 3; grid-column: 2; align-self: end; font-size: 104px; line-height: .8; }
+  html[data-fit="a"] .class-row > svg { grid-row: 1; }
+  html[data-fit="a"] .class-row .cr-sub { grid-row: 3; font-size: 17px; } html[data-fit="a"] .class-row .cr-note { grid-row: 4; font-size: 13px; }
+  /* B: classes on the left, the open one beside them */
+  html[data-fit="b"] .beside { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: var(--gap); align-items: start; }
+  html[data-fit="b"] .beside > :first-child { position: sticky; top: 70px; }
+  html[data-fit="b"] .beside .class-list { grid-template-columns: 1fr; gap: 8px; }
+  html[data-fit="b"] .class-row.on { background: var(--ink); color: var(--bg); } html[data-fit="b"] .class-row.on :is(.cr-sub, .cr-note, .cr-note .bad, .trend, svg) { color: inherit; }
+  html[data-fit="b"] .beside .back { display: none; }
+  html[data-fit="b"] .beside .class-hero { padding-top: 18px; }
+  /* C: one tall column per class, edge to edge */
+  html[data-fit="c"] .page:has(> div > div > .class-list) { padding: 0; }
+  html[data-fit="c"] .class-list { margin: 0; gap: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: max(480px, calc(100vh - 300px)); }
+  html[data-fit="c"] .class-row { border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; padding: 24px 20px 26px; background: var(--c); color: #fff; box-shadow: none; align-items: start; }
+  html[data-fit="c"] .class-row::before { background: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, .28)); }
+  html[data-fit="c"] .class-row > * { position: relative; } html[data-fit="c"] .class-row > svg { display: none; }
+  html[data-fit="c"] .class-row .cr-name { font: var(--display-weight) 30px/1 var(--font-display); letter-spacing: var(--display-tracking); overflow-wrap: anywhere; } html[data-fit="c"] .class-row .sem { color: inherit; }
+  html[data-fit="c"] .class-row .letter { grid-row: 2; grid-column: 1; align-self: end; font-size: clamp(90px, 8vw, 150px); line-height: .85; } html[data-fit="c"] .class-row .letter.none { font-size: 24px; color: inherit; }
+  html[data-fit="c"] .class-row :is(.cr-sub, .cr-note, .cr-note .bad, .trend, .faint) { color: inherit; } html[data-fit="c"] .class-row .cr-sub { font-size: 16px; font-weight: 650; }
+  html[data-fit="c"] .class-row .cr-note { min-height: 40px; align-content: start; }
+  html[data-fit="c"] .page > .disclaim { padding: 0 var(--page-x); }
+
+  html[data-fit="c"][data-mode="dark"] .class-row { background: color-mix(in oklab, var(--c) 62%, #000); }
+
+  /* ---------- a class ---------- */
+  html[data-fit] .cg { display: grid; column-gap: var(--gap); align-items: start; }
+  html[data-fit] .cg > div { min-width: 0; }
+  html[data-fit] .cg > .cg-2 > .section:first-child { margin-top: 16px; }
+  html[data-fit] .cg .grade-hero { grid-template-columns: 1fr; }
+  /* A: where you stand on the left, every grade on the right. B beside the list too. */
+  html[data-fit="a"] .cg, html[data-fit="b"] .cg { grid-template-columns: minmax(340px, 5fr) minmax(0, 8fr); grid-template-rows: auto 1fr; }
+  html[data-fit="a"] .cg-2, html[data-fit="b"] .cg-2 { grid-column: 2; grid-row: 1 / span 2; }
+  html[data-fit="a"] .cg-3, html[data-fit="b"] .cg-3 { grid-column: 1; }
+  /* C: three columns */
+  html[data-fit="c"] .cg { grid-template-columns: minmax(300px, 4fr) minmax(0, 7fr) minmax(300px, 4fr); }
+  html[data-fit="c"] .cg-3 > .section:first-child { margin-top: 16px; }
+
+  /* ---------- Insights ---------- */
+  html[data-fit] .ins { display: grid; column-gap: var(--gap); align-items: start; }
+  html[data-fit] .ins > * { min-width: 0; }
+  html[data-fit] .ins-w { display: grid; gap: 14px; align-items: stretch; }
+  html[data-fit] .ins-w > .card { margin-top: 0 !important; }
+  /* A: chart with what would help beside it */
+  html[data-fit="a"] .ins { grid-template-columns: minmax(0, 5fr) minmax(400px, 3fr); }
+  html[data-fit="a"] .ins .helps { grid-template-columns: 1fr; }
+  html[data-fit="a"] .ins { grid-template-rows: auto 1fr; }
+  html[data-fit="a"] .ins-chart { grid-row: 1 / span 2; position: sticky; top: 40px; }
+  html[data-fit="a"] :is(.ins-help, .ins-work) { grid-column: 2; }
+  html[data-fit="a"] .ins-w .impact { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  html[data-fit="b"] .ins-w { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  html[data-fit="a"] .readout, html[data-fit="b"] .readout { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 28px; } html[data-fit] .readout > b { grid-column: 1 / -1; }
+  /* B: the chart runs the full width */
+  html[data-fit="b"] .ins { grid-template-columns: minmax(0, 1fr); }
+  html[data-fit="b"] .ins .helps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* ---------- Settings: two columns of cards ---------- */
+  html[data-fit] .settings { grid-template-columns: 220px minmax(0, 1fr); gap: var(--gap); }
+  html[data-fit] .settings > div > .stack:not(.card) { display: block; columns: 2; column-gap: var(--gap); }
+  html[data-fit] .settings > div > .stack:not(.card) > * { break-inside: avoid; margin-bottom: 26px; }
+}
+@media (min-width: 1100px) and (max-width: 1499px) {
+  html[data-fit="b"] .beside { grid-template-columns: 300px minmax(0, 1fr); }
+  html[data-fit="b"] .beside .cg { display: block; }
+}

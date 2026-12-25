@@ -13,6 +13,7 @@ async function makeBackend(): Promise<Backend> {
   // The mock backend is only compiled into test builds (VITE_MOCK=1); production builds drop this branch.
   if (import.meta.env.VITE_MOCK === '1') {
     const q = new URLSearchParams(location.search);
+    if ((q.get('fit') ?? '0') !== '0') document.documentElement.dataset.fit = q.get('fit')!;
     const n = q.get('now') ? Date.parse(q.get('now')!) : Date.now();
     if (q.get('now')) pinNow(n);
     const { mockBackend } = await import('./data/mock');

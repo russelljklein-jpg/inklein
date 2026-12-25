@@ -21,8 +21,8 @@ export function Insights() {
   return (
     <div>
       <Hero page="insights" title="Insights" />
-      <div class="page stagger">
-      <section class="section">
+      <div class="page stagger ins">
+      <section class="section ins-chart">
         <div class="section-head"><h2>Grades over time</h2><Seg label="Range" value={span} onChange={setSpan} options={[['term', 'All'], ['30', '30 days']]} /></div>
         {!courses.length ? <Empty title="No grades yet">Each class's grade shows up here after every graded assignment.</Empty> : <>
           <div class="filters" style={{ marginTop: 0, marginBottom: 12 }}>
@@ -77,7 +77,7 @@ function Helps() {
   const top = out.sort((a, b) => b.score - a.score).slice(0, 4);
   if (!top.length) return null;
   return (
-    <section class="section">
+    <section class="section ins-help">
       <div class="section-head"><h2>What would help most</h2></div>
       <div class="helps">
         {top.map(h => (
@@ -117,10 +117,10 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
   const t0 = since ?? firstMs, t1 = Math.max(now.value, t0 + 864e5);
   const vals = [...all.map(p => p.percent!), ...series.flatMap(s => (s.before ? [s.before.percent!] : []))];
   const scale = series.length === 1 || series.every(s => JSON.stringify(s.scale) === JSON.stringify(series[0].scale)) ? series[0].scale : DEFAULT_SCALE;
-  const small = W < 560, L = 52, R = 14, T = 12, B = 26;
-  const flat = gradeScale(vals, scale, T, (small ? 220 : 260) - B);
+  const tall = document.documentElement.dataset.fit && W > 800 ? Math.max(260, Math.min(430, innerHeight - 560)) : 260, small = W < 560, L = 52, R = 14, T = 12, B = 26;
+  const flat = gradeScale(vals, scale, T, (small ? 220 : tall) - B);
   // Very low and normal grades together need more height to keep the letters apart.
-  const H = (small ? 220 : 260) + (flat.bend != null ? 44 : 0);
+  const H = (small ? 220 : tall) + (flat.bend != null ? 44 : 0);
   const { y, ticks, bend } = flat.bend != null ? gradeScale(vals, scale, T, H - B) : flat;
   const x = (ms: number) => L + ((ms - t0) / (t1 - t0)) * (W - L - R);
   // Every moment a grade changed, for snapping.
@@ -197,9 +197,9 @@ function Workload() {
   const busiest = [...days].sort((a, b) => b.l.minutes - a.l.minutes)[0];
   const maxM = Math.max(60, ...days.map(d => Math.max(d.l.minutes, d.l.budget)));
   return (
-    <section class="section">
+    <section class="section ins-work">
       <div class="section-head"><h2>Workload</h2><a class="link plain" href={href('/')}>Open your list</a></div>
-      <div class="impact" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
+      <div class="ins-w"><div class="impact" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
         {weeks.map((w, i) => (
           <div key={w.s} style={{ display: 'grid', gap: 6, padding: 16 }}>
             <span class="label">{i === 0 ? 'Rest of this week' : i === 1 ? 'Next week' : `Week of ${monthDay(w.s)}`}</span>
@@ -215,7 +215,7 @@ function Workload() {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, marginTop: 4 }}>{days.map(x => <span key={x.d} class="xs faint" style={{ textAlign: 'center', fontWeight: x.d === t ? 800 : 500, color: x.d === t ? 'var(--ink)' : undefined }}>{weekdayShort(x.d)[0]}</span>)}</div>
         {busiest.l.minutes > 0 && <p class="small" style={{ marginTop: 12 }}><b>{dayLabel(busiest.d, t, { long: true })}</b> is the fullest day ({busiest.l.label.toLowerCase()}, {mins(busiest.l.minutes)}): {busiest.list.map(r => r.a.title).slice(0, 3).join(', ')}{busiest.list.length > 3 ? ` and ${busiest.list.length - 3} more` : ''}.</p>}
-      </div>
+      </div></div>
     </section>
   );
 }

@@ -31,7 +31,8 @@ export function Grades({ courseId }: { courseId?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const [past, setPast] = useState(false);
   useEffect(() => countUp(root.current), [courseId]);
-  if (courseId) return <div ref={root} class="page"><ClassGrade courseId={courseId} /></div>;
+  const beside = document.documentElement.dataset.fit === 'b' && innerWidth >= 1100;
+  if (courseId && !beside) return <div ref={root} class="page"><ClassGrade courseId={courseId} /></div>;
   const rows = visibleCourses.value;
   const per = currentPeriod.value;
   return (
@@ -57,7 +58,7 @@ export function Grades({ courseId }: { courseId?: string }) {
           <span class="grow"><b>{waitingDocs() === 1 ? 'One PDF or Word file needs' : `${waitingDocs()} PDF or Word files need`} your OK</b><span>Inklein reads your class Docs, Sheets and Slides by itself. Google lets it open PDF and Word files only after you choose them, so choose {waitingDocs() === 1 ? 'this one' : 'these'} once.</span></span>
           <button class="btn primary" onClick={() => chooseDocs()}><Icon name="drive" />Choose files</button>
         </div>}
-        {!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
+        <div class={beside ? 'beside' : ''}><div>{!rows.length ? <div style={{ marginTop: 18 }}><Empty title="No classes yet">Connect Google Classroom in Settings, or add a class yourself.</Empty></div> : (
           <div class="class-list">
             {rows.map(c => {
               const g = courseGrades.value.get(c.id)!;
@@ -68,7 +69,7 @@ export function Grades({ courseId }: { courseId?: string }) {
               const su = setupOf(c.id);
               const work = assignments.value.some(a => a.course_id === c.id);
               return (
-                <a key={c.id} class="class-row" href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id) }}>
+                <a key={c.id} class={'class-row' + (beside && c.id === (courseId ?? rows[0].id) ? ' on' : '')} href={href(`/grades/${c.id}`)} style={{ '--c': courseColor(c.id) }}>
                   <span class="cr-name">{courseName(c)}{c.term && <span class="sem">{c.term.replace('Semester ', 'S')}</span>}</span>
                   <span class={'letter' + (g.shown.letter ? '' : ' none')}>{g.shown.letter ?? (g.shown.percent != null ? pct(g.shown.percent) : '–')}</span>
                   <Icon name="chevron" />
@@ -82,7 +83,7 @@ export function Grades({ courseId }: { courseId?: string }) {
               );
             })}
           </div>
-        )}
+        )}</div>{beside && <div class="beside-in"><ClassGrade courseId={courseId ?? rows[0].id} /></div>}</div>
         {rows.length > 0 && <p class="disclaim">Estimates from Classroom and what you've entered. Your teachers' gradebooks are the official grades.</p>}
       </div>
     </div>
@@ -144,6 +145,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
         <button class="btn ghost" onClick={fixMenu}><Icon name="help" />Something wrong?</button>
       </div>
 
+      <div class="cg"><div class="cg-1">
       <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
         <div class={'big-grade' + (shown.percent == null ? ' none' : '')}>
           <span class={'letter' + (skNow?.letters ? ' two' : '')}>{skNow?.letters ? skNow.letters.slice().reverse().join(' or ') : shown.letter ?? (shown.percent == null ? 'No grade yet' : '–')}</span>
@@ -157,9 +159,11 @@ function ClassGrade({ courseId }: { courseId: string }) {
 
       {g.tree && <PeriodBreakdown g={g} view={vk} onView={setView} onEdit={() => setPolicyOpen(true)} />}
 
+      {!g.skills && g.engine.method !== 'standards' && <Categories r={r} st={rst} color={courseColor(c.id)} title={g.tree ? (vk === 'all' ? 'Whole year' : vNode?.name) : undefined} />}
+      </div><div class="cg-2">
       {g.skills ? <><SkillCards courseId={courseId} onAdd={() => setAdding(true)} /><SkillWork courseId={courseId} /></>
         : g.engine.method === 'standards' ? <KindGroups r={r} color={courseColor(c.id)} />
-        : <Categories r={r} st={rst} color={courseColor(c.id)} title={g.tree ? (vk === 'all' ? 'Whole year' : vNode?.name) : undefined} />}
+        : null}
 
       {!g.skills && <section class="section">
         <div class="section-head"><h2>Every grade{g.tree && <span class="faint"> · {vk === 'all' ? 'whole year' : vNode?.name}</span>}</h2><span class="small muted">{items.filter(i => i.status === 'counted').length} counted</span></div>
@@ -189,6 +193,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
         )}
       </section>}
 
+      </div><div class="cg-3">
       {!g.skills && shown.percent != null && <WhatIf courseId={courseId} />}
       {g.skills && <SkillWhatIf courseId={courseId} />}
 
@@ -198,6 +203,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       </details>}
       <GradeHistory courseId={courseId} />
       <ClassTimesRow courseId={courseId} />
+      </div></div>
       <p class="disclaim">An estimate from Classroom and what you've entered. Your teacher's gradebook is the official grade.</p>
       {policyOpen && <PolicyEditor courseId={courseId} onClose={() => setPolicyOpen(false)} />}
       {adding && (g.skills ? <AddScores courseId={courseId} onClose={() => setAdding(false)} /> : <AddGrade courseId={courseId} onClose={() => setAdding(false)} />)}
