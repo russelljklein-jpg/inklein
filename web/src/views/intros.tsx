@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'preact/hooks';
 /**
  * Opening animations for the home page (views/landing.tsx). `bands` is what visitors see; the others are options being
  * tried, shown with /?intro=<name> (which always plays, even on a second visit). Each one covers the page, plays, then
@@ -263,6 +264,68 @@ function Desk() {
   );
 }
 
+/* Ink bloom: maroon ink blooms through water from the middle of the screen (a WebGL shader: domain-warped noise),
+   fills it, and the wordmark surfaces out of it. The shader's clock is the CSS custom property --t, animated on the
+   canvas, so it pauses and seeks with the rest of the page's animations. */
+const INK_FRAG = `precision highp float;
+uniform vec2 R; uniform float T;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ float v = 0., a = .5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++) { v += a * n(p); p = m * p; a *= .5; } return v; }
+void main(){
+  vec2 p = (gl_FragCoord.xy - .5 * R) / min(R.x, R.y);
+  float t = T, grow = smoothstep(0., 2.1, t);
+  vec2 sp = p * (2.2 - grow * .7);
+  vec2 q = vec2(fbm(sp + vec2(0., t * .35)), fbm(sp + vec2(5.2, 1.3) - t * .3));
+  vec2 r = vec2(fbm(sp + 3.5 * q + vec2(1.7, 9.2) + t * .45), fbm(sp + 3.5 * q + vec2(8.3, 2.8) - t * .4));
+  float f = fbm(sp + 3.2 * r);
+  float rad = pow(grow, .8) * (.75 + .45 * max(R.x, R.y) / min(R.x, R.y));
+  float d = length(p * vec2(1., 1.1)) + (f - .5) * (.55 + grow * .3) + (length(r) - .6) * .35;
+  float ink = smoothstep(rad, rad - .2, d);
+  float veil = smoothstep(rad + .35, rad - .05, d);
+  vec3 paper = vec3(.957, .937, .91), maroon = vec3(.62, .086, .19), deep = vec3(.27, .02, .07), rose = vec3(.86, .32, .40);
+  vec3 c = mix(maroon, deep, smoothstep(.35, .85, f + q.x * .3));
+  c = mix(c, rose, smoothstep(.55, .95, r.y) * .35 * (1. - smoothstep(1.6, 2.4, t)));
+  vec3 col = mix(paper, mix(paper, rose, .25 + f * .2), veil * (1. - ink));
+  col = mix(col, c, ink);
+  col = mix(col, maroon * (.82 + .35 * f), smoothstep(1.9, 2.7, t) * .55);
+  col *= 1. - .25 * smoothstep(.4, 1.4, length(p)) * ink;
+  gl_FragColor = vec4(col, 1.);
+}`;
+function InkBloom() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current!; const gl = cv.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
+    if (!gl) { cv.classList.add('ib-none'); return; }
+    const sh = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const pr = gl.createProgram()!;
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, INK_FRAG)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { cv.classList.add('ib-none'); return; }
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    const uR = gl.getUniformLocation(pr, 'R'), uT = gl.getUniformLocation(pr, 'T');
+    const scale = Math.min(devicePixelRatio || 1, 2) * .6;
+    let raf = 0;
+    const draw = () => {
+      const w = Math.round(cv.clientWidth * scale), hh = Math.round(cv.clientHeight * scale);
+      if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; gl.viewport(0, 0, w, hh); }
+      gl.uniform2f(uR, w, hh); gl.uniform1f(uT, parseFloat(getComputedStyle(cv).getPropertyValue('--t')) || 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <div class="lp-intro ib" aria-hidden="true">
+      <canvas ref={ref} class="ib-cv" />
+      <Logo cls="lp-intro-logo ib-logo" />
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
@@ -274,5 +337,6 @@ export const INTROS = {
   merge: { C: Merge, ms: 3500, shift: 1.3 },
   puzzle: { C: Puzzle, ms: 3600, shift: 1.35 },
   desk: { C: Desk, ms: 3600, shift: 1.35 },
+  bloom: { C: InkBloom, ms: 3500, shift: 1.3 },
 } as const;
 export type IntroName = keyof typeof INTROS;
