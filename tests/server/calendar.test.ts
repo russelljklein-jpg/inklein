@@ -43,6 +43,37 @@ describe('reading calendars', () => {
   });
 });
 
+describe('school days', () => {
+  it('reads "Day 3" labels through the school year, only labels, and not again right away', async () => {
+    await q`update calendars set included = true where user_id = ${U} and calendar_id = 'primary@example.com'`;
+    const day = (date: string, summary: string) => ({ id: 'd' + date, summary, start: { date }, end: { date } });
+    const near = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-14'].map((d, i) => day(d, `Day ${i + 1}`));
+    const far = [day('2027-03-01', 'Day 6'), day('2027-03-02', 'Day 7'), day('2027-03-03', 'Day trip'), day('2027-03-04', 'Birthday')];
+    g.events.set('primary@example.com', [...near, ...far]);
+    const from = new Date('2026-11-30T00:00:00Z'), to = new Date('2026-12-31T00:00:00Z');
+    // The stand-in for Google answers every range with everything, so take the later ones out of the near range's answer.
+    await q`delete from calendar_events where user_id = ${U}`;
+    const deps = g.deps(), real = deps.fetch;
+    let looks = 0;
+    deps.fetch = (async (u: string, i: RequestInit) => {
+      const url = new URL(String(u)), label = url.searchParams.has('q');
+      if (label && !url.searchParams.has('pageToken')) looks++;
+      if (url.pathname.endsWith('/events')) g.events.set('primary@example.com', label ? far : near);
+      return real(u, i);
+    }) as typeof deps.fetch;
+    const titles = async () => (await q`select title from calendar_events where user_id = ${U} and starts_on > '2027-01-01' order by starts_on`).map(r => r.title);
+    await refreshCalendar(sql, U, deps, from, to);
+    expect(await titles()).toEqual(['Day 6', 'Day 7']);
+    await refreshCalendar(sql, U, deps, from, to);
+    expect(looks).toBe(1);
+    // Later, a day the school took away is gone.
+    far.splice(0, 1);
+    await q`update calendar_events set updated_at = updated_at - interval '1 day' where user_id = ${U}`;
+    await refreshCalendar(sql, U, deps, from, to);
+    expect(await titles()).toEqual(['Day 7']);
+  });
+});
+
 describe('study sessions in Google Calendar', () => {
   it('creates its own calendar, adds sessions, and never duplicates them', async () => {
     const [s] = await q`insert into study_sessions (user_id, title, starts_at, ends_at) values (${U}, 'Essay draft', '2026-12-02T20:00:00Z', '2026-12-02T21:00:00Z') returning id`;

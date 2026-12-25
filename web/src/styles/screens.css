@@ -36,6 +36,9 @@ html[data-look="bold"] .pchip { box-shadow: none; }
 html[data-look="bold"] .cal { border-radius: var(--r-sm); box-shadow: none; }
 .cal-dh { position: sticky; top: 0; z-index: 3; padding: 8px 6px; text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-2); background: var(--surface-solid, var(--surface)); border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); }
 .cal-dh b { display: block; font: var(--display-weight) 22px/1.1 var(--font-display); color: var(--ink); }
+.cal-day-n { display: block; margin-top: 2px; font-size: 11px; font-weight: 650; color: var(--ink-3); }
+.repeat-opts, .cycle-setup { grid-template-columns: minmax(0, 1fr); }
+.days-off .input { min-width: 0; padding-left: 8px; padding-right: 6px; }
 .cal-dh.today b { color: var(--accent-text); }
 .cal.one .cal-dh { display: none; }
 .cal-allday { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr)); border-bottom: 1px solid var(--line-2); min-height: 34px; }

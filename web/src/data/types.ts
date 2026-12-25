@@ -40,6 +40,8 @@ export interface Prefs {
   doneStyle?: import('../lib/finish').DoneStyle;
   /** After finishing a task, ask how long it took, to learn time estimates (default on). */
   askTime?: boolean;
+  /** The school's rotating schedule: typed in when the calendar has no "Day 3" labels, and the days repeating events were last placed on. */
+  schoolDays?: { typed?: import('@core/schooldays').TypedSchoolDays; placed?: Record<string, number> };
 }
 
 export interface Course {
@@ -104,7 +106,9 @@ export interface Grade {
 
 export interface GradeHistory { id: number; course_id: string | null; assignment_id: string | null; change: string; old: Partial<Grade> | null; new: Partial<Grade> | null; actor: string; at: string }
 
-export interface RecurrenceRule { weekdays: number[]; interval_weeks: number; start_date: string; end_date: string | null }
+export interface RecurrenceRule { weekdays: number[]; interval_weeks: number; start_date: string; end_date: string | null;
+  /** Repeats on these days of the school's rotating schedule instead of on weekdays, at this time. */
+  cycle_days?: number[]; start_min?: number; len_min?: number }
 
 export interface Session {
   id: string; user_id: string; assignment_id: string | null; title: string | null; starts_at: string; ends_at: string;
