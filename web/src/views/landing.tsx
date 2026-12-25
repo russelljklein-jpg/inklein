@@ -12,7 +12,7 @@ import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
 import { Wordmark } from '../ui/brand';
 import { INTROS, type IntroName } from './intros';
-import { playIntroSound } from '../lib/introSound';
+import { createIntroSound, type IntroSound } from '../lib/introSound';
 import { Icon } from '../ui/icons';
 import { Callout } from '../ui/kit';
 
@@ -271,20 +271,37 @@ function useIntro() {
       return 'slam';   // every time the signed-out home page opens (Russell, 2026-12-25)
     } catch { return null; }
   });
-  const [stage, setStage] = useState<'play' | 'done'>(kind ? 'play' : 'done');
+  // gate: waiting for a tap so the sound can play · load: a moment for the sound files · play · done
+  const [stage, setStage] = useState<'gate' | 'load' | 'play' | 'done'>(kind ? 'load' : 'done');
+  const snd = useRef<IntroSound | null>(null);
+  const start = () => { setStage('load'); snd.current!.ready().then(() => { setStage('play'); snd.current!.play(); }); };
   useEffect(() => {
     if (!kind) return;
     let sound = ''; try { sound = new URLSearchParams(location.search).get('sound') || ''; } catch { /* none */ }
-    playIntroSound(sound ? kind + ':' + sound : kind);
+    snd.current = createIntroSound(sound ? kind + ':' + sound : kind);
+    if (snd.current.canAutoplay()) start(); else setStage('gate');
   }, []);
+  const enter = () => { if (stage !== 'gate') return; snd.current!.unlock(); start(); };
   useEffect(() => {
-    if (stage === 'done' || !kind) return;
+    if (stage !== 'play' || !kind) return;
     const end = () => setStage('done');
     const t = setTimeout(end, INTROS[kind].ms);
     addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
     return () => { clearTimeout(t); removeEventListener('pointerdown', end, true); removeEventListener('keydown', end, true); };
   }, [stage]);
-  return { kind, playing: stage === 'play' };
+  const played = useRef(false); if (stage === 'play') played.current = true;
+  return { kind, stage, enter, playing: stage === 'play', entered: played.current };
+}
+
+/** Before the opening, when the browser needs a tap before it will play sound: the opening's black with the wordmark. */
+function Gate({ stage, onEnter }: { stage: string; onEnter: () => void }) {
+  if (stage !== 'gate' && stage !== 'load') return null;
+  return (
+    <div class={'lp-gate' + (stage === 'gate' ? ' on' : '')} role={stage === 'gate' ? 'button' : undefined} tabIndex={stage === 'gate' ? 0 : -1}
+      aria-label="Enter Inklein" onClick={onEnter} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEnter(); } }}>
+      {stage === 'gate' && <><Wordmark class="lp-gate-word" /><span class="lp-gate-cta">Tap to enter</span></>}
+    </div>
+  );
 }
 
 export function Landing() {
@@ -302,7 +319,8 @@ export function Landing() {
     </div>
   );
   return (
-    <div class={'lp' + (intro.kind ? ' entering intro-' + intro.kind : '')} style={intro.kind ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
+    <div class={'lp' + (intro.kind && intro.entered ? ' entering intro-' + intro.kind : '')} style={intro.kind && intro.entered ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
+      <Gate stage={intro.stage} onEnter={intro.enter} />
       {intro.playing && intro.kind && (() => { const C = INTROS[intro.kind].C; return <C />; })()}
       <header class="lp-top on-hero">
         <a class="lp-brand" href={BASE} aria-label="Inklein home"><Wordmark /></a>
