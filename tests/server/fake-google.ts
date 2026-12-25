@@ -56,7 +56,8 @@ export class FakeGoogle {
     }
     if ((m = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(p))) {
       const cal = decodeURIComponent(m[1]);
-      if (method === 'POST') { const ev = { ...JSON.parse(String(init.body)), id: 'ev' + ++this.seq }; this.events.set(cal, [...(this.events.get(cal) ?? []), ev]); return json(ev); }
+      if (method === 'POST') { const b = JSON.parse(String(init.body)); if (b.id && this.events.get(cal)?.some(e => e.id === b.id)) return json({ error: { message: 'The requested identifier already exists.' } }, 409);
+        const ev = { ...b, id: b.id ?? 'ev' + ++this.seq }; this.events.set(cal, [...(this.events.get(cal) ?? []), ev]); return json(ev); }
       let list = this.events.get(cal) ?? [];
       const pk = url.searchParams.get('privateExtendedProperty');
       if (pk) { const [k, v] = pk.split('='); list = list.filter(e => e.extendedProperties?.private?.[k] === v); }

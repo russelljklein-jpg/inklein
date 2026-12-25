@@ -1,7 +1,7 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle } from './fake-google';
-import { refreshCalendar, pushSessions, APP_CALENDAR } from '../../supabase/functions/_shared/calendar';
+import { refreshCalendar, pushSessions, syncInvites, APP_CALENDAR } from '../../supabase/functions/_shared/calendar';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
@@ -95,5 +95,38 @@ describe('study sessions in Google Calendar', () => {
     const app = encodeURIComponent(g.calendars.find(c => c.summary === APP_CALENDAR)!.id);
     expect(writes.length).toBeGreaterThan(0);
     expect(writes.every(w => w.includes(app))).toBe(true);
+  });
+});
+
+describe('inviting people', () => {
+  const none = { sent: 0, updated: 0, cancelled: 0, failed: 0 };
+  const invites = () => (g.events.get(g.calendars.find(c => c.summary === APP_CALENDAR)!.id) ?? []).filter(e => e.extendedProperties?.private?.inklein === 'invite') as unknown as { id: string; summary: string; recurrence: string[]; attendees: { email: string; responseStatus?: string }[] }[];
+  const rid = '11111111-2222-4333-8444-555555555555';
+  it('sends one invitation for a whole series, once, and keeps guests\' answers when it changes', async () => {
+    const rule = q.json({ weekdays: [1], interval_weeks: 1, start_date: '2026-12-07', end_date: null, tz: 'America/New_York' });
+    for (const d of ['2026-12-07', '2026-12-14', '2026-12-21'])
+      await q`insert into study_sessions (user_id, title, starts_at, ends_at, source, guests, recurrence_id, recurrence_rule) values (${U}, 'Study group', ${d + 'T21:00:00Z'}, ${d + 'T22:00:00Z'}, 'event', ${['b@x.edu', 'a@x.edu']}, ${rid}, ${rule})`;
+    expect(await syncInvites(sql, U, g.deps())).toEqual({ ...none, sent: 1 });
+    expect(invites()).toHaveLength(1);
+    expect(invites()[0].attendees).toEqual([{ email: 'a@x.edu' }, { email: 'b@x.edu' }]);
+    expect(await syncInvites(sql, U, g.deps())).toEqual(none);
+    invites()[0].attendees[0].responseStatus = 'accepted';
+    await q`update study_sessions set title = 'Bio group' where recurrence_id = ${rid}`;
+    expect(await syncInvites(sql, U, g.deps())).toEqual({ ...none, updated: 1 });
+    expect(invites()[0]).toMatchObject({ summary: 'Bio group', attendees: [{ email: 'a@x.edu', responseStatus: 'accepted' }, { email: 'b@x.edu' }] });
+  });
+  it('sending the study plan leaves invitations alone and does not repeat them', async () => {
+    expect(await pushSessions(sql, U, g.deps())).toEqual({ created: 0, updated: 0, deleted: 0 });
+    expect(invites()).toHaveLength(1);
+  });
+  it('cancels when the event is deleted, and stays quiet about one that is over', async () => {
+    await q`delete from study_sessions where recurrence_id = ${rid}`;
+    await q`insert into study_sessions (user_id, title, starts_at, ends_at, source, guests) values (${U}, 'Last month', '2026-11-02T21:00:00Z', '2026-11-02T22:00:00Z', 'event', ${['a@x.edu']})`;
+    expect(await syncInvites(sql, U, g.deps())).toEqual({ ...none, cancelled: 1 });
+    expect(invites()).toHaveLength(0);
+  });
+  it('takes at most 20 people', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => `g${i}@x.edu`);
+    await expect(q`insert into study_sessions (user_id, title, starts_at, ends_at, guests) values (${U}, 'x', '2026-12-02T21:00:00Z', '2026-12-02T22:00:00Z', ${many})`).rejects.toThrow(/check constraint/);
   });
 });

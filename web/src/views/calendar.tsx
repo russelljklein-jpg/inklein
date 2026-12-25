@@ -17,6 +17,8 @@ import { Icon } from '../ui/icons';
 import { Callout, Modal, Panel, Seg, openMenu } from '../ui/kit';
 import { route, setQuery } from '../ui/router';
 import { openAssignment } from './assignment';
+import { MAX_GUESTS, readEmails } from '@core/invites';
+import { Guests } from './guests';
 import { CycleDays, addSeries, followSchoolDays, removeSeries, ruleDates, schoolDays, type Repeat } from './repeat';
 import { FindTimes, Spread, acceptSuggestion, skipSuggestion, spreadPreview, suggestions } from './planning';
 
@@ -219,6 +221,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
     const s = b.ref as Session;
     if (!d.moved) {
       openMenu(e, [
+        ...(s.guests?.length ? [{ heading: true, label: `Invited: ${s.guests.length > 2 ? `${s.guests.length} people` : s.guests.join(', ')}` }] : []),
         { label: 'Edit', icon: 'edit', run: () => onEdit(s) },
         ...(s.assignment_id ? [{ label: 'Open the assignment', icon: 'chevron', run: () => (openAssignment.value = s.assignment_id) }] : []),
         { label: 'Delete', icon: 'trash', danger: true, run: () => removeSession(s.id) }]);
@@ -310,21 +313,27 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
   const [endDate, setEndDate] = useState(() => localDate(+zonedTime(day, 0, z) + 84 * 864e5, z));
   // Editing one occurrence of an existing series: which occurrences the change applies to.
   const [applyTo, setApplyTo] = useState<'this' | 'following' | 'all'>('this');
+  const [guests, setGuests] = useState<string[]>(ed?.guests ?? []);
+  const [guestText, setGuestText] = useState('');
   const cycleEnd = endMode === 'on' ? endDate : schoolYearEnd(day);
   const rule: RecurrenceRule | null = repeat === 'week' ? { weekdays, interval_weeks: Number(everyN) || 1, start_date: day, end_date: endMode === 'on' ? endDate : null }
     : repeat === 'cycle' ? { weekdays: [], interval_weeks: 1, cycle_days: cycleDays, start_date: day, end_date: cycleEnd } : null;
   const ready = !rule || ruleDates(rule).length > 0;
+  const typo = !!guestText.trim() && !readEmails(guestText).emails.length;
   const save = async () => {
+    // An address still in the box counts too.
+    const all = [...new Set([...guests, ...readEmails(guestText).emails])].slice(0, MAX_GUESTS);
     const startMin = +time.slice(0, 2) * 60 + +time.slice(3, 5);
     const st = zonedTime(day, startMin, z);
-    const row = { assignment_id: kind === 'study' ? (aid || null) : null, title: kind === 'event' ? (title.trim() || 'Event') : (aid ? null : (title.trim() || 'Study')), starts_at: st.toISOString(), ends_at: new Date(+st + Number(len) * 6e4).toISOString(), source: kind === 'event' ? 'event' as const : 'student' as const };
+    const row = { assignment_id: kind === 'study' ? (aid || null) : null, title: kind === 'event' ? (title.trim() || 'Event') : (aid ? null : (title.trim() || 'Study')), starts_at: st.toISOString(), ends_at: new Date(+st + Number(len) * 6e4).toISOString(), source: kind === 'event' ? 'event' as const : 'student' as const, guests: all.length ? all : null };
     if (ed) {
       if (ed.recurrence_id && applyTo !== 'this') {
         // The new occurrences go in before the old ones come out, so a lost connection can't lose the series.
         const was = ed.recurrence_rule, from = applyTo === 'following' ? day : was?.start_date ?? day;
         const rule: RecurrenceRule = { ...(was ?? { weekdays: [0], interval_weeks: 1, end_date: null }), start_date: from };
         if (!ruleDates(rule).length) { toast('No days match before this series ends.'); return; }
-        if (await addSeries(row, rule, startMin, Number(len))) await removeSeries(ed.recurrence_id, applyTo === 'following' ? ed.starts_at : undefined);
+        if (applyTo === 'all') { if (!await addSeries(row, rule, startMin, Number(len), ed.recurrence_id)) return; }
+        else if (await addSeries(row, rule, startMin, Number(len))) await removeSeries(ed.recurrence_id, ed.starts_at);
       } else if (ed.recurrence_id) {
         // Just this one occurrence: detach it from the series so the series itself is untouched.
         await updateSession(ed.id, { ...row, recurrence_id: null, recurrence_rule: null });
@@ -347,7 +356,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
     onClose();
   };
   return (
-    <Modal title={ed ? 'Edit' : 'New'} onClose={onClose} foot={<>{ed && <button class="btn ghost danger" onClick={del}>Delete</button>}<span class="grow" /><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={!ready} onClick={save}>{ed ? 'Save' : 'Add'}</button></>}>
+    <Modal title={ed ? 'Edit' : 'New'} onClose={onClose} foot={<>{ed && <button class="btn ghost danger" onClick={del}>Delete</button>}<span class="grow" /><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={!ready || typo} onClick={save}>{ed ? 'Save' : guests.length ? 'Add and invite' : 'Add'}</button></>}>
       <Seg label="Kind" value={kind} onChange={v => setKind(v)} options={[['study', 'Study time'], ['event', 'Event']]} />
       {kind === 'study' ? <label class="field"><span>Work on</span>
         <select class="input" value={aid} onChange={e => { const v = (e.target as HTMLSelectElement).value; setAid(v); const x = open.find(o => o.id === v); if (x?.est_minutes && !ed) setLen(String(Math.min(90, x.est_minutes))); }}>
@@ -362,7 +371,8 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
       </div>
       {kind === 'study' && a?.due_at && <p class="xs faint">Due {dayLabel(dueDayOf(a)!, today.value)} at {clock(a.due_at, z)}. {mins(a.est_minutes ?? 30)} estimated.</p>}
       {!ed && <div class="field"><span>Repeat</span>
-        <Seg label="Repeat" value={repeat} onChange={v => setRepeat(v)} options={[['off', 'Off'], ['week', 'Weekly'], ['cycle', `${schoolDays.value?.length ?? 7}-day schedule`]]} /></div>}
+        <Seg label="Repeat" value={repeat === 'week' && everyN === '2' ? 'two' : repeat} onChange={v => { setRepeat(v === 'two' ? 'week' : v); if (v === 'two') setEveryN('2'); else if (v === 'week') setEveryN('1'); }}
+          options={[['off', 'Off'], ['week', 'Weekly'], ['two', 'Biweekly'], ['cycle', `${schoolDays.value?.length ?? 7}-day`]]} /></div>}
       {!ed && repeat !== 'off' && (
         <div class="stack repeat-opts" style={{ gap: 10 }}>
           {repeat === 'cycle' && <CycleDays days={cycleDays} onChange={setCycleDays} start={day} end={cycleEnd} />}
@@ -382,9 +392,10 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
               </select></label>
             {endMode === 'on' && <label class="field" style={{ width: 150 }}><span>End date</span><input class="input" type="date" value={endDate} onInput={e => setEndDate((e.target as HTMLInputElement).value)} /></label>}
           </div>}
-          {repeat === 'week' && <p class="xs faint">{weekdays.length ? recurrencePreview(weekdays, Number(everyN) || 1) : 'Pick at least one day.'}</p>}
+          {repeat === 'week' && <p class="xs faint">{weekdays.length ? recurrencePreview(weekdays, Number(everyN) || 1, ruleDates(rule!)[0]) : 'Pick at least one day.'}</p>}
         </div>
       )}
+      <Guests list={guests} onChange={setGuests} text={guestText} onText={setGuestText} />
       {ed?.recurrence_id && (
         <label class="field"><span>Apply to</span>
           <select class="input" value={applyTo} onChange={e => setApplyTo((e.target as HTMLSelectElement).value as never)}>
@@ -400,7 +411,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
 const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function recurrencePreview(weekdays: number[], everyN: number): string {
+function recurrencePreview(weekdays: number[], everyN: number, first?: string): string {
   const days = weekdays.map(d => WEEKDAY_NAMES[d]).join(', ');
-  return `Every ${everyN > 1 ? `${everyN} weeks` : 'week'} on ${days}.`;
+  return `Every ${everyN > 1 ? `${everyN} weeks` : 'week'} on ${days}${first ? `, starting ${dayLabel(first, today.value).replace(/^To/, 'to')}` : ''}.`;
 }

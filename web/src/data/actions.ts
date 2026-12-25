@@ -379,22 +379,37 @@ export async function setCalendarIncluded(calendarId: string, included: boolean)
 // Study sessions
 // ---------------------------------------------------------------------------
 
+let inviting = 0;
+/** Have Google Calendar email guests about what changed. A removal waits until its Undo is gone. */
+export function sendInvites(wait = 300) {
+  clearTimeout(inviting);
+  inviting = window.setTimeout(async () => {
+    try {
+      const r = await backend.fn<{ sent: number; updated: number; cancelled: number; failed: number }>('calendar', '/invites');
+      if (r.failed) toast('Google Calendar couldn\'t send an invitation. Check the email addresses.', { tone: 'error' });
+      else if (r.sent) toast('Invitation sent');
+      else if (r.updated || r.cancelled) toast('Guests notified');
+    } catch (e) { fail(e); }
+  }, wait);
+}
+const hasGuests = (...s: (Partial<Session> | undefined)[]) => s.some(x => x?.guests?.length);
+
 export async function addSession(s: Partial<Session>) {
-  try { const row = await backend.insert<Session>('study_sessions', s); put(sessions, row); backend.track('session.created'); return row; }
+  try { const row = await backend.insert<Session>('study_sessions', s); put(sessions, row); backend.track('session.created'); if (hasGuests(row)) sendInvites(); return row; }
   catch (e) { fail(e); return null; }
 }
 export async function moveSession(id: string, starts_at: string, ends_at: string) {
   const prev = sessions.value.find(s => s.id === id);
   if (!prev) return;
   put(sessions, { ...prev, starts_at, ends_at });
-  try { put(sessions, await backend.update<Session>('study_sessions', { id }, { starts_at, ends_at })); }
+  try { put(sessions, await backend.update<Session>('study_sessions', { id }, { starts_at, ends_at })); if (hasGuests(prev)) sendInvites(2500); }
   catch (e) { put(sessions, prev); fail(e); }
 }
 export async function updateSession(id: string, patch: Partial<Session>) {
   const prev = sessions.value.find(s => s.id === id);
   if (!prev) return;
   put(sessions, { ...prev, ...patch });
-  try { put(sessions, await backend.update<Session>('study_sessions', { id }, patch)); }
+  try { put(sessions, await backend.update<Session>('study_sessions', { id }, patch)); if (hasGuests(prev, patch)) sendInvites(); }
   catch (e) { put(sessions, prev); fail(e); }
 }
 export async function removeSession(id: string) {
@@ -402,6 +417,7 @@ export async function removeSession(id: string) {
   drop(sessions, id);
   try {
     await backend.remove('study_sessions', { id });
+    if (hasGuests(prev)) sendInvites(7500);
     if (prev) toast(prev.source === 'event' ? 'Event removed' : 'Study time removed', { action: { label: 'Undo', run: () => { const { id: _i, created_at: _c, updated_at: _u, gcal_event_id: _g, gcal_synced_at: _gs, ...rest } = prev; addSession(rest); } } });
   } catch (e) { if (prev) put(sessions, prev); fail(e); }
 }

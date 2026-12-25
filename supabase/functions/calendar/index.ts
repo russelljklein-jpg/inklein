@@ -1,8 +1,9 @@
 // POST /calendar/push     copy planned study sessions to the "Inklein study plan" Google calendar
+// POST /calendar/invites  email guests about events that are new, changed or cancelled (Google sends the emails)
 // POST /calendar/refresh  {from?, to?} re-read the chosen calendars for a range
 import { serve, requireUser, json, body, HttpError } from '../_shared/http.ts';
 import { defaultDeps } from '../_shared/google.ts';
-import { pushSessions, refreshCalendar } from '../_shared/calendar.ts';
+import { pushSessions, refreshCalendar, syncInvites } from '../_shared/calendar.ts';
 
 serve('calendar', async (req, sql, path) => {
   const user = await requireUser(req, sql);
@@ -10,6 +11,7 @@ serve('calendar', async (req, sql, path) => {
   if (!i || i.status === 'disconnected') throw new HttpError(409, 'Connect Google Calendar first.');
   const d = defaultDeps();
   if (path === '/push') { const r = await pushSessions(sql, user.id, d); await sql`insert into app_events (user_id, name) values (${user.id}, 'calendar.push')`; return json(r); }
+  if (path === '/invites') return json(await syncInvites(sql, user.id, d));
   if (path === '/refresh') {
     const b = await body<{ from?: string; to?: string }>(req);
     const from = b.from ? new Date(b.from) : new Date(Date.now() - 7 * 864e5), to = b.to ? new Date(b.to) : new Date(Date.now() + 35 * 864e5);

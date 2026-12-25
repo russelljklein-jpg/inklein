@@ -166,6 +166,12 @@ export function supabaseBackend(url: string, anonKey: string): Backend {
       const { error } = await q;
       if (error) throw new BackendError(friendly(error), error.code);
     },
+    async removeMany(table: Table, ids) {
+      for (let i = 0; i < ids.length; i += 100) {
+        const { error } = await sb.from(table).delete().in('id', ids.slice(i, i + 100));
+        if (error) throw new BackendError(friendly(error), error.code);
+      }
+    },
     async removeWhere(table: Table, match, extra) {
       let q = sb.from(table).delete();
       for (const [k, v] of Object.entries(match)) q = q.eq(k, v);

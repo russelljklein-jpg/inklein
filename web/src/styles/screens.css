@@ -37,6 +37,10 @@ html[data-look="bold"] .cal { border-radius: var(--r-sm); box-shadow: none; }
 .cal-dh { position: sticky; top: 0; z-index: 3; padding: 8px 6px; text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-2); background: var(--surface-solid, var(--surface)); border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); }
 .cal-dh b { display: block; font: var(--display-weight) 22px/1.1 var(--font-display); color: var(--ink); }
 .cal-day-n { display: block; margin-top: 2px; font-size: 11px; font-weight: 650; color: var(--ink-3); }
+.guests { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.guest { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 4px 4px 4px 10px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.guest button { flex: none; display: grid; place-items: center; width: 24px; height: 24px; color: var(--ink-3); }
+.guest button svg { width: 14px; height: 14px; }
 .repeat-opts, .cycle-setup { grid-template-columns: minmax(0, 1fr); }
 .days-off .input { min-width: 0; padding-left: 8px; padding-right: 6px; }
 .cal-dh.today b { color: var(--accent-text); }
