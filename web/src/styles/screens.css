@@ -195,7 +195,7 @@ html[data-look="bold"] .set-h { font-size: 30px; }
 .swatch.small { width: 24px; height: 24px; }
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 /* header style: two small headers to pick from */
-.head-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0 24px; }
+.head-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .head-pick { display: grid; gap: 3px; align-content: start; padding: 8px 8px 12px; border-radius: var(--r); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); text-align: left; }
 .head-pick[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--accent); }
 .head-pick > b { padding: 6px 6px 0; } .head-pick > small { padding: 0 6px; color: var(--ink-2); font-size: 12.5px; line-height: 1.35; }
