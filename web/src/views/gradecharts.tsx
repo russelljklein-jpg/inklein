@@ -1,9 +1,11 @@
 /** Grades over time: every class's trend at a glance, or one class with each assignment that moved it. */
+import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { grades, now, skillScores, tz } from '../data/store';
 import { courseColor, courseGrades, courseShort, courseTimeline, type GradePoint, today, visibleCourses } from '../lib/derive';
 import { dayLabel, localDate, monthDay, pct } from '../lib/format';
 import { DEFAULT_SCALE } from '@core/grades';
+import { gradeScale } from '../lib/gradescale';
 import { levelOf, SKILL_SYSTEMS } from '@core/skills';
 import { Icon } from '../ui/icons';
 
@@ -32,14 +34,27 @@ function scoreOf(p: GradePoint, courseId: string): number | null {
   return g?.points_earned != null && Number(g.points_possible) > 0 ? (Number(g.points_earned) / Number(g.points_possible)) * 100 : null;
 }
 
-/** A curve through every point that never rises above or dips below the grades it joins. */
+/** How steep the curve is at each point: flat at every peak and dip, so it never swings past the grades it joins. */
+function slopes(p: [number, number][]) {
+  const n = p.length, d = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0] || 1));
+  return p.map((_, i) => (i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+}
+/** A smooth curve through every point. */
 export function smooth(p: [number, number][]) {
   if (p.length < 2) return p.length ? `M${p[0]}` : '';
-  const n = p.length, d = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0] || 1));
-  const m = p.map((_, i) => (i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+  const m = slopes(p);
   let out = `M${p[0]}`;
-  for (let i = 0; i < n - 1; i++) { const h = (p[i + 1][0] - p[i][0]) / 3; out += `C${p[i][0] + h},${p[i][1] + m[i] * h} ${p[i + 1][0] - h},${p[i + 1][1] - m[i + 1] * h} ${p[i + 1]}`; }
+  for (let i = 0; i < p.length - 1; i++) { const h = (p[i + 1][0] - p[i][0]) / 3; out += `C${p[i][0] + h},${p[i][1] + m[i] * h} ${p[i + 1][0] - h},${p[i + 1][1] - m[i + 1] * h} ${p[i + 1]}`; }
   return out;
+}
+/** Where that curve is at one x. Null before it starts. */
+export function curveAt(p: [number, number][], x: number): number | null {
+  if (!p.length || x < p[0][0] - 0.01) return null;
+  const i = p.findIndex(q => q[0] >= x);
+  if (i < 0) return p[p.length - 1][1];
+  if (i === 0) return p[0][1];
+  const m = slopes(p), [x0, y0] = p[i - 1], [x1, y1] = p[i], h = x1 - x0, t = (x - x0) / h;
+  return (2 * t ** 3 - 3 * t ** 2 + 1) * y0 + (t ** 3 - 2 * t ** 2 + t) * h * m[i - 1] + (-2 * t ** 3 + 3 * t ** 2) * y1 + (t ** 3 - t ** 2) * h * m[i];
 }
 
 function Move({ v }: { v: number }) {
@@ -68,7 +83,7 @@ export function GradesOverTime({ ids, since }: { ids: string[]; since: number | 
   const [on, setOn] = useState<string | null>(null);
   if (!list.length) return <p class="small muted">No grades in this range.</p>;
   const s = list.find(x => x.id === on);
-  if (!s) return <Trends list={list} since={since} open={setOn} />;
+  if (!s) return <Together list={list} since={since} open={setOn} />;
   return (
     <div class="card pad gchart gc" style={{ '--c': courseColor(s.id) }}>
       <OneClass key={s.id} s={s} since={since} />
@@ -84,34 +99,72 @@ export function GradesOverTime({ ids, since }: { ids: string[]; since: number | 
 const STEADY = 0.5;
 const way = (s: Series) => (s.move >= STEADY ? 'up' : s.move <= -STEADY ? 'down' : 'flat');
 
-/** Every class in one list: where its grade is and which way it's going. */
-function Trends({ list, since, open }: { list: Series[]; since: number | null; open: (id: string) => void }) {
+/** Every class on one chart, over the letter each grade falls in. Move along it to read a day; a name opens its class. */
+function Together({ list, since, open }: { list: Series[]; since: number | null; open: (id: string) => void }) {
+  const { box, W } = useWidth(800), [at, setAt] = useState<number | null>(null), [hot, setHot] = useState<string | null>(null);
+  const phone = W < 560, L = 34, R = phone ? 10 : 262, T = 8, B = 28, H0 = phone ? 300 : Math.max(360, list.length * 36 + T + B);
+  const t0 = rangeStart(list, since), t1 = Math.max(now.value, t0 + 864e5);
+  const vals = list.flatMap(s => [...(s.before ? [s.before] : []), ...s.pts].map(p => p.percent!));
+  const same = list.every(s => JSON.stringify(s.scale) === JSON.stringify(list[0].scale)), scale = same ? list[0].scale : DEFAULT_SCALE;
+  // One very low grade makes the chart taller rather than squeezing every letter together.
+  const flat = gradeScale(vals, scale, T, H0 - B), H = H0 + (flat.bend != null ? 60 : 0), bottom = H - B;
+  const { y, lo, hi } = flat.bend != null ? gradeScale(vals, scale, T, bottom) : flat;
+  const x = (m: number) => L + ((m - t0) / (t1 - t0)) * (W - L - R - 5);
+  const cuts = [...scale].sort((a, b) => b.min - a.min);
+  const bands = cuts.map((c, i) => ({ letter: c.letter, from: Math.max(lo, c.min), to: Math.min(hi, cuts[i - 1]?.min ?? Infinity), i })).filter(b => b.to > b.from);
+  const lines = list.map(s => { const pts = curve(s, t0, t1, x, y); return { s, pts, d: smooth(pts), split: s.known > t0 ? x(Math.min(s.known, t1)) : 0 }; });
+  const events = [...new Set(list.flatMap(s => s.pts.map(ms)))].sort((a, b) => a - b);
+  // Names sit by the end of their lines, in the same order, and never touch.
+  const gap = 36, names = list.map(s => ({ s, y: y(s.last.percent!) }));
+  names.forEach((n, i) => { n.y = Math.max(n.y, i ? names[i - 1].y + gap : T + gap / 2); });
+  for (let i = names.length - 1, end = bottom - gap / 2; i >= 0; i--, end -= gap) names[i].y = Math.min(names[i].y, end);
+  const day = at ?? t1, then = (s: Series) => (at == null ? s.last : [...(s.before ? [s.before] : []), ...s.pts].filter(p => p === s.before || ms(p) <= at + 1000).pop());
+  const near = (e: PointerEvent) => {
+    const vx = e.clientX - (e.currentTarget as Element).getBoundingClientRect().left;
+    if (vx > W - R + 6) return;
+    const m = Math.max(t0, Math.min(t1, t0 + ((vx - L) / (W - L - R - 5)) * (t1 - t0)));
+    const best = events.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a), t1);
+    setAt(best === t1 ? null : best);
+  };
+  const key = (e: KeyboardEvent) => {
+    const k = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (!k) return;
+    e.preventDefault();
+    const i = (at == null ? events.length : events.indexOf(at)) + k;
+    setAt(events[Math.max(0, i)] ?? null);
+  };
+  const name = (s: Series, style: object) => { const p = then(s); return (
+    <button key={s.id} class={'gc-name gc-tag' + (hot === s.id ? ' on' : '')} style={{ ...style, '--c': courseColor(s.id) }} onClick={() => open(s.id)} onPointerEnter={e => { if (e.pointerType === 'mouse') setHot(s.id); }} onPointerLeave={() => setHot(null)} onFocus={() => setHot(s.id)} onBlur={() => setHot(null)}
+      aria-label={`${courseShort(s.c)}, ${p?.letter ?? 'no grade yet'} ${p ? pct(p.percent) : ''}. Open its chart.`}>
+      <span class="dot" /><span class="grow">{courseShort(s.c)}</span>{at == null && !phone && <Way s={s} />}<b>{p?.letter ?? '–'}</b>{!phone && <small>{p ? pct(p.percent) : ''}</small>}</button>); };
   const n = (w: string) => list.filter(s => way(s) === w).length;
   const sum = ([['up', 'rising'], ['flat', 'steady'], ['down', 'falling']] as const).filter(([w]) => n(w));
   return (
     <div class="card pad gchart">
-      <div class="gc-sum">{sum.map(([w, word]) => <span key={w} class={'gc-move ' + w}><b>{n(w)}</b> {word}</span>)}<span class="grow" /><small style={{ whiteSpace: 'nowrap' }}>{since ? 'Last 30 days' : 'Since your first grade'}</small></div>
-      <div class="gc-rows">{list.map(s => <Trend key={s.id} s={s} since={since} open={() => open(s.id)} />)}</div>
+      <div class="gc-sum">{sum.map(([w, word]) => <span key={w} class={'gc-move ' + w}><b>{n(w)}</b> {word}</span>)}<span class="grow" /><small>{at == null ? 'Today' : dayLabel(localDate(day, tz.value), today.value)}</small></div>
+      <div ref={box} class="gc-all" style={{ height: H }} onPointerLeave={() => setAt(null)}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Every class's grade over time. Use arrow keys to move between days." aria-valuetext={`${dayLabel(localDate(day, tz.value), today.value)}: ${list.map(s => `${courseShort(s.c)} ${then(s)?.letter ?? 'none'}`).join(', ')}`}
+          onPointerDown={near} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>
+          <defs>{lines.map(l => <Fragment key={l.s.id}><clipPath id={'gc-p-' + l.s.id}><rect x="0" y="0" width={l.split} height={H} /></clipPath><clipPath id={'gc-n-' + l.s.id}><rect x={l.split} y="0" width={Math.max(0, W - l.split)} height={H} /></clipPath></Fragment>)}</defs>
+          {bands.map(b => { const top = y(b.to), h = y(b.from) - top; return <g key={b.letter} class={'gc-band' + (b.i % 2 ? '' : ' alt')}><rect x={L} y={top} width={W - L - R} height={h} />{h >= 12 && <text x={L - 9} y={top + h / 2 + 4} text-anchor="end">{b.letter}</text>}</g>; })}
+          {at != null && <line class="gc-day" x1={x(at)} x2={x(at)} y1={T} y2={bottom} />}
+          {[...lines].sort((a, b) => Number(a.s.id === hot) - Number(b.s.id === hot)).map(({ s, pts, d }) => { const cy = curveAt(pts, x(day)); return (
+            <g key={s.id} class={'gc-one' + (hot && hot !== s.id ? ' off' : hot ? ' on' : '')} style={{ '--c': courseColor(s.id) }}>
+              <path class="gc-line past" d={d} clip-path={`url(#gc-p-${s.id})`} /><path class="gc-line" d={d} clip-path={`url(#gc-n-${s.id})`} />
+              {cy != null && <circle class="gc-pt" cx={x(day)} cy={cy} r={5} />}
+            </g>); })}
+          {!phone && names.map(({ s, y: ny }) => <path key={s.id} class={'gc-lead' + (hot === s.id ? ' on' : '')} style={{ '--c': courseColor(s.id) }} d={`M${W - R + 5},${y(s.last.percent!)}L${W - R + 20},${ny}`} />)}
+          <text class="axis" x={L} y={H - 6}>{monthDay(localDate(t0, tz.value))}</text><text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
+        </svg>
+        {!phone && names.map(m => name(m.s, { position: 'absolute', top: m.y - 16, left: W - R + 22, width: R - 22 }))}
+      </div>
+      {phone && <div class="gc-names">{list.map(s => name(s, {}))}</div>}
+      {list.some(s => s.past.size > 0) && <p class="chart-key"><i class="gc-key past" />Worked out later from dates</p>}
     </div>
   );
 }
-function Trend({ s, since, open }: { s: Series; since: number | null; open: () => void }) {
-  // Each line fills its row from the class's own first grade, so a new class is as easy to read as an old one.
-  const t0 = s.before ? since! : ms(s.pts[0]), t1 = Math.max(now.value, t0 + 1);
-  const { box, W } = useWidth(300), H = 46;
-  const vals = [...(s.before ? [s.before] : []), ...s.pts].map(p => p.percent!), top = Math.max(...vals), low = Math.min(...vals), pad = Math.max(1, (8 - (top - low)) / 2);
-  const x = (m: number) => 2 + ((m - t0) / (t1 - t0)) * (W - 9), y = (v: number) => 6 + ((top + pad - v) / (top - low + 2 * pad)) * (H - 12);
-  const pts = curve(s, t0, t1, x, y), d = smooth(pts), w = way(s), id = 'gc-t-' + s.id;
-  return (
-    <button class="gc-row" style={{ '--c': courseColor(s.id) }} onClick={open} aria-label={`${courseShort(s.c)}, ${s.last.letter ?? ''} ${pct(s.last.percent)}, ${w === 'up' ? 'rising' : w === 'down' ? 'falling' : 'steady'}. Open its chart.`}>
-      <span class="gc-who"><span class="dot" /><b>{courseShort(s.c)}</b></span>
-      <div ref={box} class="gc-spark"><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true"><defs><Fade id={id} /></defs>
-        <path d={`${d}V${H}H${pts[0][0]}Z`} fill={`url(#${id})`} /><path class="gc-line" d={d} /><circle class="gc-pt" cx={x(t1)} cy={y(s.last.percent!)} r={4.5} /></svg></div>
-      <span class={'gc-move ' + w}>{w === 'flat' ? 'Steady' : `${w === 'up' ? '▲' : '▼'} ${Math.abs(s.move).toFixed(1)}`}</span>
-      <span class="gc-at"><b>{s.last.letter}</b><small>{pct(s.last.percent)}</small></span>
-      <Icon name="chevron" />
-    </button>
-  );
+function Way({ s }: { s: Series }) {
+  const w = way(s);
+  return w === 'flat' ? null : <span class={'gc-move ' + w}>{w === 'up' ? '▲' : '▼'} {Math.abs(s.move).toFixed(1)}</span>;
 }
 
 function OneClass({ s, since }: { s: Series; since: number | null }) {
