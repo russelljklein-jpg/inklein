@@ -379,6 +379,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
   // Repeat (new events/study times only; editing a series occurrence asks "apply to" instead, below).
   const [repeat, setRepeat] = useState<Repeat>('off');
   const [cycleDays, setCycleDays] = useState<number[]>(() => [schoolDays.value?.days[localDate(st0, z)] ?? 1]);
+  const [everyCycle, setEveryCycle] = useState('1');
   const [weekdays, setWeekdays] = useState<number[]>(() => [new Date(day + 'T00:00:00Z').getUTCDay()]);
   const [everyN, setEveryN] = useState('1');
   const [endMode, setEndMode] = useState<'never' | 'on'>('never');
@@ -389,7 +390,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
   const [guestText, setGuestText] = useState('');
   const cycleEnd = endMode === 'on' ? endDate : schoolYearEnd(day);
   const rule: RecurrenceRule | null = repeat === 'week' ? { weekdays, interval_weeks: Number(everyN) || 1, start_date: day, end_date: endMode === 'on' ? endDate : null }
-    : repeat === 'cycle' ? { weekdays: [], interval_weeks: 1, cycle_days: cycleDays, start_date: day, end_date: cycleEnd } : null;
+    : repeat === 'cycle' ? { weekdays: [], interval_weeks: 1, cycle_days: cycleDays, interval_cycles: Number(everyCycle) || 1, start_date: day, end_date: cycleEnd } : null;
   const ready = !rule || ruleDates(rule).length > 0;
   const typo = !!guestText.trim() && !readEmails(guestText).emails.length;
   const save = async () => {
@@ -447,7 +448,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
           options={[['off', 'Off'], ['week', 'Weekly'], ['two', 'Biweekly'], ['cycle', `${schoolDays.value?.length ?? 7}-day`]]} /></div>}
       {!ed && repeat !== 'off' && (
         <div class="stack repeat-opts" style={{ gap: 10 }}>
-          {repeat === 'cycle' && <CycleDays days={cycleDays} onChange={setCycleDays} start={day} end={cycleEnd} />}
+          {repeat === 'cycle' && <CycleDays days={cycleDays} every={Number(everyCycle) || 1} onChange={setCycleDays} start={day} end={cycleEnd} />}
           {repeat === 'week' && <div class="row" role="group" aria-label="Days of the week">
             {WEEKDAY_LETTERS.map((w, i) => <button type="button" key={i} class={'daybtn' + (weekdays.includes(i) ? ' on' : '')} aria-pressed={weekdays.includes(i)}
               onClick={() => setWeekdays(weekdays.includes(i) ? weekdays.filter(d => d !== i) : [...weekdays, i].sort())}>{w}</button>)}
@@ -457,6 +458,11 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
               <select class="input" value={everyN} onChange={e => setEveryN((e.target as HTMLSelectElement).value)}>
                 <option value="1">Week</option><option value="2">2 weeks</option><option value="3">3 weeks</option>
                 <option value="4">4 weeks</option>
+              </select></label>}
+            {repeat === 'cycle' && <label class="field" style={{ width: 150 }}><span>Every</span>
+              <select class="input" value={everyCycle} onChange={e => setEveryCycle((e.target as HTMLSelectElement).value)}>
+                <option value="1">Cycle</option><option value="2">Other cycle</option><option value="3">Third cycle</option>
+                <option value="4">Fourth cycle</option>
               </select></label>}
             <label class="field grow" style={{ minWidth: 140 }}><span>Ends</span>
               <select class="input" value={endMode} onChange={e => setEndMode((e.target as HTMLSelectElement).value as never)}>
