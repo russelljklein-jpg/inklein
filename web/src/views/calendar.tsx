@@ -50,6 +50,47 @@ export function CalendarView() {
   const defaultStart = () => +zonedTime(day, Math.max(16 * 60, day === t ? Math.ceil(localMinutes(now.value, z) / 30) * 30 : 16 * 60), z);
   const live = liveAssignments.value;
 
+  const opt = new URLSearchParams(location.search).get('cal');
+  if (opt === 'a' || opt === 'b' || opt === 'c') {
+    const from = days.indexOf(day);
+    const phoneDays = opt === 'a' ? [day] : opt === 'b' || opt === 'c' ? Array.from({ length: 3 }, (_, i) => addDays(day, i)) : days;
+    const shown = wide ? days : phoneDays;
+    const step = wide || opt === 'a' ? 7 : 3;
+    const go = (n: number) => setQuery({ week: addDays(wide ? start : day, n), day: addDays(wide ? start : day, n) });
+    const range = opt !== 'a' && !wide ? `${monthDay(shown[0])} – ${monthDay(shown[2])}` : `${monthDay(start)} – ${monthDay(days[6])}`;
+    const act = (id: 'spread' | 'times', icon: 'spread' | 'clock', text: string) => <button class={'ce-act' + (tool === id ? ' on' : '')} aria-label={text} onClick={() => setTool(tool === id ? null : id)}><Icon name={icon} /><span>{text}</span></button>;
+    const acts = <>{act('spread', 'spread', 'Spread out my work')}{act('times', 'clock', 'Find study times')}{cal?.status === 'connected' && <button class="ce-act" aria-label="Send to Google Calendar" onClick={pushPlanToCalendar}><Icon name="sync" /><span>Send to Google</span></button>}</>;
+    const bar = <div class="ce-bar">
+      <button class="iconbtn" aria-label="Back" onClick={() => go(-step)}><Icon name="back" /></button>
+      <h1>{range}</h1>
+      <button class="iconbtn" aria-label="Forward" onClick={() => go(step)}><Icon name="chevron" /></button>
+      <span class="grow" />
+      {(opt !== 'b' || !wide) && acts}
+      <button class="ce-new" onClick={() => setNewAt({ start: defaultStart() })}><Icon name="plus" /><span>New</span></button>
+    </div>;
+    const grid = <WeekGrid days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />;
+    return (
+      <div class={`ce ce-${opt} ${wide ? 'wide' : 'phone'}`} data-from={from}>
+        {bar}
+        {!wide && opt === 'a' && <div class="daterow">{days.map(d => {
+          const cols = [...new Set(live.filter(a => a.status !== 'done' && dueDayOf(a) === d).map(a => courseColor(a.course_id)))].slice(0, 4);
+          return <button key={d} class={d === t ? 'today' : ''} aria-pressed={d === day} onClick={() => setQuery({ day: d, week: weekStart(d) })}><span class="wd">{weekdayShort(d)[0]}</span><span class="dn">{+d.slice(8)}</span><span class="dots">{cols.map(c => <i key={c} style={{ '--c': c }} />)}</span></button>; })}</div>}
+        <div class="ce-body">
+          {grid}
+          {wide && opt === 'b' && <aside class="ce-side">
+            <h2>Due this week</h2>
+            {days.map(d => { const due = live.filter(a => dueDayOf(a) === d && a.status !== 'done').sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0)); return due.length > 0 && <section key={d} class={d === t ? 'today' : ''}>
+              <h3>{d === t ? 'Today' : weekdayLong(d)}</h3>{due.map(a => <div key={a.id} class="ce-due"><DueChip a={a} /></div>)}</section>; })}
+            <p class="ce-donecount">{live.filter(a => a.status === 'done' && days.includes(dueDayOf(a) ?? '')).length} done this week</p>
+            <div class="ce-tools">{acts}</div>
+          </aside>}
+        </div>
+        {tool && <Panel title={tool === 'spread' ? 'Spread out my work' : 'Find study times'} sub="" onClose={() => setTool(null)}>{tool === 'spread' ? <Spread days={days} /> : <FindTimes />}</Panel>}
+        {newAt && <NewBlock at={newAt} onClose={() => setNewAt(null)} />}
+      </div>
+    );
+  }
+
   const nav = (
     <div class="cal-nav">
       <button class="iconbtn" aria-label="Previous week" onClick={() => setQuery({ week: addDays(start, -7), day: addDays(start, -7) })}><Icon name="back" /></button>
@@ -135,7 +176,7 @@ function DueChip({ a }: { a: Assignment }) {
   return (
     <span class={'due-chip' + (done ? ' done' : '')} style={{ '--c': courseColor(a.course_id) }}>
       <button class="mini-check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Not done' : 'Done'}: ${a.title}`} onClick={() => setDone(a, !done)}><Icon name="check" /></button>
-      <button class="dc-t" onClick={() => (openAssignment.value = a.id)} title={`${a.title}${t ? ', due ' + t : ''}`}>{a.title}{t && !/^11:59/.test(t) && <small> {t}</small>}</button>
+      <button class="dc-t" onClick={() => (openAssignment.value = a.id)} title={`${a.title}${t ? ', due ' + t : ''}`}>{a.title}{t && !/^11:59/.test(t) && <small> {t}</small>}<em>{courseShort(courseById.value.get(a.course_id ?? ''))}</em></button>
     </span>
   );
 }
