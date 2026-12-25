@@ -104,6 +104,33 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
 .help .ii svg, .insight .ii svg { width: 16px; height: 16px; }
 .insight { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 14px 16px; align-items: start; }
 
+.ins-work .section-head { flex-wrap: wrap; align-items: center; }
+.ins-work .section-head .link { font-size: var(--t-sm); }
+.ins-work .impact .row { align-items: flex-start; }
+.help .stat { flex: none; }
+.help .stat small { font-size: 10.5px; color: var(--ink-3); }
+/* A wide window: the chart on the left, what would help and the workload beside it. Headings line up at the top, cards at the bottom. */
+@media (min-width: 1100px) {
+  .ins-page .page, .ins-page .hero-in { max-width: none; }
+  html[data-look="bold"] .ins-page .hero { padding-top: 18px; padding-bottom: 20px; }
+  .ins { display: grid; grid-template-columns: minmax(0, 5fr) minmax(400px, 3fr); grid-template-rows: auto 1fr; column-gap: clamp(26px, 2.4vw, 44px); }
+  .ins > * { min-width: 0; }
+  .ins > .ins-chart { grid-row: 1 / span 2; }
+  .ins > :not(.ins-chart) { grid-column: 2; }
+  .ins .section-head { min-height: 50px; align-items: center; }
+  .ins .helps { grid-template-columns: minmax(0, 1fr); }
+  .ins-chart, .ins-chart .gchart { display: flex; flex-direction: column; }
+  .ins-chart .gchart { flex: 1; }
+  /* The chart's card is as tall as the column beside it: the chart grows into it, for every class or one. */
+  .ins-chart .gc { display: grid; }
+  .ins-chart .gc-all { flex: 1 0 auto; }
+  .ins-chart .gc-main { display: flex; flex-direction: column; }
+  .ins-chart .gc-plot { position: relative; flex: 1 0 290px; }
+  .ins-chart :is(.gc-plot, .gc-all) > svg { position: absolute; inset: 0; }
+  .ins .impact { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .shell:has(.ins-page) .fab { right: var(--page-x); }
+}
+
 /* ---------- settings ---------- */
 .settings { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 30px; align-items: start; margin-top: 18px; }
 .settings nav { position: sticky; top: 76px; display: grid; gap: 2px; }

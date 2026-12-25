@@ -1,26 +1,28 @@
 /** Insights: what would help most, how grades moved, and where the workload bunches up. Real grades only. */
 import { useState } from 'preact/hooks';
 import { now } from '../data/store';
-import { courseColor, courseGrades, courseShort, courseTimeline, today, visibleCourses } from '../lib/derive';
-import { dayLoad, daysLoad, rows } from '../lib/work';
+import { courseColor, courseGrades, courseShort, courseTimeline, skillInfo, today, visibleCourses } from '../lib/derive';
+import { dayLoad, daysLoad, rows, type Row } from '../lib/work';
 import { Hero, Meter } from '../ui/bits';
 import { addDays, dayLabel, mins, monthDay, pct, weekdayShort } from '../lib/format';
 import { weekStart } from '@core/dates';
 import { pctText } from '@core/priority';
 import { Icon } from '../ui/icons';
-import { Empty, Seg } from '../ui/kit';
+import { Empty, Panel, Seg } from '../ui/kit';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
 import { GradesOverTime } from './gradecharts';
+import { Spread } from './planning';
+import { needLine } from './today';
 
 export function Insights() {
   const courses = visibleCourses.value.filter(c => courseTimeline(c.id).length > 0);
   const [span, setSpan] = useState<'term' | '30'>('term');
   return (
-    <div>
+    <div class="ins-page">
       <Hero page="insights" title="Insights" />
-      <div class="page stagger">
-      <section class="section">
+      <div class="page stagger ins">
+      <section class="section ins-chart">
         <div class="section-head"><h2>Grades over time</h2><Seg label="Range" value={span} onChange={setSpan} options={[['term', 'All'], ['30', '30 days']]} /></div>
         {!courses.length ? <Empty title="No grades yet">Each class's grade shows up here after every graded assignment.</Empty> : <GradesOverTime ids={courses.map(c => c.id)} since={span === '30' ? now.value - 30 * 864e5 : null} />}
       </section>
@@ -31,8 +33,18 @@ export function Insights() {
   );
 }
 
-interface Help { key: string; score: number; icon: string; tone: string; title: string; sub: string; to: string; open?: string }
-/** At most four things that would move a grade the most, from real numbers only. */
+/** Kinds of work that carry a grade even when the class doesn't say how much each one counts. */
+const BIG: Record<string, number> = { test: .12, project: .1, essay: .1, quiz: .05 };
+/** The upcoming work that moves grades the most in the next two weeks, heaviest first. */
+function bigAhead(t: string): Row[] {
+  const weight = (r: Row) => r.worth ?? (r.a.course_id && r.a.counts_for_grade ? BIG[r.a.kind ?? ''] ?? 0 : 0);
+  return rows.value.filter(r => r.a.status !== 'done' && !r.missing && !r.overdue && r.due && r.due >= t && r.due <= addDays(t, 14) && weight(r) >= 0.05)
+    .sort((x, y) => weight(y) - weight(x) || (x.dueMs ?? 0) - (y.dueMs ?? 0));
+}
+
+interface Help { key: string; score: number; icon: string; tone: string; title: string; sub: string; to: string; open?: string; worth?: number | null }
+/** At most four things that would move a grade the most, from real numbers only: missing work first, then the upcoming
+ *  work that counts most. The hints about cutoffs and weak categories only fill in when nothing big is coming up. */
 function Helps() {
   const out: Help[] = [];
   const t = today.value;
@@ -60,22 +72,24 @@ function Helps() {
         sub: `${Math.round(weak.share! * 100)}% of the grade. Every 5 points here adds ${(weak.share! * 5).toFixed(1)} to the class.` });
     }
   }
-  const soon = rows.value.filter(x => x.a.status !== 'done' && x.due && x.due >= t && x.due <= addDays(t, 10) && (x.worth ?? 0) >= 0.05).sort((x, y) => (y.worth ?? 0) - (x.worth ?? 0)).slice(0, 2);
-  for (const x of soon) {
-    const c = visibleCourses.value.find(k => k.id === x.a.course_id);
-    out.push({ key: 'b' + x.a.id, score: 40 + (x.worth ?? 0) * 100, icon: 'flag', tone: 'var(--accent)', to: href('/'), open: x.a.id,
-      title: `${x.a.title}, ${dayLabel(x.due!, t)}`, sub: `About ${pctText(x.worth!)} of your ${c ? courseShort(c) : ''} grade.` });
-  }
-  const top = out.sort((a, b) => b.score - a.score).slice(0, 4);
+  const ahead = bigAhead(t);
+  const missing = out.filter(h => h.icon === 'alert').sort((a, b) => b.score - a.score).slice(0, ahead.length ? 1 : 4);
+  const big = ahead.slice(0, 4 - missing.length).map((x): Help => {
+    const c = visibleCourses.value.find(k => k.id === x.a.course_id), sk = skillInfo(x.a);
+    return { key: 'b' + x.a.id, score: 0, icon: 'flag', tone: courseColor(x.a.course_id), to: href('/'), open: x.a.id, worth: x.worth, title: x.a.title,
+      sub: [`${c ? `${courseShort(c)}, due` : 'Due'} ${dayLabel(x.due!, t)}.`, sk?.standards.length ? `Scores ${sk.standards.join(' and ')}.` : needLine(x)].filter(Boolean).join(' ') };
+  });
+  const top = ahead.length ? [...missing, ...big] : out.sort((a, b) => b.score - a.score).slice(0, 4);
   if (!top.length) return null;
   return (
-    <section class="section">
+    <section class="section ins-help">
       <div class="section-head"><h2>What would help most</h2></div>
       <div class="helps">
         {top.map(h => (
           <a key={h.key} class="card help" href={h.to} onClick={h.open ? (e => { e.preventDefault(); openAssignment.value = h.open!; }) : undefined}>
             <span class="ii" style={{ color: h.tone }}><Icon name={h.icon} /></span>
             <span class="grow"><b>{h.title}</b><small>{h.sub}</small></span>
+            {h.worth != null && <span class="stat"><b>{pctText(h.worth)}</b><small>of grade</small></span>}
             <Icon name="chevron" />
           </a>
         ))}
@@ -95,19 +109,28 @@ function Workload() {
   const days = Array.from({ length: 14 }, (_, i) => addDays(t, i)).map(d => { const list = open.filter(r => r.day === d); return { d, list, l: dayLoad(list, d) }; });
   const busiest = [...days].sort((a, b) => b.l.minutes - a.l.minutes)[0];
   const maxM = Math.max(60, ...days.map(d => Math.max(d.l.minutes, d.l.budget)));
+  const [balance, setBalance] = useState<'this' | 'next' | null>(null);
+  const from = (s: string) => Array.from({ length: 7 }, (_, i) => addDays(s, i)).filter(d => d >= t);
+  const thisDays = from(start), canThis = thisDays.length > 1;   // on the week's last day there's nowhere left to move things
   return (
-    <section class="section">
-      <div class="section-head"><h2>Workload</h2><a class="link plain" href={href('/')}>Open your list</a></div>
+    <section class="section ins-work">
+      <div class="section-head"><h2>Workload</h2><a class="link plain" href={href('/')}>Open your list</a><button class="spread-btn" onClick={() => setBalance(canThis ? 'this' : 'next')}><Icon name="spread" />Balance my week</button></div>
+      {balance && <Panel title="Balance my week" sub="Moves which day you'll work on things. Deadlines stay put." onClose={() => setBalance(null)}>
+        <div class="stack" style={{ gap: 14 }}>
+          {canThis && <Seg label="Week" value={balance} onChange={setBalance} options={[['this', 'This week'], ['next', 'Next week']]} />}
+          <Spread key={balance} days={balance === 'this' ? thisDays : from(addDays(start, 7))} />
+        </div>
+      </Panel>}
       <div class="impact" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
         {weeks.map((w, i) => (
-          <div key={w.s} style={{ display: 'grid', gap: 6, padding: 16 }}>
+          <div key={w.s} style={{ display: 'grid', gap: 6, padding: 16, alignContent: 'start' }}>
             <span class="label">{i === 0 ? 'Rest of this week' : i === 1 ? 'Next week' : `Week of ${monthDay(w.s)}`}</span>
             <b>{w.l.label}</b>
             <span class="row small muted" style={{ gap: 8 }}><Meter level={w.l.level} large />{w.list.length ? <>{w.list.length} to do, about {mins(w.l.minutes)}{w.big ? `, ${w.big} big` : ''}</> : 'Nothing planned yet'}</span>
           </div>
         ))}
       </div>
-      <div class="card pad" style={{ marginTop: 12 }}>
+      <div class="card pad ins-days" style={{ marginTop: 12 }}>
         <div class="label" style={{ marginBottom: 10 }}>Next two weeks</div>
         <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, alignItems: 'end', height: 110 }}>
           {days.map((x, i) => <div key={x.d} title={`${dayLabel(x.d, t)}: ${x.l.label}, ${mins(x.l.minutes)}`} style={{ height: `${Math.max(3, (x.l.minutes / maxM) * 100)}%`, borderRadius: 'min(4px, var(--radius))', background: x.l.level === 4 ? 'var(--bad)' : x.l.level === 3 ? 'var(--warn)' : 'var(--ink-2)', opacity: x.l.minutes ? 1 : .25, transformOrigin: 'bottom', animation: `grow .6s ${i * 30}ms var(--spring) both` }} />)}
