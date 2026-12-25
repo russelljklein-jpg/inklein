@@ -1,9 +1,9 @@
-/** First run: about you, connect Google (required: Inklein sets itself up from it), watch the import land, then a short tour. */
+/** First run: about you, connect Google (required: Inklein sets itself up from it), watch the import land, then Today's tutorial (every page has its own). */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateCourse, updateProfile } from '../data/actions';
 import { backend, courses, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
-import { skippedPrefs, startTutorial } from './tour';
+import { skippedPrefs, startTour } from './tour';
 import { courseColor, courseName, gradYear, liveAssignments, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
@@ -31,7 +31,7 @@ export function Onboarding() {
     go('/');
     await saved;
     backend.track('onboarding.done', { tour });
-    if (tour) setTimeout(() => startTutorial(), 900);
+    if (tour) setTimeout(() => startTour('today'), 900);
   };
   const err = q.get('error'), missed = (q.get('service') ?? '').split(',').filter(Boolean);
   return (
