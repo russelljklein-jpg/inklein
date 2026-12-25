@@ -1,5 +1,7 @@
 # Inklein
 
+**[inklein.app](https://inklein.app/)** · [About](https://inklein.app/about) · [Free GPA calculator](https://inklein.app/gpa-calculator)
+
 Assignments, grades and your week in one place, for students. Inklein imports work and grades from Google Classroom, shows exactly how every grade is calculated, keeps official deadlines separate from your own plan, and helps you spread work across the week.
 
 - **Dashboard**: today and this week at a glance.
