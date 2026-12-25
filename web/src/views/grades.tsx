@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, suggestCategory, updateAssignment, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, skillScores, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
-import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
+import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, itemsInPeriod, simulateGrade, simulateSkills, whatIfPeriods, type WhatIfGrade, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
@@ -175,8 +175,8 @@ function ClassGrade({ courseId }: { courseId: string }) {
         )}
       </section>}
 
-      {!g.skills && shown.percent != null && <WhatIf courseId={courseId} />}
-      {g.skills && <SkillWhatIf courseId={courseId} />}
+      {!g.skills && (shown.percent != null || (g.tree && g.hasGrades)) && <WhatIf key={courseId} courseId={courseId} />}
+      {g.skills && <SkillWhatIf key={courseId} courseId={courseId} />}
 
       {!g.skills && <details class="calc">
         <summary><Icon name="chevron" />Show the math</summary>
@@ -326,34 +326,67 @@ export function Breakdown({ r }: { r: Result }) {
   );
 }
 
+/** The kind of grading period a class has, for asking about it: quarter, semester, trimester. */
+const periodWord = (names: string[]) => ['quarter', 'semester', 'trimester'].find(w => names.some(n => n.toLowerCase().startsWith(w))) ?? 'grading period';
+
+/** Asks which quarter or semester a what-if score counts in, starting on the current one. Nothing in a whole-year class. */
+function WhatIfPeriod({ periods, value, onPick }: { periods: ReturnType<typeof whatIfPeriods>; value: string | null; onPick: (key: string) => void }) {
+  if (!periods || !value) return null;
+  const { options, current } = periods;
+  const ask = `Which ${periodWord(options.map(o => o.name))} does it count in?`;
+  return (
+    <div class="field wi-period"><span>{ask}</span>
+      {options.length <= 4
+        ? <Seg label={ask} value={value} onChange={onPick} options={options.map(o => [o.key, o.name])} />
+        : <select class="input" aria-label={ask} value={value} onChange={e => onPick((e.target as HTMLSelectElement).value)}>
+            {options.map(o => <option key={o.key} value={o.key}>{o.name}{o.key === current ? ' (now)' : ''}</option>)}
+          </select>}
+    </div>
+  );
+}
+
+/** What the grade would be, at the level the class shows, then the quarter or year around it. */
+function WhatIfResult({ sim }: { sim: WhatIfGrade }) {
+  const { main, also } = sim, was = main.before.percent;
+  const diff = was != null && main.percent != null ? main.percent - was : null;
+  return <>
+    {main.name ? `${main.name} grade` : 'Grade'} would be <b class="num">{main.letter ?? '–'} {pct(main.percent, 2)}</b>
+    {diff != null && diff !== 0 && <span class={'trend ' + (diff > 0 ? 'up' : 'down')}> {diff > 0 ? '▲' : '▼'} {Math.abs(diff).toFixed(2)}</span>}
+    {also.length > 0 && <small class="wi-also">{also.map(l => <span key={l.name}>{l.name} <b class="num">{l.letter ?? ''} {pct(l.percent, 2)}</b></span>)}</small>}
+  </>;
+}
+
 /** Try a score on one thing at a time: a real assignment that isn't graded yet, or one you make up. Nothing is saved. */
 function WhatIf({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId)!;
-  const pending = g.result.items.filter(i => i.state === 'ungraded' && (i.possible ?? 0) > 0);
   const cats = g.engine.categories.filter(c => !c.isExtraCredit);
   const usesCats = g.engine.method === 'weighted' || g.engine.method === 'standards';
   const mainCat = cats.find(c => /test|summative|major/i.test(c.name))?.id ?? cats[0]?.id ?? '';
-  const [mode, setMode] = useState<'real' | 'made'>(pending.length ? 'real' : 'made');
-  const [pick, setPick] = useState(pending[0]?.id ?? '');
+  const [at, setAt] = useState<string | null>(null);
+  const [mode, setMode] = useState<'real' | 'made'>('real');
+  const [pick, setPick] = useState('');
   const [cat, setCat] = useState(mainCat);
   const [poss, setPoss] = useState(outOfFor(courseId) ?? 100);
   const [score, setScore] = useState<number | null>(null);
   if (g.engine.method === 'manual') return null;
 
-  const made = mode === 'made';
-  const it = made ? null : pending.find(p => p.id === pick) ?? null;
+  const periods = whatIfPeriods(g);
+  const key = periods ? periods.options.find(o => o.key === at)?.key ?? periods.current : g.tree?.focus ?? null;
+  // The work due in that period, and work with no date to say which one it's in.
+  const pending = itemsInPeriod(g, key, true).filter(i => i.state === 'ungraded' && (i.possible ?? 0) > 0);
+  const made = mode === 'made' || !pending.length;
+  const it = made ? null : pending.find(p => p.id === pick) ?? pending[0];
   const max = made ? poss : (it?.possible ?? 100);
-  // A made-up score is dated today, so in a class with grading periods it lands in the current one.
   const items: Item[] = score == null ? g.items
-    : made ? [...g.items, { id: 'x', title: 'Made-up', categoryId: (usesCats ? cat : null) || null, date: today.value, state: 'graded', earned: score, possible: poss, hypothetical: true }]
-    : g.items.map(i => (i.id === pick ? { ...i, state: 'graded' as const, earned: score, hypothetical: true } : i));
-  const sim = score != null ? g.simulate(items) : null;
-  const base = g.shown;
-  // "What keeps your letter" is worked out where the work lands: the current grading period in a class that has them.
-  const keepLetter = g.tree ? g.result.letter : base.letter;
+    : it ? g.items.map(i => (i.id === it.id ? { ...i, state: 'graded' as const, earned: score, hypothetical: true } : i))
+    : [...g.items, { id: 'x', title: 'Made-up', categoryId: (usesCats ? cat : null) || null, date: today.value, state: 'graded', earned: score, possible: poss, hypothetical: true }];
+  const sim = score != null ? simulateGrade(g, items, [it?.id ?? 'x'], key) : null;
+  // "What keeps your letter" is worked out where the work lands: the picked grading period in a class that has them.
+  const scope = itemsInPeriod(g, key);
+  const keepLetter = key ? calculate(g.engine, scope).letter : g.shown.letter;
   const keep = keepLetter ? g.engine.scale.find(s => s.letter === keepLetter) : null;
-  const where = g.tree && g.tree.focus ? findNode(g.tree.res.year, g.tree.focus)?.name : null;
-  const need = keep && (it || made) ? scoreNeeded(g.engine, it ? g.scope.filter(x => x.id !== it.id) : g.scope, keep.min, { categoryId: it ? it.categoryId : (usesCats ? cat : null) || null, possible: max }) : null;
+  const where = periods?.options.find(o => o.key === key)?.name ?? (g.tree && key ? findNode(g.tree.res.year, key)?.name : null);
+  const need = keep ? scoreNeeded(g.engine, it ? scope.filter(x => x.id !== it.id) : scope, keep.min, { categoryId: it ? it.categoryId : (usesCats ? cat : null) || null, possible: max }) : null;
   const set = (n: number | null) => setScore(n == null || Number.isNaN(n) ? null : Math.max(0, Math.min(max * 1.5, n)));
   const catName = (id: string) => cats.find(c => c.id === id)?.name ?? '';
 
@@ -361,10 +394,11 @@ function WhatIf({ courseId }: { courseId: string }) {
     <section class="section whatif">
       <div class="section-head"><h2>What if</h2></div>
       <div class="card pad stack">
+        <WhatIfPeriod periods={periods} value={key} onPick={k => { setAt(k); if (!made) setScore(null); }} />
         {pending.length > 0 && <Seg label="What to try" value={mode} onChange={v => { setMode(v); setScore(null); }} options={[['real', 'A real assignment'], ['made', 'Make one up']]} />}
         {!made ? (
           <label class="field"><span>Assignment</span>
-            <select class="input" value={pick} onChange={e => { setPick((e.target as HTMLSelectElement).value); setScore(null); }}>
+            <select class="input" value={it?.id ?? ''} onChange={e => { setPick((e.target as HTMLSelectElement).value); setScore(null); }}>
               {pending.map(p => <option key={p.id} value={p.id}>{p.title}{p.possible ? ` (${num(p.possible)} pts)` : ''}</option>)}
             </select>
           </label>
@@ -386,7 +420,7 @@ function WhatIf({ courseId }: { courseId: string }) {
           {need && keep && <small class="faint">{need.status === 'already' ? `Your ${keep.letter}${where ? ` in ${where}` : ''} is safe whatever you get.` : need.status === 'impossible' ? `This alone can't hold your ${keep.letter}${where ? ` in ${where}` : ''}.` : `${fmt(need.earned)}/${num(max)} or better keeps your ${keep.letter}${where ? ` in ${where}` : ''}.`}</small>}
         </div>
         <div class={'wi-result' + (sim ? ' on' : '')}>
-          {sim ? <>{g.tree && base.label ? `${base.label} grade` : 'Grade'} would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{base.percent != null && sim.percent != null && <span class={sim.percent >= base.percent ? 'trend up' : 'trend down'}> {sim.percent >= base.percent ? '▲' : '▼'} {Math.abs(sim.percent - base.percent).toFixed(2)}</span>}</> : 'Slide or type a score to see the grade.'}
+          {sim ? <WhatIfResult sim={sim} /> : 'Slide or type a score to see the grade.'}
         </div>
       </div>
     </section>
@@ -690,25 +724,27 @@ function SkillWork({ courseId }: { courseId: string }) {
 
 /** Enter one assessment's level on each standard. */
 /**
- * What if, for a standards class: made-up assessments scored on any of the standards, dated today (so in a class
- * with grading periods they land in the current one). The grade it would give; nothing is saved.
+ * What if, for a standards class: made-up assessments scored on any of the standards, counting in the grading
+ * period you pick when the class has them. The grade it would give; nothing is saved.
  */
 function SkillWhatIf({ courseId }: { courseId: string }) {
   const g = courseGrades.value.get(courseId)!;
   const sys = g.skills!.system;
   const [tries, setTries] = useState<Record<string, string>[]>([{}]);
   const extra = tries.flatMap((lv, i) => Object.entries(lv).filter(([, v]) => v).map(([standard, level]) => ({ id: `wi-${i}-${standard}`, standard, level, title: `What if ${i + 1}`, date: today.value, assignmentId: null })));
-  const sim = extra.length ? simulateSkills(courseId, extra) : null;
-  const base = g.shown;
+  const [at, setAt] = useState<string | null>(null);
+  const periods = whatIfPeriods(g);
+  const key = periods ? periods.options.find(o => o.key === at)?.key ?? periods.current : g.tree?.focus ?? null;
+  const sim = extra.length ? simulateSkills(courseId, extra, key) : null;
   const set = (i: number, st: string, v: string) => setTries(tries.map((t, j) => (j === i ? { ...t, [st]: v } : t)));
-  const where = g.tree && base.label ? `${base.label} grade` : 'Grade';
   return (
     <section class="section whatif">
       <div class="section-head"><h2>What if</h2>{extra.length > 0 && <button class="link small" onClick={() => setTries([{}])}>Clear</button>}</div>
       <div class="card pad stack">
+        <WhatIfPeriod periods={periods} value={key} onPick={setAt} />
         {tries.map((lv, i) => (
           <div key={i} class="stack" style={{ gap: 8 }}>
-            <span class="label">{tries.length > 1 ? `Made-up assessment ${i + 1}` : 'A made-up assessment, scored today'}</span>
+            <span class="label">{tries.length > 1 ? `Made-up assessment ${i + 1}` : 'A made-up assessment'}</span>
             {sys.standards.map(st => (
               <div key={st} class="lv-pick"><span class="grow">{st}</span>
                 {sys.rule === 'bio'
@@ -721,7 +757,7 @@ function SkillWhatIf({ courseId }: { courseId: string }) {
         ))}
         <button class="btn small ghost" style={{ justifySelf: 'start' }} onClick={() => setTries([...tries, {}])}><Icon name="plus" />Another assessment</button>
         <div class={'wi-result' + (sim ? ' on' : '')}>
-          {sim ? <>{where} would be <b class="num">{sim.letter ?? '–'} {pct(sim.percent, 2)}</b>{base.percent != null && sim.percent != null && sim.percent !== base.percent && <span class={sim.percent >= base.percent ? 'trend up' : 'trend down'}> {sim.percent >= base.percent ? '▲' : '▼'} {Math.abs(sim.percent - base.percent).toFixed(2)}</span>}
+          {sim ? <><WhatIfResult sim={sim} />
             <SkillsSummary sk={sim.standards} system={sys} /></>
             : 'Pick scores to see the grade. Nothing here is saved.'}
         </div>

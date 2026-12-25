@@ -140,6 +140,17 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
   .settings nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
   .settings nav a { white-space: nowrap; padding: 7px 11px; box-shadow: inset 0 0 0 1px var(--line); }
 }
+.set-cols, .set-cols > div { display: grid; gap: var(--set-gap, 12px); align-content: start; grid-template-columns: minmax(0, 1fr); }
+/* A wide window: settings use all of it, lined up with the logo, in two columns. */
+@media (min-width: 1400px) {
+  .set-page .page, .set-page .hero-in { max-width: none; }
+  html[data-look="bold"] .set-page .hero { padding-top: 18px; padding-bottom: 20px; }
+  .settings { --cols-gap: clamp(26px, 2.4vw, 44px); grid-template-columns: 220px minmax(0, 1fr); gap: var(--cols-gap); }
+  .set-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--cols-gap); align-items: start; }
+  .set-cols .study-day { grid-template-columns: 96px auto minmax(0, 1fr) auto minmax(0, 1fr); }
+  /* A section that is one card keeps to one column, so its rows stay readable. */
+  .settings > div > .card { max-width: calc((100% - var(--cols-gap)) / 2); }
+}
 .set-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .set-row:last-child { border-bottom: 0; }
 .set-row .grow > p { margin-top: 2px; }
@@ -361,6 +372,9 @@ html[data-look="bold"] .st-ico, html[data-look="data"] .st-ico { border-radius: 
 /* What if */
 .wi-result { font-size: 15px; color: var(--ink-2); padding: 10px 12px; border-radius: var(--r-sm, 6px); background: var(--surface-2); transition: background .25s; }
 .wi-result.on { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); color: var(--ink); }
+.wi-result .trend { white-space: nowrap; }
+@media (max-width: 520px) { .wi-period .seg { width: 100%; flex-wrap: nowrap; } .wi-period .seg button { flex: 1 1 auto; padding: 8px 2px; } }
+.wi-also { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 13px; color: var(--ink-2); }
 .wi { display: grid; gap: 4px; }
 .wi-top { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; min-width: 0; }
 .wi-top .grow { min-width: 0; overflow-wrap: anywhere; }
