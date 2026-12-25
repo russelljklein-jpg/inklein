@@ -109,19 +109,59 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
 .ins-work .impact .row { align-items: flex-start; }
 .help .stat { flex: none; }
 .help .stat small { font-size: 10.5px; color: var(--ink-3); }
-/* A wide window: the chart on the left, what would help and the workload beside it. Headings line up at the top, cards at the bottom. */
+/* One of these opens in place, to what you can do about it (helpnow.tsx). */
+.help-open { overflow: hidden; }
+.help-open > .help { width: 100%; text-align: left; }
+.help-open > .help:hover { transform: none; }
+.help-open > .help > svg:last-child { transition: transform .3s var(--ease); }
+.help-open.on > .help > svg:last-child { transform: rotate(180deg); }
+.hn { display: grid; gap: 14px; padding: 2px 16px 16px 60px; animation: fade .3s var(--ease); }
+.hn .label { font-size: 13px; }
+.hn-try { display: grid; gap: 6px; }
+.hn-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.hn-out { font-size: 14px; color: var(--ink-2); text-align: right; } .hn-out b { color: var(--ink); font-size: 16px; white-space: nowrap; }
+.hn-times { display: grid; gap: 8px; }
+.hn-chips, .hn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.hn-chips .chip { white-space: nowrap; } .hn-chips .chip svg { margin: 0 -1px 0 -3px; } .hn-chips .chip small { font-weight: 500; opacity: .7; font-size: 12px; }
+.hn-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.hn-list li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 0; border-top: 1px solid var(--line); }
+.hn-list li:first-child { border-top: 0; }
+.hn-name { flex: 1; min-width: 0; text-align: left; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; } .hn-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hn-name small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.hn-list .btn { flex: none; }
+.week-tile { display: grid; gap: 6px; padding: 16px; border-radius: var(--r-sm); background: var(--surface-2); align-content: start; text-align: left; } .week-tile:not([disabled]):hover { background: color-mix(in oklab, var(--ink) 9%, var(--surface-2)); }
+/* The next two weeks as bars (daychart.tsx): tap one to see its work, drag work onto another. */
+.ins-days { margin-top: 12px; }
+.dc-top, .dc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } .dc-head { margin-top: 14px; } .dc-head b { font-size: 15px; }
+.dc-bars { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 2px; margin: 10px -4px 0; }
+.dc-day { display: grid; gap: 5px; padding: 4px 2px 5px; border-radius: min(6px, var(--radius)); text-align: center; transition: background .15s, opacity .15s; }
+.dc-bar { display: flex; align-items: flex-end; height: 110px; }
+.dc-bar i { flex: 1; min-width: 0; border-radius: min(4px, var(--radius)); background: var(--ink-2); transform-origin: bottom; animation: grow .6s var(--spring) both; transition: height .4s var(--ease); }
+.dc-bar i[data-l="0"] { opacity: .25; } .dc-bar i[data-l="3"] { background: var(--warn); } .dc-bar i[data-l="4"] { background: var(--bad); }
+.dc-n { font-size: 11.5px; font-weight: 600; color: var(--ink-3); } .dc-day.today .dc-n { color: var(--ink); font-weight: 800; }
+.dc-day:hover { background: var(--surface-2); } .dc-day[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 11%, transparent); } .dc-day[aria-pressed="true"] .dc-n { color: var(--ink); }
+.dc-day.no { opacity: .3; } .dc-day.drop { background: color-mix(in srgb, var(--accent) 28%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
+.dc-list { margin-top: 4px; }
+.dc-list li { position: relative; } .dc-list li:not(.dc-more)::before { content: ""; width: 4px; align-self: stretch; margin: 5px -4px 5px 0; border-radius: 2px; background: var(--c); order: -1; }
+.dc-list li.lifted { z-index: 30; width: 230px; padding: 5px 10px; background: var(--surface-solid, var(--surface)); border-color: transparent; border-radius: var(--r-sm); box-shadow: var(--shadow-lg); opacity: .94; pointer-events: none; }
+/* A small card while it's dragged, so the days stay in sight. */
+.dc-list li.lifted .btn { display: none; } .dc-list li.lifted .hn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-more { min-height: 40px !important; }
+@media (max-width: 600px) { .hn { padding-left: 16px; } }
+/* A wide window: the chart on the left, what would help and the workload beside it, headings level. The chart fills the window
+   and stays in view while the right side, which changes height as things open, scrolls past it. */
 @media (min-width: 1100px) {
   .ins-page .page, .ins-page .hero-in { max-width: none; }
   html[data-look="bold"] .ins-page .hero { padding-top: 18px; padding-bottom: 20px; }
   .ins { display: grid; grid-template-columns: minmax(0, 5fr) minmax(400px, 3fr); grid-template-rows: auto 1fr; column-gap: clamp(26px, 2.4vw, 44px); }
   .ins > * { min-width: 0; }
-  .ins > .ins-chart { grid-row: 1 / span 2; }
+  .ins > .ins-chart { grid-row: 1 / span 2; position: sticky; top: 64px; align-self: start; height: calc(100vh - 286px); min-height: 540px; max-height: 960px; }
   .ins > :not(.ins-chart) { grid-column: 2; }
   .ins .section-head { min-height: 50px; align-items: center; }
   .ins .helps { grid-template-columns: minmax(0, 1fr); }
   .ins-chart, .ins-chart .gchart { display: flex; flex-direction: column; }
   .ins-chart .gchart { flex: 1; }
-  /* The chart's card is as tall as the column beside it: the chart grows into it, for every class or one. */
+  /* The chart grows into its card, for every class or one. */
   .ins-chart .gc { display: grid; }
   .ins-chart .gc-all { flex: 1 0 auto; }
   .ins-chart .gc-main { display: flex; flex-direction: column; }
@@ -129,6 +169,7 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
   .ins-chart :is(.gc-plot, .gc-all) > svg { position: absolute; inset: 0; }
   .ins .impact { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
   .shell:has(.ins-page) .fab { right: var(--page-x); }
+  .ins-work { margin-bottom: 72px; }   /* the last row can scroll clear of the + button */
 }
 
 /* ---------- settings ---------- */

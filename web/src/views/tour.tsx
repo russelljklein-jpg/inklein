@@ -51,8 +51,8 @@ const TOURS: Record<TourKey, Step[]> = {
   ],
   insights: [
     { sel: '.gchart', title: 'Grades over time', text: 'Every class on one chart, over the letter it falls in. Tap a class to see every assignment that moved it.' },
-    { sel: '.helps', title: 'What would help most', text: 'The few things that would move your grades the most right now.' },
-    { sel: '.impact', title: 'Your workload', text: 'How busy this week and the next two look, so nothing piles up on you.' },
+    { sel: '.helps', title: 'What would help most', text: 'Open one to try a score on it, add study time, or deal with missing work.' },
+    { sel: '.dc-bars', title: 'Your workload', text: 'Tap a day to see its work. Drag work onto a lighter day; the due date never changes.' },
   ],
   settings: [
     { sel: '.settings nav a[href$="/settings/look"]', title: 'Make it yours', text: 'Themes, colors and photos.' },

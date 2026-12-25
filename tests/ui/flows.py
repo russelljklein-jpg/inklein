@@ -182,6 +182,28 @@ async def main():
       await pg.locator('.after .week-title').first.click()
     await step('Today in a wide window: level columns, one filter menu, later work folded', side_by_side())
 
+    async def insights_do():
+      await pg.goto(BASE + '#/insights'); await pg.reload(); await pg.wait_for_timeout(1500)
+      await expect(pg.locator('.hn')).to_have_count(1)   # the first one starts open
+      await pg.locator('.help-open > .help', has_text='Sketchbook').click()
+      await expect(pg.locator('.hn')).to_have_count(1)
+      await pg.locator('.hn-try input').fill('30'); await expect(pg.locator('.hn-out')).to_contain_text('makes it A 95%')
+      chip = pg.locator('.hn-chips .chip').first
+      await chip.click(); await expect(pg.locator('.hn-chips .chip[aria-pressed="true"]')).to_have_count(1)
+      await pg.locator('.hn-chips .chip[aria-pressed="true"]').click(); await expect(pg.locator('.hn-chips .chip[aria-pressed="true"]')).to_have_count(0)
+      await pg.locator('.help-open > .help', has_text='missing').click()
+      await pg.locator('.hn-list .check').click(); await expect(pg.locator('.help-open', has_text='missing')).to_have_count(0)
+      # The fullest day is open; drag its first task a day earlier.
+      sun, sat = pg.locator('.dc-day[data-day="2026-12-06"]'), pg.locator('.dc-day[data-day="2026-12-05"]')
+      await expect(sun).to_have_attribute('aria-pressed', 'true')
+      await pg.locator('.dc-list').scroll_into_view_if_needed(); await pg.wait_for_timeout(700)
+      to = await sat.bounding_box()
+      await drag(pg, pg.locator('.dc-list li', has_text='Unit 4 Test').locator('.handle'), to['y'] + 60, to['x'] + to['width'] / 2)
+      await expect(pg.locator('.dc-list li', has_text='Unit 4 Test')).to_have_count(0)
+      await sat.click(); await expect(pg.locator('.dc-list li', has_text='Unit 4 Test')).to_be_visible()
+      await pg.goto(BASE + '#/'); await pg.reload()
+    await step('Insights: try a score, add study time, clear missing work, drag work to a lighter day', insights_do())
+
     async def detail_locked_due():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
       await open_day('2026-12-06')

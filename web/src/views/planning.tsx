@@ -8,6 +8,7 @@ import { useEffect } from 'preact/hooks';
 import { DEFAULT_PREFS, spreadWork, suggestSessions, type Move, type PlanPrefs, type Suggestion } from '@core/plan';
 import { addSession, planFor, updatePrefs } from '../data/actions';
 import { assignments, events, now, profile, sessions, tz } from '../data/store';
+import type { Assignment } from '../data/types';
 import { courseColor, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
 import { addDays, clock, dayLabel, mins, weekdayShort } from '../lib/format';
 import { capture } from '../lib/motion';
@@ -82,15 +83,26 @@ export function Spread({ days }: { days: string[] }) {
 export const suggestions = signal<Suggestion[] | null>(null);
 export const unplaced = signal<{ taskId: string; minutes: number; reason: string }[]>([]);
 
+/** Everything with a time on the calendar, which study time has to fit around. */
+const busyTimes = () => [...events.value.filter(e => e.starts_at && e.ends_at).map(e => ({ start: +new Date(e.starts_at!), end: +new Date(e.ends_at!) })),
+  ...sessions.value.map(s => ({ start: +new Date(s.starts_at), end: +new Date(s.ends_at) }))];
+
+/** Free times for one assignment before it's due, less the study time it already has. */
+export function studyTimes(a: Assignment): Suggestion[] {
+  const due = dueMsOf(a);
+  if (due == null || due <= now.value) return [];
+  const has = sessions.value.filter(s => s.assignment_id === a.id && +new Date(s.ends_at) > now.value).reduce((m, s) => m + (+new Date(s.ends_at) - +new Date(s.starts_at)) / 6e4, 0);
+  const minutes = Math.max(0, (a.est_minutes ?? 30) - has);
+  return suggestSessions([{ id: a.id, title: a.title, dueMs: due, minutes, importance: a.importance ?? 'normal', kind: a.kind }], busyTimes(), planPrefs(), now.value).sessions.sort((x, y) => x.start - y.start);
+}
+
 export function runSuggest() {
   const live = liveAssignments.value;
   const open = live.filter(a => a.status !== 'done' && dueMsOf(a) != null && dueMsOf(a)! > now.value && dueMsOf(a)! < now.value + 14 * 864e5);
   const scheduled = new Map<string, number>();
   for (const s of sessions.value) if (s.assignment_id && +new Date(s.ends_at) > now.value) scheduled.set(s.assignment_id, (scheduled.get(s.assignment_id) ?? 0) + (+new Date(s.ends_at) - +new Date(s.starts_at)) / 6e4);
   const tasks = open.map(a => ({ id: a.id, title: a.title, dueMs: dueMsOf(a)!, minutes: Math.max(0, (a.est_minutes ?? 30) - (scheduled.get(a.id) ?? 0)), importance: a.importance ?? 'normal', kind: a.kind }));
-  const busy = [...events.value.filter(e => e.starts_at && e.ends_at).map(e => ({ start: +new Date(e.starts_at!), end: +new Date(e.ends_at!) })),
-    ...sessions.value.map(s => ({ start: +new Date(s.starts_at), end: +new Date(s.ends_at) }))];
-  const r = suggestSessions(tasks, busy, planPrefs(), now.value);
+  const r = suggestSessions(tasks, busyTimes(), planPrefs(), now.value);
   suggestions.value = r.sessions; unplaced.value = r.unplaced;
 }
 
