@@ -293,7 +293,7 @@ function Ahead({ plan, t, onSpread }: { plan: Plan; t: string; onSpread: (days: 
       <div class="day today">
         <div class="day-head">
           <span class="dinfo">
-            <span class="dline"><span class="d1">Coming up</span></span>
+            <span class="dline"><span class="d1">Coming up</span><span class="ddate" aria-hidden="true">{'\u00a0'}</span></span>
             <span class="d2">{week ? `${week} to do by ${weekdayLong(near[near.length - 1])}` : 'Nothing in the next six days'}</span>
           </span>
           <span class="ahead-tools">
