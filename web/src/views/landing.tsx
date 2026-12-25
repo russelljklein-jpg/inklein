@@ -335,7 +335,7 @@ export function Landing() {
           <div class="lp-hero-text">
             <p class="lp-kicker"><span><Icon name="classroom" />Classroom</span><span><Icon name="grades" />Grades</span><span><Icon name="calendar" />Calendar</span></p>
             <h1>{'All of school. One place.'.split(' ').flatMap((w, k) => [k ? ' ' : '', <span class="lp-w" key={k} style={{ '--k': k } as any}><span>{w}</span></span>])}</h1>
-            <p class="lp-lede">Your assignments, grades and week, pulled together for you automatically.</p>
+            <p class="lp-lede">Inklein pulls your assignments, grades and week together for you automatically.</p>
             {cta('hero')}
             {busy && isDesktop && <p class="small">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
             {err && <Callout tone="bad">{err} Keeps happening? Email <a href="mailto:support@inklein.app">support@inklein.app</a>.</Callout>}
