@@ -274,7 +274,11 @@ function useIntro() {
     } catch { return null; }
   });
   const [stage, setStage] = useState<'play' | 'done'>(kind ? 'play' : 'done');
-  useEffect(() => { if (kind) playIntroSound(kind); }, []);
+  useEffect(() => {
+    if (!kind) return;
+    let sound = ''; try { sound = new URLSearchParams(location.search).get('sound') || ''; } catch { /* none */ }
+    playIntroSound(sound ? kind + ':' + sound : kind);
+  }, []);
   useEffect(() => {
     if (stage === 'done' || !kind) return;
     const end = () => setStage('done');
