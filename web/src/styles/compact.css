@@ -24,12 +24,10 @@ html[data-size="compact"][data-look] .t-meta { font-size: 12.5px; }
 html[data-size="compact"][data-look] .progress { height: 6px; }
 html[data-size="compact"][data-look] .section-head h2 { font-size: 21px; }
 html[data-size="compact"][data-look] .panel-head h2 { font-size: 20px; }
-html[data-size="compact"][data-look] .w-head h3, html[data-size="compact"][data-look] .side-card h3 { font-size: 18px; }
+html[data-size="compact"][data-look] .w-head h3 { font-size: 18px; }
 html[data-size="compact"][data-look] .tour-tip b { font-size: 18px; }
 html[data-size="compact"][data-look] .stat b { font-size: 15px; }
 html[data-size="compact"][data-look] .tab b { font-size: 15px; }
-html[data-size="compact"][data-look] .cal-nav .label { font-size: 18px; }
-html[data-size="compact"][data-look] .dayhead h2 { font-size: 26px; }
 html[data-size="compact"][data-look] .class-row { padding: 11px 10px 11px 16px; }
 html[data-size="compact"][data-look] .class-row .letter { font-size: 30px; }
 html[data-size="compact"][data-look] .class-hero { padding: 12px 0 12px; }

@@ -5,7 +5,7 @@
 import { serve, requireUser, json, body } from '../_shared/http.ts';
 import { defaultDeps } from '../_shared/google.ts';
 import { syncClassroom } from '../_shared/classroom.ts';
-import { refreshCalendar } from '../_shared/calendar.ts';
+import { refreshCalendar, syncInvites } from '../_shared/calendar.ts';
 import { connect, logError } from '../_shared/db.ts';
 import { checkGradebooks } from '../_shared/sheets.ts';
 import { docsBusy, findClassDocs, readClassDocs, recheckDocs, settleDepartments, sortUncategorized } from '../_shared/coursedocs.ts';
@@ -45,6 +45,8 @@ serve('sync', async (req, sql, path) => {
         }
         else {
           const [a, b] = windowOf(); await refreshCalendar(sql, r.user_id, d, a, b); done.push({ user: r.user_id, service: 'calendar', status: 'ok' });
+          // Catches any the app closed too soon to send.
+          await syncInvites(sql, r.user_id, d).catch(e => logError(sql, { category: 'job', service: 'calendar', userId: r.user_id, message: 'invitations: ' + (e as Error).message }));
           await refreshClassTimes(sql, r.user_id).catch(e => logError(sql, { category: 'job', service: 'calendar', userId: r.user_id, message: 'class times: ' + (e as Error).message }));
         }
       } catch (e) {

@@ -596,3 +596,14 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .dk .lp-intro-word .ik-word { height: calc(var(--fw) * .16); }
 @keyframes dk-stamp { 0% { opacity: 0; transform: scale(2.2); } 70% { opacity: 1; transform: scale(.96); } 100% { transform: scale(1); } }
 @media (max-width: 600px) { .dk-item > * { scale: .7; } .dk-pencil { width: 140px; } }
+
+/* Ink bloom (views/intros.tsx InkBloom). --t is the shader's clock in seconds. */
+@property --t { syntax: '<number>'; inherits: false; initial-value: 0; }
+.ib { background: #f4efe8; animation: ink-away .5s ease 2.85s both; }
+.ib-cv { position: absolute; inset: 0; width: 100%; height: 100%; animation: ib-clock 3.5s linear both; }
+.ib-cv.ib-none { background: #9e1631; }
+@keyframes ib-clock { from { --t: 0; } to { --t: 3.5; } }
+.ib-logo { animation: so-logo-out .5s cubic-bezier(.5, 0, .75, 0) 2.75s both; }
+.ib .lp-intro-word { animation: ib-word 1s cubic-bezier(.2, .8, .2, 1) 1.75s both; }
+@keyframes ib-word { from { opacity: 0; filter: blur(14px); transform: scale(1.08); letter-spacing: .02em; } }
+.ib .lp-intro-word .ik-word { height: clamp(64px, 15vmin, 150px); }

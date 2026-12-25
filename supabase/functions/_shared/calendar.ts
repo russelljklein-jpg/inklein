@@ -6,6 +6,7 @@
 import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, gfetch, GoogleError, type Deps } from './google.ts';
 import { env } from './env.ts';
+import { invitesFrom, readEmails, type InviteRow } from './core/invites.ts';
 import { dayLabelOf, schoolDaysFrom } from './core/schooldays.ts';
 
 const API = 'https://www.googleapis.com/calendar/v3';
@@ -119,7 +120,7 @@ export async function pushSessions(sql: Sql, userId: string, d: Deps): Promise<{
     const from = new Date(d.now() - 2 * 864e5), to = new Date(d.now() + 90 * 864e5);
     const sessions = await sql`select s.id, s.starts_at, s.ends_at, coalesce(s.title, a.title, 'Study') as title, a.link, c.name as course
       from study_sessions s left join assignments a on a.id = s.assignment_id left join courses c on c.id = a.course_id
-      where s.user_id = ${userId} and s.ends_at > ${from} and s.starts_at < ${to}`;
+      where s.user_id = ${userId} and s.guests is null and s.ends_at > ${from} and s.starts_at < ${to}`;
     const u = new URL(`${API}/calendars/${encodeURIComponent(calId)}/events`);
     u.searchParams.set('timeMin', from.toISOString()); u.searchParams.set('timeMax', to.toISOString()); u.searchParams.set('singleEvents', 'true'); u.searchParams.set('maxResults', '250');
     const events = await allPages<GEvent>(u.toString(), 'items', token, d);
@@ -156,4 +157,66 @@ export async function pushSessions(sql: Sql, userId: string, d: Deps): Promise<{
     throw e;
   }
 }
+
+/**
+ * Make the invitations match: Google Calendar emails guests about new, changed and cancelled events. They live in
+ * Inklein's own calendar, apart from the study plan (pushSessions never touches them). Safe to call at any time and
+ * twice at once: each event's id is fixed, and one that hasn't changed is left alone, so nobody is emailed twice.
+ */
+export async function syncInvites(sql: Sql, userId: string, d: Deps): Promise<{ sent: number; updated: number; cancelled: number; failed: number }> {
+  const counts = { sent: 0, updated: 0, cancelled: 0, failed: 0 };
+  const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
+  const rows = await sql`select s.id, s.starts_at, s.ends_at, coalesce(s.title, a.title, 'Study') as title, s.guests, s.recurrence_id, s.recurrence_rule
+    from study_sessions s left join assignments a on a.id = s.assignment_id where s.user_id = ${userId} and s.guests is not null` as unknown as InviteRow[];
+  const [had] = await sql`select 1 from calendars where user_id = ${userId} and is_app`;
+  if (!rows.length && !had) return counts;
+  try {
+    const token = await accessToken(sql, userId, d);
+    const base = `${API}/calendars/${encodeURIComponent(await appCalendarId(sql, userId, token, d, tz))}/events`;
+    const have = new Map((await allPages<GInvite>(`${base}?privateExtendedProperty=${encodeURIComponent('inklein=invite')}&maxResults=250`, 'items', token, d))
+      .filter(e => e.status !== 'cancelled').map(e => [e.id, e]));
+    for (const i of invitesFrom(rows, tz)) {
+      const id = i.key.replaceAll('-', ''), ev = have.get(id);
+      have.delete(id);
+      if (!ev && +new Date(i.last) < d.now()) continue;   // over: nothing to invite anyone to
+      const guests = readEmails(i.guests.join(' ')).emails.sort();
+      const sig = await sha(JSON.stringify([i.title, i.start, i.end, i.tz, i.recurrence, guests]));
+      if (ev?.extendedProperties?.private?.inkleinSig === sig) continue;
+      const body = {
+        summary: i.title, start: { dateTime: i.start, timeZone: i.tz }, end: { dateTime: i.end, timeZone: i.tz }, recurrence: i.recurrence, status: 'confirmed',
+        // Keep what each guest already answered.
+        attendees: guests.map(email => ev?.attendees?.find(a => a.email.toLowerCase() === email) ?? { email }),
+        extendedProperties: { private: { inklein: 'invite', inkleinSig: sig, inkleinLast: i.last } },
+      };
+      const patch = () => gfetch(`${base}/${id}?sendUpdates=all`, token, d, { method: 'PATCH', body: JSON.stringify(body) });
+      try {
+        if (ev) { await patch(); counts.updated++; continue; }
+        try { await gfetch(`${base}?sendUpdates=all`, token, d, { method: 'POST', body: JSON.stringify({ ...body, id }) }); }
+        catch (e) {
+          if (!(e instanceof GoogleError && e.status === 409)) throw e;
+          // The id is taken: by another sync a moment ago (fine as it is), or by this same event, deleted before.
+          if ((await gfetch<GInvite>(`${base}/${id}`, token, d)).status !== 'cancelled') continue;
+          await patch();
+        }
+        counts.sent++;
+      } catch (e) {
+        if (!(e instanceof GoogleError) || e.kind === 'auth') throw e;
+        counts.failed++;
+        await logError(sql, { severity: 'warning', category: 'sync', service: 'calendar', userId, message: 'invitation: ' + e.message, context: { status: e.status } });
+      }
+    }
+    // Deleted in Inklein. Nobody needs an email about one that's already over.
+    for (const ev of have.values()) {
+      const over = +new Date(ev.extendedProperties?.private?.inkleinLast ?? 0) < d.now();
+      await gfetch(`${base}/${ev.id}?sendUpdates=${over ? 'none' : 'all'}`, token, d, { method: 'DELETE' }).catch(e => { if (!(e instanceof GoogleError && (e.status === 404 || e.status === 410))) throw e; });
+      if (!over) counts.cancelled++;
+    }
+    return counts;
+  } catch (e) {
+    if (e instanceof GoogleError) await markFailure(sql, userId, e);
+    throw e;
+  }
+}
+type GInvite = GEvent & { attendees?: { email: string; responseStatus?: string }[] };
+const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const sameTime = (a?: string, b?: string) => !!a && !!b && +new Date(a) === +new Date(b);

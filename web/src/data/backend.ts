@@ -21,6 +21,7 @@ export interface Backend {
   /** The same change on many rows at once. Returns the changed rows. */
   updateMany<T>(table: Table, ids: string[], patch: Partial<T>): Promise<T[]>;
   remove(table: Table, match: Record<string, string>): Promise<void>;
+  removeMany(table: Table, ids: string[]): Promise<void>;
   /** Every row matching, e.g. every remaining occurrence of a recurring event's series. */
   removeWhere(table: Table, match: Record<string, string>, extra?: { gte?: [string, string] }): Promise<void>;
   /** One row, only the columns asked for. */
