@@ -116,6 +116,7 @@ html[data-look="bold"] .panel-head h2 { font-size: 28px; }
 .menu button, .menu a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: var(--r-sm); font-size: 14px; text-align: left; color: var(--ink); }
 .menu button:hover, .menu a:hover, .menu button:focus-visible { background: var(--surface-2); text-decoration: none; outline: none; }
 .menu svg { width: 16px; height: 16px; color: var(--ink-2); }
+.menu .m-more svg:last-child { margin-left: auto; width: 14px; height: 14px; color: var(--ink-3); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
 .menu .mlabel { padding: 6px 10px 2px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
 .menu .danger, .menu .danger svg { color: var(--bad); }

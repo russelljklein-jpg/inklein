@@ -29,7 +29,7 @@ import { viewInApp } from './classroomwin';
 
 export function Grades({ courseId }: { courseId?: string }) {
   const root = useRef<HTMLDivElement>(null);
-  const [past, setPast] = useState(false), [points, setPoints] = useState(false);
+  const [past, setPast] = useState(false), [years, setYears] = useState(false), [points, setPoints] = useState(false);
   useEffect(() => countUp(root.current), [courseId]);
   if (courseId) return <div ref={root} class="page"><ClassGrade courseId={courseId} /></div>;
   const rows = visibleCourses.value;
@@ -39,9 +39,9 @@ export function Grades({ courseId }: { courseId?: string }) {
       <Hero page="grades" title="Grades" sub={`${rows.length} ${rows.length === 1 ? 'class' : 'classes'}${per ? `, ${per.name}` : ''}`}>
         {gpaYears.value && profile.value?.prefs.showGpa !== false && <div class="gpa">
           {gpaYears.value.current && <div class="gpa-stat"><b class="num" data-count>{gpaYears.value.current.value.toFixed(2)}</b><span>{gpaYears.value.current.label} GPA<small>{gpaYears.value.current.classes} {gpaYears.value.current.classes === 1 ? 'class' : 'classes'}</small></span></div>}
-          {gpaYears.value.cumulative && <div class="gpa-stat"><b class="num">{gpaYears.value.cumulative.value.toFixed(2)}</b><span>Cumulative<small>{gpaYears.value.cumulative.note}</small></span></div>}
-          {gpaYears.value.years.length > 1 && <div class="gpa-by">{gpaYears.value.years.map(y => <span key={y.label} class={y.current ? 'on' : ''}><i>{y.label}</i>{y.gpa.toFixed(2)}</span>)}</div>}
-          {(gpaYears.value.missing.length > 0 || gpaYears.value.cumulative) && <button class="gpa-add" onClick={() => setPast(true)}><Icon name={gpaYears.value.missing.length ? 'plus' : 'edit'} />{gpaYears.value.missing.length ? 'Add past years' : 'Edit past years'}</button>}
+          {gpaYears.value.cumulative && <button class="gpa-stat" aria-expanded={years} onClick={() => setYears(!years)}><b class="num">{gpaYears.value.cumulative.value.toFixed(2)}</b><span>Cumulative<small>{gpaYears.value.cumulative.note}</small></span><Icon name="down" class="chev" /></button>}
+          {years && gpaYears.value.years.length > 1 && <div class="gpa-by">{gpaYears.value.years.map(y => <span key={y.label} class={y.current ? 'on' : ''}><i>{y.label}</i>{y.gpa.toFixed(2)}</span>)}</div>}
+          {(gpaYears.value.cumulative ? years : gpaYears.value.missing.length > 0) && <button class="gpa-add" onClick={() => setPast(true)}><Icon name={gpaYears.value.missing.length ? 'plus' : 'edit'} />{gpaYears.value.missing.length ? 'Add past years' : 'Edit past years'}</button>}
         </div>}
         <a class="hero-close" href={href('/settings/classes')}><Icon name="edit" /><span>Edit classes</span></a>
       </Hero>
@@ -77,7 +77,8 @@ export function Grades({ courseId }: { courseId?: string }) {
                     {delta != null && Math.abs(delta) >= 0.1 ? <span class={'trend ' + (delta > 0 ? 'up' : 'down')}> {delta > 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)} this week</span> : null}</span>
                   <span class="cr-note">
                     {missing > 0 && <span class="bad">{missing} missing</span>}
-                    <span class={'cr-src' + (su.kind === 'reading' ? ' busy' : '')}>{su.kind === 'reading' && <Icon name="sync" />}{su.label}</span>
+                    {/* Where the grading came from is on the class's page. Here, only what's unfinished or a rough estimate. */}
+                    {['reading', 'copy', 'estimate', 'manual'].includes(su.kind) && <span class={'cr-src' + (su.kind === 'reading' ? ' busy' : '')}>{su.kind === 'reading' && <Icon name="sync" />}{su.label}</span>}
                   </span>
                 </a>
               );
@@ -104,11 +105,13 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const [reading, setReading] = useState(false);
   // Which grading period the breakdown below shows: the current one unless the student picks another ('all' = the whole year).
   const [view, setView] = useState<string | null>(null);
+  const [every, setEvery] = useState(false);
   if (!c || !g) return <Empty title="Class not found" />;
   const vk = g.tree ? view ?? g.tree.focus : null;
   const vNode = g.tree && vk && vk !== 'all' ? findNode(g.tree.res.year, vk) : null;
   const r = g.tree ? (vk === 'all' ? g.flat : vNode?.result ?? g.result) : g.result;
   const items = r.items;
+  const newest = [...items].reverse(), recent = shortList(newest, i => i.state !== 'ungraded');
   const aById = new Map(assignments.value.map(a => [a.id, a]));
   const shown = g.shown;
   const st = shown.percent != null ? standing(shown.percent, g.engine.scale) : null;
@@ -169,7 +172,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
             <table class="tbl">
               <thead><tr><th>Assignment</th><th class="r">Score</th><th class="r">%</th>{hasCats && <th class="hide-sm">Category</th>}<th class="hide-sm">Date</th><th><span class="sr">Status</span></th><th class="r"><span class="sr">Classroom</span></th></tr></thead>
               <tbody>
-                {[...items].reverse().map(it => {
+                {(every ? newest : recent).map(it => {
                   const a = aById.get(it.id); const gr = gradeByAssignment.value.get(it.id);
                   const cat = g.engine.categories.find(x => x.id === it.categoryId);
                   return (
@@ -186,6 +189,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
                 })}
               </tbody>
             </table>
+            <MoreRows all={newest.length} some={recent.length} open={every} onToggle={() => setEvery(!every)} what="grades" />
           </div>
         )}
       </section>}
@@ -206,6 +210,18 @@ function ClassGrade({ courseId }: { courseId: string }) {
       {reading && <CourseDocs courseId={courseId} onClose={() => setReading(false)} onAdjust={() => { setReading(false); setPolicyOpen(true); }} />}
     </div>
   );
+}
+
+/** A long list opens on its latest few, work with a grade (or missing) first; a short one shows whole. */
+const FEW = 8;
+function shortList<T>(list: T[], matters: (x: T) => boolean): T[] {
+  if (list.length <= FEW) return list;
+  const m = list.filter(matters);
+  return (m.length ? m : list).slice(0, FEW);
+}
+function MoreRows({ all, some, open, onToggle, what }: { all: number; some: number; open: boolean; onToggle: () => void; what: string }) {
+  if (all <= some) return null;
+  return <button class="more-rows" aria-expanded={open} onClick={onToggle}>{open ? 'Show fewer' : `Show all ${all} ${what}`}<Icon name={open ? 'up' : 'down'} /></button>;
 }
 
 const METHOD_NAME: Record<string, string> = { weighted: 'Weighted categories', skills: 'Standards-based', standards: 'Standards-based', points: 'Total points', manual: 'Grade you entered', unset: 'Grading not set up' };
@@ -675,14 +691,16 @@ function SkillWork({ courseId }: { courseId: string }) {
   const gm = gradeByAssignment.value;
   const work = assignments.value.filter(a => a.course_id === courseId && !a.hidden && a.counts_for_grade)
     .sort((a, b) => (dueDayOf(b) ?? '').localeCompare(dueDayOf(a) ?? ''));
+  const [every, setEvery] = useState(false);
   if (!work.length) return null;
+  const recent = shortList(work, a => ['graded', 'missing', 'exempt'].includes(gm.get(a.id)?.state ?? ''));
   return (
     <section class="section">
       <div class="section-head"><h2>Every assignment</h2><span class="small muted">{work.filter(a => gm.get(a.id)?.state === 'graded').length} graded</span></div>
       <div class="card" style={{ overflow: 'hidden' }}>
         <table class="tbl">
           <thead><tr><th>Assignment</th><th class="r">Score</th><th class="hide-sm">Standard</th><th class="hide-sm">Date</th></tr></thead>
-          <tbody>{work.map(a => {
+          <tbody>{(every ? work : recent).map(a => {
             const gr = gm.get(a.id);
             // World Language work shows its level (ME, AE+), never points out of 100.
             const lv = sys.rule !== 'bio' && gr?.state === 'graded' ? skillInfo(a)?.level ?? null : null;
@@ -697,6 +715,7 @@ function SkillWork({ courseId }: { courseId: string }) {
             );
           })}</tbody>
         </table>
+        <MoreRows all={work.length} some={recent.length} open={every} onToggle={() => setEvery(!every)} what="assignments" />
       </div>
     </section>
   );

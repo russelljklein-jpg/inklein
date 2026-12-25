@@ -40,12 +40,14 @@ export function assignmentMenu(a: Assignment): MenuItem[] {
   const due = dueDayOf(a);
   if (due && due > addDays(t, 1)) items.push({ label: `The day before it's due (${dayLabel(addDays(due, -1), t)})`, icon: 'calendar', run: () => planFor(a, addDays(due, -1)) });
   if (a.planned_on) items.push({ label: 'Clear plan', icon: 'close', run: () => planFor(a, null) });
-  items.push({ sep: true, label: '' }, { heading: true, label: 'Importance' });
-  for (const v of ['normal', 'high', 'critical'] as Importance[]) items.push({ label: IMP_LABEL[v], on: a.importance === v, run: () => updateAssignment(a.id, { importance: v, importance_source: 'student' }) });
+  // The everyday choices up front; the rest is one step further in.
+  const more: MenuItem[] = [{ heading: true, label: 'Importance' }];
+  for (const v of ['normal', 'high', 'critical'] as Importance[]) more.push({ label: IMP_LABEL[v], on: a.importance === v, run: () => updateAssignment(a.id, { importance: v, importance_source: 'student' }) });
   items.push({ sep: true, label: '' });
   if (a.link) items.push({ label: 'Open in Classroom', icon: 'external', href: a.link, external: true });
-  items.push({ label: 'Select', icon: 'check', run: () => startSelect(a.id) });
-  items.push({ label: a.folder_id ? 'Move to another folder…' : 'Add to a folder…', icon: 'folder', run: () => (folderPick.value = [a.id]) });
+  more.push({ sep: true, label: '' }, { label: 'Select', icon: 'check', run: () => startSelect(a.id) });
+  more.push({ label: a.folder_id ? 'Move to another folder…' : 'Add to a folder…', icon: 'folder', run: () => (folderPick.value = [a.id]) });
+  items.push({ label: 'Importance, folder, select', icon: 'more', more });
   items.push(a.source === 'classroom' ? { label: 'Hide from Inklein', icon: 'eyeoff', danger: true, run: () => removeAssignment(a) } : { label: 'Delete', icon: 'trash', danger: true, run: () => removeAssignment(a) });
   return items;
 }
@@ -366,6 +368,8 @@ export function AddAssignment() {
           <label class="field grow"><span>Due date</span><input class="input" type="date" value={due} onInput={e => setDue((e.target as HTMLInputElement).value)} /></label>
           <label class="field" style={{ width: 130 }}><span>Time (optional)</span><input class="input" type="time" value={time} disabled={!due} onInput={e => setTime((e.target as HTMLInputElement).value)} /></label>
         </div>
+        <details class="more-sec">
+        <summary class="link">More: kind, points, minutes</summary>
         <div class="row" style={{ alignItems: 'end' }}>
           <label class="field grow"><span>Kind</span>
             <select class="input" value={kind} onChange={e => setKind((e.target as HTMLSelectElement).value as Kind)}>
@@ -374,7 +378,8 @@ export function AddAssignment() {
           <label class="field" style={{ width: 110 }}><span>Points</span><input class="input num" type="number" min={0} step="any" value={points} placeholder="—" onInput={e => setPoints((e.target as HTMLInputElement).value)} /></label>
           <label class="field" style={{ width: 110 }}><span>Minutes</span><input class="input num" type="number" min={1} value={est} placeholder="auto" onInput={e => setEst((e.target as HTMLInputElement).value)} /></label>
         </div>
-        <p class="hint">Add points to count it in the grade.</p>
+        <p class="hint">Add points to count it in the grade. Left alone, Inklein works out the kind and time from the name.</p>
+        </details>
       </form>
     </Modal>
   );

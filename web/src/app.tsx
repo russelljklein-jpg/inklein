@@ -153,7 +153,6 @@ function Shell() {
     { label: 'Show me around', icon: 'help', run: () => startTutorial() },
     ...(hasTour() ? [{ label: 'Tips for this page', icon: 'help', run: () => startTour() }] : []),
     { label: tipsOff() ? 'Turn tips back on' : 'Stop showing tips', icon: tipsOff() ? 'check' : 'close', run: () => setTipsOff(!tipsOff()) },
-    { label: 'Search', icon: 'search', run: () => (searchOpen.value = true) },
     { sep: true, label: '' },
     { label: 'Report a problem', icon: 'flag', run: () => openReport() },
     { label: 'Email support', icon: 'mail', href: supportMail() },

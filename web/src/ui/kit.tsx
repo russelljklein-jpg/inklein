@@ -48,7 +48,7 @@ export function Modal({ title, onClose, children, foot, wide }: { title: string;
 // ---------------------------------------------------------------------------
 // Menu: right-click on desktop, the ⋯ button or long-press on touch. Same items either way.
 // ---------------------------------------------------------------------------
-export interface MenuItem { label: string; icon?: string; run?: () => void; href?: string; danger?: boolean; on?: boolean; sep?: boolean; heading?: boolean; external?: boolean }
+export interface MenuItem { label: string; icon?: string; run?: () => void; href?: string; danger?: boolean; on?: boolean; sep?: boolean; heading?: boolean; external?: boolean; /** Rarer choices: picking this swaps the menu for these. */ more?: MenuItem[] }
 export const menu = signal<{ x: number; y: number; items: MenuItem[]; sheet: boolean } | null>(null);
 
 export function openMenu(e: { clientX: number; clientY: number; preventDefault?: () => void }, items: MenuItem[], sheet = matchMedia('(max-width: 959px)').matches) {
@@ -87,6 +87,8 @@ export function MenuHost() {
       <div class={'menu' + (m.sheet ? ' sheet' : '')} ref={ref} role="menu" style={{ left: m.x, top: m.y }}>
         {m.items.map((it, i) => it.sep ? <hr key={i} /> : it.heading ? <div key={i} class="mlabel">{it.label}</div> : it.href ? (
           <a key={i} role="menuitem" href={it.href} target={it.external ? '_blank' : undefined} rel="noopener" onClick={() => (menu.value = null)}>{it.icon && <Icon name={it.icon} />}{it.label}</a>
+        ) : it.more ? (
+          <button key={i} role="menuitem" class="m-more" aria-haspopup="menu" onClick={() => (menu.value = { ...m, items: it.more! })}>{it.icon && <Icon name={it.icon} />}{it.label}<Icon name="chevron" /></button>
         ) : (
           <button key={i} role="menuitem" class={(it.danger ? 'danger ' : '') + (it.on ? 'on' : '')} onClick={() => { menu.value = null; it.run?.(); }}>{it.icon && <Icon name={it.icon} />}{it.label}</button>
         ))}
