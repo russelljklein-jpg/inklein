@@ -11,7 +11,7 @@ const SYNC: Record<string, number> = {
   'foley-card-slide': 0, 'foley-card-touch': .01, 'foley-paper-slide': .006, 'foley-paper-touch': .022,
   'foley-wood-touch': .012, 'props-book-close': .052, 'props-drip': 0, 'time-alarm': 0,
   'sting-airy-short': .148, 'sting-bold-short': .304, 'sting-bright-short': .139, 'sting-minimal-short': .1, 'sting-warm-short': .107,
-  'pop-large-bubble': .011, 'boom-drop-soft': .019, 'boom-hit-soft': .031, 'sting-minimal-long': .797, 'shimmer-long-soft': .01, 'bass-sub-drop-short': .021,
+  'pop-large-bubble': .011, 'boom-drop-soft': .019, 'boom-hit-soft': .031, 'sting-minimal-long': .797, 'shimmer-long-soft': .01, 'bass-sub-drop-short': .021, 'impact-heavy-firm': .011, 'cinematic-drum-big': .011,
 };
 
 /** The endings to compare (?sound=<name>); warm is the default. */
@@ -68,6 +68,10 @@ export function cues(kindAndSound: string): Cue[] {
     case 'bloom': return [
       ['pop-large-bubble', .05, .7], ['boom-drop-soft', .1, .75],
       sound ? sting(1.8) : ['sting-minimal-long', 1.8, .9], ['shimmer-long-soft', 1.85, .35],
+    ];
+    case 'slam': return [
+      ...range(5, k => [k === 2 || k === 4 ? 'cinematic-drum-big' : 'impact-heavy-firm', .12 + k * .34, k === 2 || k === 4 ? .55 : .8] as Cue),
+      sound ? sting(2.55) : ['sting-bold-short', 2.55, .8],
     ];
     default: return [sting(.25)];
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 /**
  * Opening animations for the home page (views/landing.tsx). `bands` is what visitors see; the others are options being
  * tried, shown with /?intro=<name> (which always plays, even on a second visit). Each one covers the page, plays, then
@@ -326,6 +326,30 @@ function InkBloom() {
   );
 }
 
+/* Headline slam: the headline hits one huge word at a time on black, the school photo showing through the letters,
+   with hard cuts between words. Then the whole headline appears at full size and shrinks exactly onto the real
+   headline on the page (the copy is laid out at the h1's own box and scaled up from there), and the black lifts. */
+const HS_WORDS = ['All', 'of', 'school.', 'One', 'place.'];
+function HeadlineSlam() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!, h1 = document.querySelector('.lp-hero h1');
+    const vw = innerWidth, vh = innerHeight;
+    const r = h1 ? h1.getBoundingClientRect() : { left: vw * .1, top: vh * .3, width: vw * .8, height: vh * .4 };
+    const s = Math.min(vw * .9 / r.width, vh * .82 / r.height);
+    Object.assign(el.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+    el.style.setProperty('--dx', (vw / 2 - (r.left + r.width / 2)) + 'px');
+    el.style.setProperty('--dy', (vh / 2 - (r.top + r.height / 2)) + 'px');
+    el.style.setProperty('--s', String(s));
+  }, []);
+  return (
+    <div class="lp-intro hs" aria-hidden="true">
+      {HS_WORDS.map((w, k) => <b key={w} class="hs-word" style={{ '--k': k, '--len': w.length } as any}>{w}</b>)}
+      <div ref={ref} class="hs-final">{HS_WORDS.join(' ')}</div>
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
@@ -338,5 +362,6 @@ export const INTROS = {
   puzzle: { C: Puzzle, ms: 3600, shift: 1.35 },
   desk: { C: Desk, ms: 3600, shift: 1.35 },
   bloom: { C: InkBloom, ms: 3500, shift: 1.3 },
+  slam: { C: HeadlineSlam, ms: 3100, shift: .55 },
 } as const;
 export type IntroName = keyof typeof INTROS;

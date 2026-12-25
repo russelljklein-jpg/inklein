@@ -607,3 +607,28 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .ib .lp-intro-word { animation: ib-word 1s cubic-bezier(.2, .8, .2, 1) 1.75s both; }
 @keyframes ib-word { from { opacity: 0; filter: blur(14px); transform: scale(1.08); letter-spacing: .02em; } }
 .ib .lp-intro-word .ik-word { height: clamp(64px, 15vmin, 150px); }
+
+/* Headline slam (views/intros.tsx HeadlineSlam). Word k is on screen from 0.12 + k * 0.34 s for 0.34 s. */
+.hs { background: transparent; }
+.hs::before { content: ''; position: absolute; inset: 0; background: #0e0306; animation: hs-lift .55s cubic-bezier(.4, 0, .2, 1) 2.05s forwards; }
+@keyframes hs-lift { to { opacity: 0; } }
+.hs-word { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; white-space: nowrap; text-transform: uppercase; letter-spacing: var(--display-tracking);
+  font: var(--display-weight) min(calc(220vw / (var(--len) + .6)), 62vh)/.86 var(--font-display); color: transparent;
+  background: linear-gradient(rgba(255, 70, 105, .5), rgba(255, 140, 160, .35)), url(/photos/angular-roof.webp) center / cover; -webkit-background-clip: text; background-clip: text;
+  opacity: 0; animation: hs-slam .34s linear calc(.12s + var(--k) * .34s) forwards; }
+.hs-word:nth-child(even) { background: linear-gradient(#fff, #fff); -webkit-background-clip: text; background-clip: text; }
+@keyframes hs-slam {
+  0% { opacity: 1; transform: scale(1.35); filter: blur(10px); }
+  22% { transform: scale(1); filter: blur(0); }
+  99% { opacity: 1; transform: scale(.97); }
+  100% { opacity: 0; transform: scale(.97); }
+}
+.hs-final { position: fixed; color: #fff; text-transform: uppercase; letter-spacing: var(--display-tracking); font: var(--display-weight) clamp(58px, 8.6vw, 136px)/.86 var(--font-display); max-width: 9ch; transform-origin: 50% 50%;
+  animation: hs-final .75s cubic-bezier(.65, 0, .2, 1) 1.85s both, hs-handoff 0s linear 2.62s forwards; }
+/* The real headline takes over in the same frame the copy leaves, instead of rising in. */
+.lp.entering.intro-slam .lp-w > span { animation: none; }
+.lp.entering.intro-slam .lp-hero h1 { animation: hs-h1 0s linear 2.62s both; }
+@keyframes hs-h1 { from { visibility: hidden; } to { visibility: visible; } }
+@keyframes hs-final { 0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(calc(var(--s) * 1.08)); }
+  12% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(var(--s)); } 35% { transform: translate(var(--dx), var(--dy)) scale(var(--s)); } 100% { opacity: 1; transform: none; } }
+@keyframes hs-handoff { to { opacity: 0; } }
