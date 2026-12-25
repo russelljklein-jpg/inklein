@@ -97,12 +97,57 @@ function tick(ctx: Ctx, o: AudioNode, t: number) {
   osc.connect(g).connect(o); osc.start(t); osc.stop(t + .04);
 }
 
-export function schedule(kind: string, ctx: Ctx, dest: AudioNode, t0: number) {
+/** Other endings Russell can compare for Paper storm (?sound=<name>). */
+function sine(ctx: Ctx, o: AudioNode, t: number, f: number, vol: number, attack: number, len: number, type: OscillatorType = 'sine') {
+  const osc = ctx.createOscillator(); osc.type = type; osc.frequency.value = f;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  osc.connect(g).connect(o); osc.start(t); osc.stop(t + len + .05);
+}
+/** Glass: a bright, clear major-seventh chord with a long shimmering ring. */
+function glass(ctx: Ctx, o: AudioNode, t: number) {
+  [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((f, i) => {
+    sine(ctx, o, t + i * .012, f, .09, .006, 2.8);
+    sine(ctx, o, t + i * .012, f * 2.005, .025, .004, 1.4);
+  });
+}
+/** Marimba: wooden mallet notes rolled quickly upwards. */
+function marimba(ctx: Ctx, o: AudioNode, t: number) {
+  [311.13, 392, 466.16, 622.25, 783.99].forEach((f, i) => {
+    const at = t + i * .055;
+    sine(ctx, o, at, f, .26, .003, .9);
+    sine(ctx, o, at, f * 4, .05, .002, .18);
+  });
+}
+/** Pad: a soft, airy chord that blooms in slowly and floats out. */
+function pad(ctx: Ctx, o: AudioNode, t: number, len = 3) {
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .7;
+  lp.frequency.setValueAtTime(400, t); lp.frequency.exponentialRampToValueAtTime(3000, t + .7); lp.frequency.exponentialRampToValueAtTime(600, t + len);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.22, t + .45); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  lp.connect(g).connect(o);
+  [174.61, 261.63, 349.23, 440, 523.25, 698.46].forEach(f => [-7, 0, 7].forEach(c => {
+    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = f; osc.detune.value = c;
+    const v = ctx.createGain(); v.gain.value = .07; osc.connect(v).connect(lp); osc.start(t); osc.stop(t + len + .05);
+  }));
+}
+/** Ding: a light two-note rise, short and tidy. */
+function ding(ctx: Ctx, o: AudioNode, t: number) {
+  chime(ctx, o, t, 783.99, .2, 1.2);
+  chime(ctx, o, t + .12, 1174.66, .2, 1.8);
+}
+export const PAPER_SOUNDS = ['warm', 'glass', 'marimba', 'pad', 'ding'] as const;
+
+export function schedule(kindAndSound: string, ctx: Ctx, dest: AudioNode, t0: number) {
   const o = out(ctx, dest);
+  const [kind, sound = 'warm'] = kindAndSound.split(':');
   if (kind === 'paper') {
     for (let k = 0; k < 22; k++) rustle(ctx, o, t0 + .15 + k * .07 + Math.random() * .04, .05 + k * .004);
     snap(ctx, o, t0 + 1.68, .5);
-    chord(ctx, o, t0 + 1.7);
+    const end = t0 + 1.7;
+    if (sound === 'glass') glass(ctx, o, end);
+    else if (sound === 'marimba') marimba(ctx, o, end);
+    else if (sound === 'pad') pad(ctx, o, end);
+    else if (sound === 'ding') ding(ctx, o, end);
+    else chord(ctx, o, end);
   } else if (kind === 'bell') {
     for (let k = 0; k < 8; k++) tick(ctx, o, t0 + .1 + k * .175);
     bell(ctx, o, t0 + 1.43);
