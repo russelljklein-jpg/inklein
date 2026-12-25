@@ -31,7 +31,7 @@ import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './
 import { cleanTree, leaves, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
 import {
-  APPLY_AT, combineGrading, combineWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, pickGrading, planWork, policySig,
+  APPLY_AT, combineGrading, combineWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, periodsWith, quarterStyle, pickGrading, planWork, policySig,
   rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
 } from './core/coursedocs.ts';
 
@@ -269,7 +269,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const yearStart = schoolYearOf(name, text);
   const unit = unitOfTitle(name);
   const localG0 = text && wantGrading ? localGrading(text) : null;
-  const localP = text && wantGrading ? localPeriods(text) : null;
+  const localP = text && wantGrading ? periodsWith(localPeriods(text), quarterStyle(text)) : null;
   const localG = localG0 ? { ...localG0, periods: localP } : null;
   // Quarter and semester weighting the reader couldn't follow is worth a read by the reading service.
   const wantPeriods = !!text && wantGrading && !localP && mentionsPeriodWeights(text);

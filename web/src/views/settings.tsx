@@ -246,10 +246,10 @@ function Periods() {
   return (
     <div class="card pad stack">
       <div><h3>Grading periods</h3>
-        <p class="small muted">How your school splits the year. Every class uses this{own ? `, except ${own} with ${own === 1 ? 'its' : 'their'} own (from a course document or set in the class)` : ''}.</p></div>
-      {quarters && <p class="small">Your school's quarter dates are already here. Pick "Semesters made of quarters" or "Quarters" to weight them.</p>}
+        <p class="small muted">How your school splits the year. Every class uses this{own ? `, except ${own} with ${own === 1 ? 'its' : 'their'} own (from a course document or set in the class)` : ''}. When a class's course expectations say how its quarters count, that comes first.</p></div>
+      {quarters && <p class="small">Your school's quarter dates are already here. Pick "Semesters made of quarters" or "Quarters" to grade by them.</p>}
       <PeriodTreeEditor tree={tree} current={() => latest.current} school={schoolPeriods.value} onChange={(t, o) => {
-        const next = t && t.nodes.length ? cleanTree({ ...t, from: 'student' }) : null;
+        const next = t && t.nodes.length ? cleanTree({ ...t, from: 'student' }) : { preset: 'none' as const, nodes: [], from: 'student' as const };   // "whole year", picked on purpose
         put(next, o.save);
         if (o.save && (o.kind === 'dates' || o.kind === 'shape')) mirror(next);
       }} />

@@ -80,6 +80,7 @@ GRADING
 - scale: the letter-grade cutoffs (minimum percent for each letter) only if the document lists them.
 - missing: "zero" if missing work counts as zero, "exclude" if it doesn't count until submitted, else "unknown".
 - gradingPeriods: only if the document says how quarter, semester, exam or year grades combine (for example "Semester grade: Quarter 1 40%, Quarter 2 40%, Final exam 20%"). name as written; weight in percent of the larger period it belongs to; partOf: the name of that larger period (e.g. "Semester 1", or "Semester" when it applies to every semester), or null for parts of the whole year. Leave empty if not stated.
+- quarters: "together" if the document says a semester grade is cumulative (all the work of both quarters counts in one running grade, or quarter grades are only progress reports); "separate" if it says each quarter is graded on its own and the quarter grades are averaged or combined into the semester grade; "unknown" if it doesn't say. A "cumulative exam" says nothing about this.
 - notes: up to 4 short plain sentences about late work, retakes, or rounding, only if stated.
 - evidence: up to 4 short exact quotes (under 15 words each) from the document showing the weights.
 - isGradingDocument: false if this document doesn't describe how the grade is calculated.
@@ -99,6 +100,7 @@ export const READ_SCHEMA = {
     scale: { type: 'ARRAY', items: { type: 'OBJECT', properties: { letter: { type: 'STRING' }, min: { type: 'NUMBER' } }, required: ['letter', 'min'] } },
     missing: { type: 'STRING', enum: ['zero', 'exclude', 'unknown'] },
     gradingPeriods: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, weight: { type: 'NUMBER', nullable: true }, partOf: { type: 'STRING', nullable: true } }, required: ['name'] } },
+    quarters: { type: 'STRING', enum: ['together', 'separate', 'unknown'] },
     notes: { type: 'ARRAY', items: { type: 'STRING' } },
     evidence: { type: 'ARRAY', items: { type: 'STRING' } },
     items: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
@@ -213,7 +215,7 @@ export function normalizeGrading(raw: unknown): Grading | null {
   const missing = (['zero', 'exclude', 'unknown'] as const).find(m => m === r.missing) ?? 'unknown';
   for (const n of Array.isArray(r.notes) ? r.notes.slice(0, 4) : []) { const t = str(n, 240); if (t) notes.push(t); }
   const evidence = (Array.isArray(r.evidence) ? r.evidence : []).map(e => str(e, 140)).filter(Boolean).slice(0, 4);
-  const periods = normalizePeriods(r.gradingPeriods);
+  const periods = periodsWith(normalizePeriods(r.gradingPeriods), r.quarters === 'together' || r.quarters === 'separate' ? r.quarters : null);
   if (!categories.length && method !== 'points' && !scale) return null;
   return { method, categories, scale, missing, periods, notes: notes.slice(0, 6), confidence: Math.max(0.05, Math.min(1, Math.round(confidence * 100) / 100)), evidence };
 }
@@ -281,6 +283,45 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
     if (out.filter(o => !o.exam).length >= 2) return out;
   }
   return null;
+}
+
+/** How a semester treats its quarters: one running grade, or each graded on its own and then averaged. */
+export type QuarterStyle = 'together' | 'separate';
+
+/**
+ * What a document says in words about its quarters, no AI: "Semester grades are cumulative", "Quarter grades are
+ * progress reports", or "The semester grade is the average of the two quarter grades". Null when it says neither, or both.
+ */
+export function quarterStyle(text: string): QuarterStyle | null {
+  const Q = String.raw`(?:quarters?|quarterly|marking periods?|q[1-4]|semesters?|s[12])`;
+  let together = false, separate = false;
+  // A sentence at a time; "cumulative" about an exam, a project or a GPA isn't about how the grade adds up.
+  for (const raw of text.replace(/\r/g, '').split(/\n+|(?<=[.!?;])\s+/)) {
+    const s = raw.replace(/\bcumulative(?:\s+(?:final|semester|midterm|year-end|written|end-of-\w+))*\s+(?:exams?|examinations?|tests?|assessments?|projects?|papers?|portfolios?|finals?|review|gpa)\b/gi, ' ');
+    if (!new RegExp(String.raw`\b${Q}\b`, 'i').test(s) || !/\b(grades?|graded|grading|averages?|averaged|marks?|points?|scores?|gradebook)\b/i.test(s)) continue;
+    const no = /\b(not|never|isn't|aren't|won't|don't|doesn't|no longer)\b/i.test(s);
+    if (/\b(are|is|be)\s+(?:both\s+)?(?:not|never)\s+(?:be\s+)?averaged\b|\b(?:not|never)\s+(?:an?|the)\s+average\b|\bnot\s+cumulative\b/i.test(s)) { if (/\bnot\s+cumulative\b/i.test(s)) separate = true; else together = true; continue; }
+    if (/\bresets?\b|\bstarts?\s+over\b|\b(?:fresh|clean)\s+(?:start|slate)\b/i.test(s)) { if (no) together = true; else separate = true; continue; }
+    if (no) continue;
+    if (/\bcumulative(?:ly)?\b|\baccumulat\w+|\brunning\s+(?:grade|average|total)\b|\bcarr(?:y|ies|ied)\s+over\b|\bquarter\w*\s+grades?\b[^.]{0,40}\b(?:progress\s+(?:reports?|grades?)|snapshots?|check-?ins?)\b/i.test(s)) together = true;
+    else if (/\baverag(?:e|ed|ing|es)\b[^.]{0,50}\b(?:quarters?|q[1-4]|marking periods?)\b|\b(?:quarters?|quarter\s+grades?|q[1-4]|marking periods?)\b[^.]{0,50}\b(?:averaged|equally weighted|count equally|counts? equally|weighted equally)\b/i.test(s) && /\bsemester|\byear|\bfinal grade\b|\bs[12]\b/i.test(s)) separate = true;
+  }
+  return together === separate ? null : together ? 'together' : 'separate';
+}
+
+/**
+ * The document's periods with what it says about its quarters. Written weights ("Quarter 1 45%") already say the
+ * quarters count one by one, so they win. With no weights at all, two even semesters are made that count that way.
+ */
+export function periodsWith(periods: PeriodNode[] | null, style: QuarterStyle | null): PeriodNode[] | null {
+  if (!style) return periods;
+  const quarters = (n: 1 | 2): PeriodNode[] => [2 * n - 1, 2 * n].map(q => ({ key: 'q' + q, name: 'Quarter ' + q, weight: 50, ref: 'Q' + q }));
+  const base = periods ?? ([1, 2] as const).map((n): PeriodNode => ({ key: 's' + n, name: 'Semester ' + n, weight: 50 }));
+  return base.map(n => {
+    if ((n.key !== 's1' && n.key !== 's2') || n.children?.length || (periods && style === 'together')) return n;
+    const { ref: _r, ...rest } = n;
+    return { ...rest, together: style === 'together', children: quarters(n.key === 's1' ? 1 : 2) };
+  });
 }
 
 /** The name of one part of a period rule: "Quarter 1", "Q2", "1st Quarter", "Semester exam", "Fall semester", "Semester work". */
@@ -364,8 +405,9 @@ export function localPeriods(text: string): PeriodNode[] | null {
   return normalizePeriods(rows) ?? normalizePeriods(rows.filter(r => r.partOf)) ?? normalizePeriods(rows.filter(r => !r.partOf));
 }
 
-/** The document talks about weighting quarters or semesters (so it's worth asking the reading service when the reader can't follow it). */
-export const mentionsPeriodWeights = (text: string) => /\b(quarter|semester|marking period)s?\b[^\n]{0,80}?\d{1,3}\s*%/i.test(text);
+/** The document talks about how quarters or semesters count (so it's worth asking the reading service when the reader can't follow it). */
+export const mentionsPeriodWeights = (text: string) => /\b(?:quarter|semester|marking period)s?\b[^.\n]{0,80}\b(?:averag\w+|cumulative|combined?)\b|\b(?:averag\w+|cumulative|combined?)\b[^.\n]{0,80}\b(?:quarter|marking period)s?\b/i.test(text)
+  || /\b(quarter|semester|marking period)s?\b[^\n]{0,80}?\d{1,3}\s*%/i.test(text);
 
 const LETTER = /^(?:[A-F][+-]?|E)$/i;
 const NOT_A_CATEGORY = /^(total|overall|grade|grades|final grade|course grade|your grade|the grade|late|penalty|deduction|attendance policy)\b/i;

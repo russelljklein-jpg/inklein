@@ -11,6 +11,7 @@ import { addDocLink, chooseDocs, connectGoogle, ignoreDoc, integrationFor, outco
 import { courses, docs, now } from '../data/store';
 import type { ClassDoc } from '../data/types';
 import { courseById, courseShort, setupOf } from '../lib/derive';
+import { countsTogether } from '@core/periods';
 import { ago } from '../lib/format';
 import type { Grading } from '@core/coursedocs';
 import { Icon } from '../ui/icons';
@@ -98,7 +99,7 @@ export function CourseDocs({ courseId, onClose, onAdjust }: { courseId: string; 
         <h3>How it's graded</h3>
         <p><b>{su.label}</b></p>
         <p class="small muted">{su.detail}</p>
-        {using?.grading && <p class="small">{gradingSummary(using.grading)}{using.grading.periods ? '. Grading periods from the document too.' : ''}</p>}
+        {using?.grading && <p class="small">{gradingSummary(using.grading)}{using.grading.periods ? countsTogether({ preset: 'custom', nodes: using.grading.periods }) === true ? '. All of a semester\'s work counts together.' : countsTogether({ preset: 'custom', nodes: using.grading.periods }) === false ? '. Each quarter is graded on its own, then combined.' : '. Grading periods from the document too.' : ''}</p>}
         <div class="cd-actions">
           <button class="btn small" onClick={onAdjust}><Icon name="edit" />Adjust the grading</button>
           {others.map(d => <button key={d.id} class="btn small" disabled={!!busy} onClick={() => run('g' + d.id, () => useDocForGrading(courseId, d.id))}>Use "{d.title}" instead</button>)}

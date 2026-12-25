@@ -11,7 +11,7 @@ import { pct, num, dayLabel, localDate } from '../lib/format';
 import { now, tz } from '../data/store';
 import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
-import { cleanTree, findNode, type NodeResult, type PeriodTree } from '@core/periods';
+import { cleanTree, countsTogether, findNode, type NodeResult, type PeriodTree } from '@core/periods';
 import { PeriodSelect } from './periodpick';
 import { PeriodTreeEditor, useTreeDraft } from './periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
@@ -877,7 +877,7 @@ function PeriodsEditor({ courseId }: { courseId: string }) {
           // "Whole year" while the school has periods is saved as an empty tree, so the school's don't apply here.
           put(t && t.nodes.length ? { ...t, from } : school ? { preset: 'none', nodes: [], from: 'student' } : null, o.save);
         }} />
-      {usingSchool && <p class="small">This class uses your school's grading periods. <button class="link" onClick={() => put({ ...school!, from: 'student' })}>Change them for this class only</button></p>}
+      {usingSchool && <p class="small">{countsTogether(school) ? 'This class uses your school\'s grading periods. All of a semester\'s work counts together unless its course documents say otherwise.' : 'This class uses your school\'s grading periods.'} <button class="link" onClick={() => put({ ...school!, from: 'student' })}>Change them for this class only</button></p>}
       {docTree && !usingDoc && !usingSchool && <p class="small">"{fromDoc!.title}" describes grading periods. <button class="link" onClick={() => put(docTree)}>Use what it says</button></p>}
       {!school && !schoolPeriods.value.length && own && own.nodes.length > 0 && <p class="xs muted">Set your school's grading periods in Settings once and every class can use them.</p>}
     </div>

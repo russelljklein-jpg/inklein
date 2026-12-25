@@ -192,3 +192,45 @@ describe('grading periods in a standards-based class', () => {
     expect(r.primary.percent).toBeCloseTo(q1 * 0.45 + q2 * 0.55, 6);
   });
 });
+
+import { countsTogether, foldTogether, schoolDefault, withTogether } from '../../supabase/functions/_shared/core/periods';
+
+describe('quarters that count together, or each on its own', () => {
+  const even = () => buildTree('semesters-quarters');
+  // Q1: 90 of 100. Q2: 20 of 40, then 10 of 10.
+  const items = [g('a', '2026-10-01', 90, 100), g('b', '2026-11-20', 20, 40), g('c', '2026-12-01', 10, 10)];
+  const s1 = (t: PeriodTree) => calculateTree(points, items, foldTogether(t, SCHOOL), SCHOOL, '2026-12-09').year.children[0].percent;
+  it('averages the quarter grades when each is graded on its own', () => {
+    expect(s1(withTogether(even(), false))).toBeCloseTo((90 + 60) / 2, 6);
+  });
+  it('is one running semester grade when they count together', () => {
+    expect(s1(withTogether(even(), true))).toBeCloseTo(120 / 150 * 100, 6);
+  });
+  it('keeps the exam beside the semester\'s work', () => {
+    const t = foldTogether(withTogether(buildTree('semesters-quarters', { exam: 20 }), true), SCHOOL);
+    expect(t.nodes[0].children!.map(c => [c.key, c.weight, !!c.exam])).toEqual([['s1w', 80, false], ['s1x', 20, true]]);
+    const r = calculateTree(points, [...items, g('x', '2027-01-20', 50, 100, null, 'Semester 1 final exam')], t, SCHOOL, '2027-01-21');
+    expect(r.year.children[0].percent).toBeCloseTo(80 * 0.8 + 50 * 0.2, 6);
+  });
+  it('work put in a quarter by hand stays in its semester', () => {
+    const t = foldTogether(withTogether(even(), true), SCHOOL);
+    expect(place({ title: 'Lab', date: '2026-10-01' }, 'q3', t, SCHOOL)).toMatchObject({ key: 's2', how: 'chosen' });
+  });
+  it('uses dates typed on the quarters, and none when only one quarter has them', () => {
+    const t = withTogether(even(), true);
+    const [q1, q2] = t.nodes[0].children!;
+    q1.start = '2026-09-10'; q1.end = '2026-11-10';
+    expect(spanOf(foldTogether(t, []).nodes[0], [])).toBeNull();
+    q2.start = '2026-11-11'; q2.end = '2027-01-20';
+    expect(spanOf(foldTogether(t, []).nodes[0], [])).toEqual({ start: '2026-09-10', end: '2027-01-20' });
+  });
+  it('defaults to together, except when quarters were weighted differently or it was chosen', () => {
+    expect(countsTogether(schoolDefault(even()))).toBe(true);
+    expect(countsTogether(schoolDefault(roadmap()))).toBe(false);
+    expect(countsTogether(schoolDefault(withTogether(even(), false)))).toBe(false);
+    expect(countsTogether(buildTree('quarters'))).toBeNull();
+  });
+  it('is kept when saved', () => {
+    expect(countsTogether(cleanTree(JSON.parse(JSON.stringify(withTogether(even(), true)))))).toBe(true);
+  });
+});

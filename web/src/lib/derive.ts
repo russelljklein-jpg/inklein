@@ -1,7 +1,7 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, type TimelinePoint, DEFAULT_SCALE } from '@core/grades';
-import { calculateTree, calculateTreeWith, cleanTree, findNode, leaves, undated, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
+import { buildTree, calculateTree, calculateTreeWith, cleanTree, findNode, foldTogether, leaves, refKey, schoolDefault, undated, withTogether, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs, gradeDay } from '@core/dates';
 import { policySig } from '@core/coursedocs';
@@ -99,21 +99,28 @@ export interface CourseGrade {
 
 /** The school's grading periods, as the period engine reads them. */
 export const schoolPeriods = computed<SchoolPeriod[]>(() => periods.value.map(p => ({ name: p.name, starts_on: p.starts_on, ends_on: p.ends_on })));
-/** The school's grading periods, set once in Settings: every class uses them unless it has its own. */
+/**
+ * The school's grading periods, set once in Settings: every class uses them unless it has its own. With nothing set
+ * but the quarters' dates known, semesters whose work counts together. An empty one means "whole year".
+ */
 export const schoolTree = computed<PeriodTree | null>(() => {
   const t = cleanTree(profile.value?.prefs?.periods ?? null);
-  return t && t.nodes.length ? t : null;
+  if (t) return t.nodes.length ? schoolDefault(t) : null;
+  const ends = new Map(schoolPeriods.value.map(p => [refKey(p.name), p.ends_on]));
+  const has = (...qs: string[]) => qs.every(q => ends.has(q));
+  // The second semester's dates can come later: they're needed once the first is over.
+  return has('q1', 'q2') && (has('q3', 'q4') || today.value <= ends.get('q2')!) ? withTogether(buildTree('semesters-quarters'), true) : null;
 });
+/** "Whole year" was picked for the class (or for the school, when the class has nothing of its own). */
+const wholeYear = (p: Policy | undefined): boolean => cleanTree(p?.periods ?? profile.value?.prefs?.periods ?? null)?.nodes.length === 0;
 /**
  * A class's grading-period tree: its own when it has one (from its course document or set for it; an empty one
- * means "whole year" even though the school has periods), otherwise the school's. Null for a whole-year class.
+ * means "whole year" even though the school has periods), otherwise the school's. A semester whose quarters count
+ * together is one period here. Null for a whole-year class.
  */
 export function treeOf(p: Policy | undefined): PeriodTree | null {
-  if (p?.periods != null) {
-    const t = cleanTree(p.periods);
-    return t && t.nodes.length ? t : null;
-  }
-  return schoolTree.value;
+  const t = p?.periods != null ? cleanTree(p.periods) : schoolTree.value;
+  return t && t.nodes.length ? foldTogether(t, schoolPeriods.value) : null;
 }
 /** Work placed in a grading period by hand: assignment id → leaf key. */
 export const chosenPeriods = computed(() => new Map(assignments.value.filter(a => a.period_key).map(a => [a.id, a.period_key ?? null])));
@@ -270,7 +277,6 @@ export function simulateSkills(courseId: string, extra: SkillScore[]): { percent
 
 export const courseGrades = computed<Map<string, CourseGrade>>(() => {
   const out = new Map<string, CourseGrade>();
-  const per = currentPeriod.value;
   const school = schoolPeriods.value, day = today.value, chosen = chosenPeriods.value;
   for (const c of courses.value) {
     const p = policies.value.find(x => x.course_id === c.id);
@@ -313,6 +319,7 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
         simulate: its => { const r = calculateTree(engine, its, tree, school, day, chosen); const n = findNode(r.year, pr.key) ?? r.primary; return { percent: n.percent, letter: n.letter }; } });
       continue;
     }
+    const per = wholeYear(p) ? null : currentPeriod.value;
     const result = per ? calculate(engine, items, { period: { start: per.starts_on, end: per.ends_on } }) : flat;
     out.set(c.id, { course: c, policy: p, engine, items, scope: items, result, flat, hasGrades: items.some(i => i.state === 'graded'),
       shown: { ...plain(result), label: per ? per.name : null },
