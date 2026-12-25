@@ -391,6 +391,7 @@ export function Landing() {
 
       <footer class="lp-foot">
         <span>© {new Date().getFullYear()} Inklein</span>
+        <a href="/help/">Help</a>
         <a href="/about">About Inklein</a>
         <a href="/grade-calculator">Grade calculator</a>
         <a href="/gpa-calculator">GPA calculator</a>
