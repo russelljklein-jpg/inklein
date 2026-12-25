@@ -355,7 +355,15 @@ function Look() {
           </div></div>
       </div>
       <details class="card pad fine">
-        <summary><b>Fine-tune</b><span class="small muted">Headings, text size, spacing, corners, animation</span></summary>
+        <summary><b>Fine-tune</b><span class="small muted">Header, headings, text size, spacing, corners, animation</span></summary>
+        <div class="set-row" style={{ alignItems: 'stretch', flexDirection: 'column', gap: 10 }}><b>Header style</b>
+          <div class="head-picks">
+            {([['bright', p.theme === 'bold' ? 'Bright' : `${THEMES[p.theme].name}'s own`, p.theme === 'bold' ? 'A solid bar in your color, with the photo below it.' : `The header made for the ${THEMES[p.theme].name} look.`], ['deep', 'Deep', 'The photo runs behind the top bar, in a dark shade of your color.']] as const).map(([v, name, about]) => (
+              <button key={v} class="head-pick" aria-pressed={headerOf(p) === v} onClick={() => save({ header: v })}>
+                <span class={`head-pv ${v} of-${p.theme}`} style={{ '--pv': `url("${photoFor('today')?.small ?? photoUrl('building-exterior', true)}")` }} aria-hidden="true"><i /><b>Today</b></span>
+                <b>{name}</b><small>{about}</small>
+              </button>))}
+          </div></div>
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Headings</b></div>
           <div class="seg">{FONTS.map(([v, l]) => <button key={v} aria-pressed={p.font === v} onClick={() => save({ font: v })}>{l}</button>)}</div></div>
         {p.theme !== 'data' && <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Text size</b><p class="small muted">Small uses the Data look's sizes and spacing, with this look's colors and fonts.</p></div>
@@ -502,16 +510,8 @@ function Photos() {
   };
   return (
     <div>
-      <h3 class="set-h">Header style</h3>
-      <div class="head-picks">
-        {([['deep', 'Deep', 'The photo runs behind the top bar, in a dark shade of your color.'], ['bright', p.theme === 'bold' ? 'Bright' : `${THEMES[p.theme].name}'s own`, p.theme === 'bold' ? 'A solid bar in your color, with the photo below it.' : `The header made for the ${THEMES[p.theme].name} look.`]] as const).map(([v, name, about]) => (
-          <button key={v} class="head-pick" aria-pressed={headerOf(p) === v} onClick={() => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), header: v } })}>
-            <span class={`head-pv ${v} of-${p.theme}`} style={{ '--pv': `url("${photoFor('today')?.small ?? photoUrl('building-exterior', true)}")` }} aria-hidden="true"><i /><b>Today</b></span>
-            <b>{name}</b><small>{about}</small>
-          </button>))}
-      </div>
       <h3 class="set-h">Header photo</h3>
-      <p class="small muted" style={{ marginBottom: 12 }}>{p.theme === 'data' && headerOf(p) === 'bright' ? 'The Data look shows no photo unless the header is Deep. ' : ''}Photos you add are saved with your account, so every device has them.</p>
+      <p class="small muted" style={{ marginBottom: 12 }}>{p.theme === 'data' && headerOf(p) === 'bright' ? 'The Data look shows no photo unless Header style, under Fine-tune, is Deep. ' : ''}Photos you add are saved with your account, so every device has them.</p>
       <div class="photos">
         <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save('pages')} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
         {photos.value.map(ph => (
