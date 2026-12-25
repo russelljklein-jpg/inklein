@@ -20,7 +20,8 @@ self.addEventListener('fetch', e => {
     // Revalidate with the server every time, so a new version shows up on the next open, not after the HTTP cache expires.
     e.respondWith(fetch(r.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
       if (res.redirected) return Response.redirect(res.url, 302);   // e.g. /demo to /demo/: let the browser follow it
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(SHELL, copy)); }
+      // Only the app itself: another page (the GPA calculator, privacy) must not take its place offline.
+      if (res.ok && u.origin + u.pathname === SHELL) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(SHELL, copy)); }
       return res;
     }).catch(() => caches.match(SHELL).then(hit => hit || Response.error())));
     return;
