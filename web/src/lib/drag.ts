@@ -20,24 +20,30 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
     e.preventDefault();
     try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic events have no live pointer */ }
     const id = row.dataset.id!;
-    const startY = e.clientY, startScroll = scrollY;
-    let y = e.clientY, moved = false, raf = 0, target: Drop | null = null, warn: string | null = null;
+    const startX = e.clientX, startY = e.clientY, startScroll = scrollY;
+    let x = e.clientX, y = e.clientY, sideways = false, moved = false, raf = 0, target: Drop | null = null, warn: string | null = null;
     const line = document.createElement('div'); line.className = 'drop-line'; line.style.opacity = '0';
     const tag = document.createElement('div'); tag.className = 'drop-tag'; tag.style.opacity = '0';
 
+    // A day inside something folded shut can't be aimed at.
+    const days = () => [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null && !d.closest('.after.shut'));
     const start = () => {
       moved = true;
+      // Days side by side (a wide window): the row follows the pointer across as well as up and down.
+      sideways = new Set(days().map(d => Math.round(d.getBoundingClientRect().left))).size > 1;
       document.body.append(line, tag);
       row.classList.add('lifted'); root.classList.add('dragging'); document.body.classList.add('dragging');
       haptic();
     };
     const place = () => {
-      const days = [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null);
-      if (!days.length) return;
-      let best = days[0], dist = Infinity;
-      for (const d of days) {
+      const all = days();
+      if (!all.length) return;
+      let best = all[0], dist = Infinity;
+      for (const d of all) {
         const r = d.getBoundingClientRect();
-        const dd = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0, dx = !sideways ? 0 : x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        // The column under the pointer comes first, then the nearest day in it.
+        const dd = dx * 1e4 + dy;
         if (dd < dist) { dist = dd; best = d; }
       }
       const day = best.dataset.drop!;
@@ -58,13 +64,13 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
     const tick = () => {
       if (y < 90) scrollBy(0, -Math.ceil((90 - y) / 6));
       else if (y > innerHeight - 150) scrollBy(0, Math.ceil((y - innerHeight + 150) / 6));
-      row.style.transform = `translateY(${y - startY + scrollY - startScroll}px) scale(1.02)`;
+      row.style.transform = `translate(${sideways ? x - startX : 0}px, ${y - startY + scrollY - startScroll}px) scale(1.02)`;
       place();
       raf = requestAnimationFrame(tick);
     };
     const move = (ev: PointerEvent) => {
-      y = ev.clientY;
-      if (!moved && Math.abs(y - startY) > 4) { start(); raf = requestAnimationFrame(tick); }
+      x = ev.clientX; y = ev.clientY;
+      if (!moved && (Math.abs(y - startY) > 4 || Math.abs(x - startX) > 12)) { start(); raf = requestAnimationFrame(tick); }
     };
     const up = () => {
       cancelAnimationFrame(raf);
