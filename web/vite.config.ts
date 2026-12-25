@@ -25,10 +25,19 @@ function csp(): Plugin {
   };
 }
 
+/** The demo is a copy of the app with sample data, so search engines are told to skip it and list only the real home page. */
+function hideDemoFromSearch(): Plugin {
+  return {
+    name: 'inklein-demo-noindex',
+    transformIndexHtml: html => process.env.VITE_MOCK !== '1' ? html
+      : html.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'),
+  };
+}
+
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: '/',   // inklein.app serves the site from its root
-  plugins: [preact(), csp()],
+  plugins: [preact(), csp(), hideDemoFromSearch()],
   resolve: { alias: { '@core': fileURLToPath(new URL('../supabase/functions/_shared/core', import.meta.url)) } },
   server: { fs: { allow: ['..'] } },
   build: { outDir: '../dist', emptyOutDir: true, target: 'es2022', sourcemap: true },
