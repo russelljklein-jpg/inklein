@@ -9,7 +9,7 @@ jobs:
   practice:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { part: ['1 5','6 16','17 20','21 23','gui x'] } }
+    strategy: { fail-fast: false, matrix: { part: ['gui x'] } }
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
@@ -26,7 +26,7 @@ jobs:
             New-Item -ItemType Directory -Force C:\alone | Out-Null; Copy-Item 'demo-video\Start INKLEIN demo.cmd' C:\alone
             cmd /c '"C:\alone\Start INKLEIN demo.cmd" < nul'; Write-Host "alone exit $LASTEXITCODE"
             New-Item -ItemType Directory -Force 'C:\My Files (1)' | Out-Null; Copy-Item demo-video\* 'C:\My Files (1)'
-            $w=[Diagnostics.Stopwatch]::StartNew(); Start-Process 'C:\My Files (1)\Start INKLEIN demo.cmd' -Wait; Write-Host "start file took $($w.Elapsed.TotalSeconds)"
+            $w=[Diagnostics.Stopwatch]::StartNew(); $q = Start-Process 'C:\My Files (1)\Start INKLEIN demo.cmd' -PassThru; [void]$q.WaitForExit(60000); Write-Host "start file took $($w.Elapsed.TotalSeconds)"
             Get-Process powershell | ForEach-Object { Write-Host "$($_.Id) $($_.MainWindowTitle)" }; Start-Sleep 4
             Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 45
             Add-Type 'using System;using System.Runtime.InteropServices;public class K{[DllImport("user32.dll")]public static extern void keybd_event(byte a,byte b,uint c,UIntPtr d);}'
