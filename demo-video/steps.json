@@ -37,7 +37,7 @@
     },
     {
      "op": "point",
-     "name": "^Your assignments, grades and week",
+     "name": "your assignments, grades and week",
      "optional": true,
      "timeout": 4
     },
