@@ -35,8 +35,8 @@ a:hover > .avatar { transform: scale(1.06); }
 
 /* ---------- photo header ---------- */
 .hero { position: relative; isolation: isolate; padding: 8px var(--page-x) 18px; }
-.hero-in { max-width: 1240px; width: 100%; margin: 0 auto; position: relative; }
-.hero-in.narrow { max-width: 860px; }
+.hero-in { max-width: calc(1240px - 2 * var(--page-x)); width: 100%; margin: 0 auto; position: relative; }
+.hero-in.narrow { max-width: calc(860px - 2 * var(--page-x)); }
 .hero h1 { font: var(--display-weight) var(--t-3xl)/.95 var(--font-display); letter-spacing: var(--display-tracking); margin: 0; }
 .hero .sub { margin-top: 8px; font-size: var(--t-md); color: var(--ink-2); }
 .hero .summary { margin-top: 12px; font-size: var(--t-lg); line-height: 1.4; max-width: 34em; }
@@ -109,6 +109,34 @@ html[data-look="data"] .hero .summary { font-size: var(--t-md); color: var(--ink
   html[data-look="glass"] .hero { min-height: 400px; }
   html[data-look="bold"] .hero h1 { font-size: 84px; }
   html[data-look="classic"] .hero h1, html[data-look="glass"] .hero h1 { font-size: 58px; }
+}
+
+/* ---------- Deep header (Settings > Look > Header style): the photo runs up behind the top bar, in a dark shade of the accent.
+   The calendar's header (calendar.css) uses the same colors. ---------- */
+:root { --deep: color-mix(in oklab, var(--accent) 45%, #000); --deep-plain: color-mix(in oklab, var(--accent) 62%, #000);
+  --deep-wash: linear-gradient(180deg, color-mix(in srgb, var(--accent) 62%, transparent), color-mix(in srgb, color-mix(in srgb, var(--accent) 38%, #000) 80%, transparent) 62%, color-mix(in srgb, color-mix(in srgb, var(--accent) 22%, #000) 94%, transparent)); }
+html[data-header="deep"][data-look] .appbar { background: var(--deep); color: #fff; --logo-cap: currentColor; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-header="deep"][data-look].has-hero .shell.flush .appbar:not(.scrolled) { background: transparent; }
+html[data-header="deep"][data-look] .appbar .mark svg { color: #fff; filter: none; }
+html[data-header="deep"][data-look] .appbar .iconbtn .pip { background: #fff; box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 60%, #000); }
+html[data-header="deep"][data-look] .hero { min-height: 0; display: block; margin-top: 0; padding-top: 22px; padding-bottom: 24px; color: #fff; background: var(--deep); overflow: hidden; }
+html[data-header="deep"][data-look] .shell.flush .hero { margin-top: calc(-1 * var(--bar)); padding-top: calc(var(--bar) + 22px); }
+html[data-header="deep"][data-look] .hero.nophoto { background: var(--deep-plain); }
+html[data-header="deep"][data-look] .hero-photo { display: block; mix-blend-mode: normal; opacity: 1; }
+html[data-header="deep"][data-look] .hero-photo img { filter: grayscale(1) contrast(1.1) brightness(.9); mix-blend-mode: luminosity; opacity: .5; }
+html[data-header="deep"][data-look] .hero-photo img.wait { opacity: 0; }
+html[data-header="deep"][data-look] .hero-photo img.in { animation-name: deep-in; }
+@keyframes deep-in { from { opacity: 0; } }
+html[data-header="deep"][data-look] .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--deep-wash); }
+html[data-header="deep"][data-look] .hero.nophoto::after, html[data-header="deep"][data-look] .hero-fx { display: none; }
+html[data-header="deep"][data-look] .hero :is(h1, .sub, .summary, .updated) { text-shadow: none; }
+html[data-header="deep"][data-look] .hero .summary { color: #fff; }
+html[data-header="deep"][data-look] .hero :is(.sub, .updated) { color: rgba(255, 255, 255, .76); }
+html[data-header="deep"][data-look] .hero .summary .bad { color: #fff; background: none; padding: 0; text-shadow: none; text-decoration: underline; text-underline-offset: 3px; }
+html[data-header="deep"][data-look] .hero .updated.bad { color: #fff; }
+@media (min-width: 900px) {
+  html[data-header="deep"][data-look="bold"]:not([data-size]) .hero h1 { font-size: 72px; }
+  html[data-header="deep"][data-look] .shell.flush .hero { padding-top: calc(var(--bar) + 26px); }
 }
 
 /* ---------- word tab bar: each tab carries a live fact; a solid block slides to where you are ---------- */
