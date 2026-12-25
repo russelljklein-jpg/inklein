@@ -19,7 +19,7 @@ jobs:
           $a,$b = '${{ matrix.part }}'.Split(' ')
           $url = if ($a -eq '1') { 'https://inklein.app/privacy.html' } else { 'https://inklein.app/demo/?agreed&notips' }
           (Get-Item $chrome).VersionInfo.ProductVersion
-          Start-Process $chrome "--no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof $url"
+          Start-Process $chrome "--force-prefers-no-reduced-motion --no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof $url"
           Start-Sleep 8
           Start-Process powershell '-NoProfile -ExecutionPolicy Bypass -File demo-video\shots.ps1 C:\shots 420'
           if ($a -eq 'gui') {
