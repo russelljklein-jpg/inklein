@@ -207,3 +207,14 @@ describe('how quarters count, in a document\'s own words', () => {
     expect(normalizeGrading({ ...raw, quarters: 'unknown' })?.periods ?? null).toBeNull();
   });
 });
+
+describe('semesters written with roman numerals', () => {
+  const rule = 'Semester Weighting: Semester I accounts for 50% of the final course grade, and Semester II accounts for 50%.';
+  it('are the year\'s parts, never kinds of work', () => {
+    expect(localPeriods(rule)?.map(n => [n.key, n.weight, n.ref])).toEqual([['s1', 50, 'S1'], ['s2', 50, 'S2']]);
+    expect(localGrading(rule)).toBeNull();
+    expect(localGrading('Tests 90%\nHomework 10%\n' + rule)?.categories.map(c => [c.name, c.weight])).toEqual([['Tests', 90], ['Homework', 10]]);
+    expect(normalizePeriods([{ name: 'Semester I', weight: 45 }, { name: 'Semester II', weight: 55 }])?.map(n => n.weight)).toEqual([45, 55]);
+  });
+  it('leaves the word "I" alone', () => { expect(localPeriods('Each semester I expect 50% effort, and next semester i expect 50%.')).toBeNull(); });
+});
