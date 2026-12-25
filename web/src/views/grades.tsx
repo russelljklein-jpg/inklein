@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, suggestCategory, readLinkedGradebook, updateAssignment, updateCourse, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, suggestCategory, updateAssignment, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, skillScores, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
@@ -18,12 +18,12 @@ import { PeriodTreeEditor, useTreeDraft } from './periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
 import { levelOf, SKILL_SYSTEMS, suggestSystem, type SkillResult, type SkillSystem, type SystemKey } from '@core/skills';
-import { googleFileOf, parseGrades, type Pasted } from '../lib/paste';
-import { publishedCsvOf } from '@core/paste';
+import { parseGrades, type Pasted } from '../lib/paste';
 import { CourseDocs, DocsLine } from './coursedocs';
+import { FixGrade, type FixStep, type FixTool } from './fixgrade';
 import { Icon } from '../ui/icons';
-import { Callout, Empty, Modal, Seg, Switch, askConfirm, askText, openMenu } from '../ui/kit';
-import { go, href } from '../ui/router';
+import { Callout, Empty, Modal, Seg, Switch, askConfirm } from '../ui/kit';
+import { href } from '../ui/router';
 import { openAssignment } from './assignment';
 import { viewInApp } from './classroomwin';
 
@@ -102,6 +102,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [reading, setReading] = useState(false);
+  const [fix, setFix] = useState<FixStep | null>(null);
   // Which grading period the breakdown below shows: the current one unless the student picks another ('all' = the whole year).
   const [view, setView] = useState<string | null>(null);
   if (!c || !g) return <Empty title="Class not found" />;
@@ -118,31 +119,15 @@ function ClassGrade({ courseId }: { courseId: string }) {
   const su = setupOf(courseId);
   const hasWork = assignments.value.some(a => a.course_id === courseId);
   const hasCats = g.engine.categories.length > 0;
-  // Everything a student might need if something looks wrong, in one place. Nothing here is needed otherwise.
-  const fixMenu = (e: MouseEvent) => openMenu(e, [
-    { heading: true, label: 'If something looks wrong' },
-    { label: 'Change how it\'s graded', icon: 'scale', run: () => setPolicyOpen(true) },
-    { label: 'Course documents', icon: 'doc', run: () => setReading(true) },
-    { label: g.skills ? 'Add scores' : 'Add a grade', icon: 'plus', run: () => setAdding(true) },
-    ...(g.skills ? [] : [{ label: 'Paste grades from another site', icon: 'list', run: () => setPasting(true) }]),
-    // A linked gradebook is read right away and on every sync after: there's nothing to press.
-    { label: gb ? 'Change the gradebook link' : 'Link the teacher\'s gradebook', icon: 'link', run: async () => {
-      const u = await askText('Link to the teacher\'s gradebook (Google Sheet or website)', gb ?? '', 'Save');
-      if (u === null) return;
-      const url = /^https?:\/\//i.test(u) ? u.trim() : null;
-      await updateCourse(c.id, { gradebook_url: url, gradebook_source: url ? 'student' : null, gradebook_title: null, gradebook_checked_at: null, gradebook_summary: null });
-      if (url && (googleFileOf(url) || publishedCsvOf(url))) await readLinkedGradebook(c.id);
-    } },
-    { label: 'Rename, recolor or hide classes', icon: 'edit', run: () => go('/settings/classes') },
-    ...(c.link ? [{ label: 'Open the class in Classroom', icon: 'external', href: c.link, external: true }] : []),
-  ]);
+  // Every way to fix this grade starts in one place, which leads to the editor that does it.
+  const tool = (t: FixTool) => { setFix(null); ({ policy: setPolicyOpen, docs: setReading, add: setAdding, paste: setPasting })[t](true); };
   return (
     <div>
       <a class="back" href={href('/grades')}><Icon name="back" />All grades</a>
       <div class="class-hero" style={{ '--c': courseColor(c.id) }}>
         <div class="grow"><h1>{courseName(c)}</h1>{c.teacher && <p>{c.teacher}</p>}</div>
         {gb && <a class="btn ghost" href={gb} target="_blank" rel="noopener" title={c.gradebook_title ?? 'The teacher\'s gradebook'}><Icon name="external" />Gradebook</a>}
-        <button class="btn ghost" onClick={fixMenu}><Icon name="help" />Something wrong?</button>
+        <button class="btn ghost fix-grade" onClick={() => setFix('start')}><Icon name="edit" />Fix a grade</button>
       </div>
 
       <div class="card grade-hero" style={{ '--c': courseColor(c.id) }}>
@@ -153,7 +138,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
         </div>
         {g.skills ? <SkillsSummary sk={skNow!} system={g.skills.system} /> : st && <Standing st={st} percent={shown.percent!} />}
         {(g.tree ? g.flat : r).warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)', gridColumn: '1 / -1' }}>{w}</p>)}
-        <DocsLine courseId={courseId} onOpen={() => setReading(true)} />
+        <DocsLine courseId={courseId} onOpen={() => setFix(gb && c.gradebook_error ? 'gradebook' : 'math')} />
       </div>
 
       {g.tree && <PeriodBreakdown g={g} view={vk} onView={setView} onEdit={() => setPolicyOpen(true)} />}
@@ -200,6 +185,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
       <GradeHistory courseId={courseId} />
       <ClassTimesRow courseId={courseId} />
       <p class="disclaim">An estimate from Classroom and what you've entered. Your teacher's gradebook is the official grade.</p>
+      {fix && <FixGrade courseId={courseId} start={fix} onClose={() => setFix(null)} onTool={tool} />}
       {policyOpen && <PolicyEditor courseId={courseId} onClose={() => setPolicyOpen(false)} />}
       {adding && (g.skills ? <AddScores courseId={courseId} onClose={() => setAdding(false)} /> : <AddGrade courseId={courseId} onClose={() => setAdding(false)} />)}
       {pasting && <PasteGrades courseId={courseId} onClose={() => setPasting(false)} />}
@@ -238,7 +224,7 @@ function Standing({ st, percent }: { st: St; percent: number }) {
 
 /**
  * A class's grading periods, folded away until opened: the year, each semester and quarter with its grade and how
- * much it counts. Picking a quarter shows its categories and grades below. Weights live in "Change how it's graded".
+ * much it counts. Picking a quarter shows its categories and grades below. Weights live in Fix a grade, "Set it yourself".
  */
 function PeriodBreakdown({ g, view, onView, onEdit }: { g: CourseGrade; view: string | null; onView: (k: string) => void; onEdit: () => void }) {
   const t = g.tree!;

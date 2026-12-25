@@ -177,8 +177,8 @@ async def main():
     await step('enter a grade and the class grade recalculates', grade_entry())
 
     async def policy_weights():
-      await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text="Change how it's graded").click()
+      await pg.locator('button', has_text='Fix a grade').click()
+      await pg.locator('.fix-row', has_text='the total is wrong').click(); await pg.locator('.fix-row', has_text='Set it yourself').click()
       await expect(pg.locator('.modal', has_text='How Biology is graded')).to_be_visible()
       row = pg.locator('.modal .card').nth(0)
       w = row.locator('input[aria-label="Weight percent"]')
@@ -204,9 +204,29 @@ async def main():
       await expect(pg.locator('tr', has_text='Unit 4 Test').locator('a.row-open')).to_have_attribute('href', re.compile('^https://classroom'))
     await step('what-if: one at a time, never changes the real grade; cutoffs; Classroom links', what_if())
 
+    async def fix_grade():
+      await pg.locator('.docs-line').click()   # the line under the grade leads to the same place, at the calculation
+      await expect(pg.locator('.modal h2')).to_have_text("Fix how it's calculated")
+      await pg.locator('.fix .back').click()
+      await expect(pg.locator('.fix-list').last.locator('.fix-row')).to_have_count(4)
+      await pg.locator('.fix-row', has_text='One assignment is wrong').click()
+      row = pg.locator('.fix-work li', has_text='Unit 4 Test')
+      if not await row.count(): await pg.locator('.fix .seg button', has_text='No score').click()
+      sel = row.locator('select[aria-label^="Category for"]'); was = await sel.input_value()
+      await sel.select_option(''); await expect(sel).to_have_value('')
+      await sel.select_option(was); await expect(sel).to_have_value(was)
+      await row.get_by_role('button', name="Don't count").click()
+      await pg.locator('.fix input[type=search]').fill('unit 4 test')
+      await row.get_by_role('button', name='Count').click()
+      await row.locator('.fw-name').click()
+      await expect(pg.locator('.modal')).to_have_count(0)
+      await expect(pg.locator('.panel h3', has_text='Grade')).to_be_visible()
+      await pg.locator('.panel button[aria-label=Close]').click()
+    await step('fix a grade: one place asks what is off and leads to the fix', fix_grade())
+
     async def paste():
-      await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text='Paste grades').click()
+      await pg.locator('button', has_text='Fix a grade').click()
+      await pg.locator('.fix-row', has_text='A grade is missing').click(); await pg.locator('.fix-row', has_text='Paste a list').click()
       await pg.locator('.modal textarea').fill('Unit 4 Test\t91\t100\nPop quiz 4/5')
       await expect(pg.locator('.modal .pick')).to_have_count(2)
       await expect(pg.locator('.modal .pick').nth(0)).to_contain_text('Updates')
@@ -307,7 +327,7 @@ async def main():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='US History').click(); await pg.wait_for_timeout(800)
       await expect(pg.locator('.docs-line')).to_contain_text('From Course Expectations')   # set up by itself
-      await pg.locator('.docs-line').click()
+      await pg.locator('.docs-line').click(); await pg.locator('.fix-row', has_text='Use a different document').click()
       await expect(pg.locator('.modal .cd-list li', has_text='Unit 6 Syllabus')).to_contain_text('7 assignments')
       await pg.locator('.modal button', has_text='Allow Inklein to read class documents').click()   # Docs access, granted once
       await expect(pg.locator('.modal button', has_text='Allow Inklein to read class documents')).to_have_count(0)
@@ -319,7 +339,7 @@ async def main():
       await pg.locator('.modal-foot button', has_text='Done').click()
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(800)
-      await pg.locator('.docs-line').click()
+      await pg.locator('.docs-line').click(); await pg.locator('.fix-row', has_text='Use a different document').click()
       await expect(pg.locator('.modal .cd-list li', has_text='Algebra II, Spring 2026.docx')).to_contain_text('Upload a copy')
       await pg.locator('.modal-foot button', has_text='Done').click()
     await step('course documents: grading and homework found by themselves; add one Inklein missed', coursedocs())
@@ -327,9 +347,10 @@ async def main():
     async def sheet():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='Spanish II').click(); await pg.wait_for_timeout(800)
-      await pg.locator('button', has_text='Something wrong?').click()
+      await pg.locator('button', has_text='Fix a grade').click()
       # Nothing to press: a linked gradebook is read on its own, right away and on every sync.
-      await expect(pg.locator('.menu button', has_text="Check the teacher's gradebook now")).to_have_count(0)
+      await pg.locator('.fix-row', has_text="my teacher's gradebook").click()
+      await expect(pg.locator('.fix-said')).to_contain_text('reads it again on every sync')
       await pg.keyboard.press('Escape')
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
       await pg.locator('button.updated').click(); await pg.wait_for_timeout(1500)
@@ -371,8 +392,8 @@ async def main():
     async def dept_standards():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(500)
-      await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text="Change how it's graded").click()
+      await pg.locator('button', has_text='Fix a grade').click()
+      await pg.locator('.fix-row', has_text='the total is wrong').click(); await pg.locator('.fix-row', has_text='Set it yourself').click()
       await pg.get_by_role('radio', name='Standards-based').click()
       await expect(pg.get_by_role('heading', name='Use the Biology department system?')).to_be_visible()
       await expect(pg.locator('.dept-stds')).to_contain_text('Data Analysis')
@@ -441,8 +462,8 @@ async def main():
     async def standards_periods():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Chemistry').click(); await pg.wait_for_timeout(500)
-      await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text="Change how it's graded").click()
+      await pg.locator('button', has_text='Fix a grade').click()
+      await pg.locator('.fix-row', has_text='the total is wrong').click(); await pg.locator('.fix-row', has_text='Set it yourself').click()
       m = pg.locator('.modal')
       await m.locator('.pe select').select_option('semesters-quarters')
       for q, w in (('1', '45'), ('2', '55')):
@@ -483,8 +504,8 @@ async def main():
       await expect(pg.locator('.class-row', has_text='US History')).to_contain_text('Fall semester')   # every class uses the school's periods
       await expect(pg.locator('.class-row', has_text='Chemistry')).to_contain_text('Semester 1')       # ...except one with its own
       await pg.locator('.class-row', has_text='US History').click(); await pg.wait_for_timeout(500)
-      await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text="Change how it's graded").click()
+      await pg.locator('button', has_text='Fix a grade').click()
+      await pg.locator('.fix-row', has_text='the total is wrong').click(); await pg.locator('.fix-row', has_text='Set it yourself').click()
       m = pg.locator('.modal')
       await expect(m.locator('select[aria-label="Grading periods"]')).to_have_value('school')
       await m.get_by_role('button', name='Change them for this class only').click()
@@ -497,8 +518,8 @@ async def main():
     async def edit_added_grade():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
       await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(500)
-      await pg.locator('button', has_text='Something wrong?').click()
-      await pg.locator('.menu button', has_text='Add a grade').click()
+      await pg.locator('button', has_text='Fix a grade').click()
+      await pg.locator('.fix-row', has_text='A grade is missing').click(); await pg.locator('.fix-row', has_text='Add one grade').click()
       m = pg.locator('.modal')
       await m.locator('input[placeholder="Quiz 4"]').fill('Quiz 9')
       await m.locator('input.num').nth(0).fill('17'); await m.locator('input.num').nth(1).fill('20')
