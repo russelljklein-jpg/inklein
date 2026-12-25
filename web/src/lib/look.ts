@@ -18,8 +18,11 @@ export interface LookPrefs {
   size?: 'look' | 'small';
   /** 'pages' = a different photo per page; a built-in photo id; 'user:<id>' = one the student added (synced); 'mine' = an older device-only photo; 'none'. */
   photo: string;
+  /** 'deep' = the photo runs up behind the top bar in a dark shade of the accent; 'bright' = the look's own header. null = the look's usual one. */
+  header?: 'deep' | 'bright' | null;
 }
-export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages' };
+export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages', header: null };
+export const headerOf = (p: LookPrefs): 'deep' | 'bright' => p.header ?? (p.theme === 'bold' ? 'deep' : 'bright');
 
 export const THEMES: Record<LookName, { name: string; blurb: string; accent: string }> = {
   bold: { name: 'Bold', blurb: 'Big condensed type and solid color blocks.', accent: '#9e1631' },
@@ -149,6 +152,7 @@ effect(() => {
   const p = look.value, d = dark.value, root = document.documentElement;
   root.dataset.look = p.theme;
   root.dataset.mode = d ? 'dark' : 'light';
+  root.dataset.header = headerOf(p);
   if (p.size === 'small' && p.theme !== 'data') root.dataset.size = 'compact'; else delete root.dataset.size;
   const set = (k: string, v: string | null) => (v == null ? root.style.removeProperty(k) : root.style.setProperty(k, v));
   set('--accent', p.accent ? (d ? `color-mix(in oklab, ${p.accent} 62%, white)` : p.accent) : null);
@@ -162,6 +166,7 @@ effect(() => {
   requestAnimationFrame(() => {
     const meta = document.querySelector('meta[name="theme-color"]:not([media])') ?? (() => { const m = document.createElement('meta'); m.name = 'theme-color'; document.head.append(m); return m; })();
     document.querySelectorAll('meta[name="theme-color"][media]').forEach(m => m.remove());
-    (meta as HTMLMetaElement).content = getComputedStyle(root).getPropertyValue(p.theme === 'bold' ? '--accent' : '--bg').trim() || '#000';
+    (meta as HTMLMetaElement).content = headerOf(p) === 'deep' ? `color-mix(in srgb, ${getComputedStyle(root).getPropertyValue('--accent').trim() || '#9e1631'} 72%, black)`
+      : getComputedStyle(root).getPropertyValue(p.theme === 'bold' ? '--accent' : '--bg').trim() || '#000';
   });
 });

@@ -262,15 +262,13 @@ const Story = Chapters;
  * The opening (views/intros.tsx): once per visit, then the hero arrives piece by piece. /?intro=<name> plays one of the
  * options being tried, every time. Any tap, click or key skips it; with reduced motion it never plays.
  */
-const INTRO_KEY = 'inklein.homeIntro';
 function useIntro() {
   const [kind] = useState<IntroName | null>(() => {
     try {
       if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
       const asked = new URLSearchParams(location.search).get('intro');
       if (asked && asked in INTROS) return asked as IntroName;
-      if (sessionStorage.getItem(INTRO_KEY)) return null;
-      sessionStorage.setItem(INTRO_KEY, '1'); return 'paper';
+      return 'slam';   // every time the signed-out home page opens (Russell, 2026-12-25)
     } catch { return null; }
   });
   const [stage, setStage] = useState<'play' | 'done'>(kind ? 'play' : 'done');
@@ -304,7 +302,7 @@ export function Landing() {
     </div>
   );
   return (
-    <div class={'lp' + (intro.kind ? ' entering' : '')} style={intro.kind ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
+    <div class={'lp' + (intro.kind ? ' entering intro-' + intro.kind : '')} style={intro.kind ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
       {intro.playing && intro.kind && (() => { const C = INTROS[intro.kind].C; return <C />; })()}
       <header class="lp-top on-hero">
         <a class="lp-brand" href={BASE} aria-label="Inklein home"><Wordmark /></a>
