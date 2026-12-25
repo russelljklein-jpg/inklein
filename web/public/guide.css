@@ -1,4 +1,4 @@
-/* The how-to guides (google-classroom-calendar.html, google-classroom-missing-assignments.html). Adds to gpa-calculator.css. */
+/* The how-to guides (google-classroom-*.html) and the help pages (help/). Adds to gpa-calculator.css. */
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 .hero h1 { font-size: clamp(52px, 8vw, 88px); max-width: 12ch; }
@@ -24,4 +24,19 @@ dd { margin: 4px 0 14px; color: var(--ink-2); }
 .btns { display: flex; flex-wrap: wrap; gap: 10px; }
 .quiet-btn { background: var(--field); color: var(--ink); }
 .cta .small { font-size: 14px; }
+/* The help pages */
+.shot { display: block; width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line); margin: 0 0 18px; }
+.shot.narrow { max-width: 400px; }
+.next { margin-top: 44px !important; font-weight: 650; }
+.guides { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.guides a { display: grid; align-content: start; gap: 8px; padding: 20px; border-radius: 14px; background: var(--field); color: var(--ink); text-decoration: none; }
+.guides b { font: 800 30px/.95 "Barlow Condensed", system-ui, sans-serif; text-transform: uppercase; }
+.guides span { color: var(--ink-2); font-size: 15px; }
+@media (hover: hover) { .guides a:hover { background: var(--red); color: #fff; } .guides a:hover span { color: #fff; } }
+.faq { max-width: 680px; margin-top: 52px; }
+.faq h2 { font-size: 40px; }
+.faq h3 { font-size: 18px; margin: 28px 0 10px; }
+.faq details p a, .cta p a { color: inherit; }
+.links { display: grid; gap: 4px; justify-items: start; margin: 12px 0 0; }
+.links a { color: inherit; display: flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
 @media (max-width: 640px) { .answer { padding: 20px; } .answer p { font-size: 18px; } article h2 { font-size: 36px; } }

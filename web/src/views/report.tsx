@@ -25,6 +25,9 @@ const open = signal<{ kind: Kind; page: string } | null>(null);
 /** The page is noted when the form opens. Only its name: never which class or assignment is on it. */
 export const openReport = (kind: Kind = 'problem') => { open.value = { kind, page: route.value.parts[0] ?? 'today' }; };
 
+/** The guides and quick answers (web/public/help). They're pages of the site, so the demo and the desktop app open them too. */
+export const HELP = '/help/';
+
 export const supportMail = (subject = 'Help with Inklein', body = '') =>
   `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}${body ? `&body=${encodeURIComponent(body)}` : ''}`;
 export const SupportLink = ({ subject }: { subject?: string }) => <a class="link" href={supportMail(subject)}>{SUPPORT_EMAIL}</a>;
@@ -64,6 +67,7 @@ function ReportForm({ start, page }: { start: Kind; page: string }) {
       <Seg label="What is this about?" value={kind} options={KINDS} onChange={setKind} />
       <label class="field"><span>{ASK[kind][0]}</span>
         <textarea class="input" ref={box} rows={5} maxLength={4000} value={text} placeholder={ASK[kind][1]} onInput={e => setText((e.target as HTMLTextAreaElement).value)} /></label>
+      {kind === 'question' && <p class="small muted">It may already be answered in <a class="link" href={HELP} target="_blank" rel="noopener">Help</a>.</p>}
       {err && <Callout tone="bad"><p>{err}</p><p><a class="link" href={mail}>Email it instead</a></p></Callout>}
       {DEMO ? <p class="small muted">This is the demo, so your message goes by email.</p>
         : <p class="small muted">Sends the page you're on and your browser type too. Any reply goes to {profile.value?.email ?? 'your account\'s email'}.</p>}
@@ -80,6 +84,7 @@ export function HelpSec() {
   };
   return (
     <div class="card pad">
+      <div class="set-row"><div class="grow"><b>Guides and answers</b><p class="small muted">Short how-tos for every part of Inklein.</p></div><a class="btn set-btn" href={HELP} target="_blank" rel="noopener"><Icon name="doc" />Open</a></div>
       <div class="set-row"><div class="grow"><b>Report a problem</b><p class="small muted">Something broken or a grade that looks wrong.</p></div><button class="btn set-btn" onClick={() => openReport()}><Icon name="flag" />Report</button></div>
       <div class="set-row"><div class="grow"><b>Share an idea</b><p class="small muted">Something you wish Inklein did.</p></div><button class="btn set-btn" onClick={() => openReport('idea')}><Icon name="sparkle" />Share</button></div>
       <div class="set-row"><div class="grow"><b>Email support</b><p class="small"><SupportLink /></p></div><button class="btn set-btn" onClick={copy}><Icon name="mail" />Copy address</button></div>
