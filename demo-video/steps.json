@@ -509,7 +509,7 @@
     },
     {
      "op": "say",
-     "text": "The Grades page lists every class, and says where Inklein got the grading rules for each one."
+     "text": "The Grades page lists every class. Each class's own page says where Inklein got its grading rules."
     },
     {
      "op": "pause",
@@ -529,7 +529,7 @@
     },
     {
      "op": "click",
-     "name": "From (?!Google Classroom)|department standards",
+     "name": "^US History",
      "role": "link",
      "timeout": 60
     },
@@ -638,7 +638,7 @@
     },
     {
      "op": "say",
-     "text": "Each class now says where its grading rules came from. A student in this many classes has dozens of attached files, and usually doesn't know which one holds the grading policy or the homework dates."
+     "text": "Each class's own page says where its grading rules came from. A student in this many classes has dozens of attached files, and usually doesn't know which one holds the grading policy or the homework dates."
     },
     {
      "op": "pause",
@@ -1824,7 +1824,7 @@
     },
     {
      "op": "click",
-     "name": "From Google Classroom|Total points",
+     "name": "^Biology|^World History",
      "role": "link",
      "timeout": 10
     },
