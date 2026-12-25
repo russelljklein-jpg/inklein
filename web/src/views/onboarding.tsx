@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateCourse, updateProfile } from '../data/actions';
 import { backend, courses, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
-import { skipTutorial, startTutorial } from './tour';
+import { skippedPrefs, startTutorial } from './tour';
 import { courseColor, courseName, liveAssignments, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
@@ -19,11 +19,15 @@ export function Onboarding() {
   const step = asked === 2 && !connected ? 1 : asked;
   const set = (n: number) => setQuery({ step: String(n), connected: null, error: null, service: null });
   const finish = async (tour: boolean) => {
-    await updateProfile({ onboarding: { ...(profile.value?.onboarding ?? {}), done: true } });
-    backend.track('onboarding.done', { tour });
-    // Skipping means no tutorial at all, now or when each page first opens. It's under the ? button any time.
-    if (!tour) await skipTutorial();
+    // Leave the setup address before the app draws, and save "skipped" in the same step: waiting for the server in
+    // between showed "Page not found" and started the tour someone had just skipped.
+    const saved = updateProfile({
+      onboarding: { ...(profile.value?.onboarding ?? {}), done: true },
+      ...(tour ? {} : { prefs: skippedPrefs() }),
+    });
     go('/');
+    await saved;
+    backend.track('onboarding.done', { tour });
     if (tour) setTimeout(() => startTutorial(), 900);
   };
   const err = q.get('error'), missed = (q.get('service') ?? '').split(',').filter(Boolean);

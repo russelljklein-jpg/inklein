@@ -6,8 +6,9 @@
  */
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
-import { updatePrefs } from '../data/actions';
+import { updatePrefs, updateProfile } from '../data/actions';
 import { profile } from '../data/store';
+import type { Prefs } from '../data/types';
 import { page, type Page } from '../lib/look';
 import { visibleCourses } from '../lib/derive';
 import { go, route } from '../ui/router';
@@ -92,8 +93,9 @@ export function startTutorial() {
   const list = ORDER.filter(k => HOME[k]()).flatMap(key => (TOURS[key] ?? []).map(step => ({ key, step })));
   if (list.length) tour.value = { list, i: 0, full: true };
 }
-/** Skip the tutorial: nothing shows by itself again (the ? button still has it). */
-export function skipTutorial(): Promise<unknown> { tour.value = null; return updatePrefs({ tips: { ...tips(), ...allSeen(), tutorial: true } }); }
+/** The preferences of someone who skipped the tutorial: nothing shows by itself again (the ? button still has it). */
+export const skippedPrefs = (): Prefs => ({ ...(profile.value?.prefs ?? {}), tips: { ...tips(), ...allSeen(), tutorial: true } });
+function skipTutorial() { tour.value = null; updateProfile({ prefs: skippedPrefs() }); }
 export function replayAll() { const t = { ...tips() }; for (const k of Object.keys(t)) if (k.startsWith('tour:')) delete t[k]; delete t.off; delete t.tutorial; updatePrefs({ tips: t }); }
 export function setTipsOff(off: boolean) { updatePrefs({ tips: { ...tips(), off } }); }
 
