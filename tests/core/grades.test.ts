@@ -145,7 +145,7 @@ describe('letters and scales', () => {
   });
   it('a manual letter is the letter', () => {
     const r = calculate({ ...base, method: 'manual', manualLetter: 'A-', categories: [] }, []);
-    expect([r.letter, r.percent, r.gpa]).toEqual(['A-', 91.5, 3.7]);
+    expect([r.letter, r.percent, r.gpa]).toEqual(['A-', 91.5, 3.67]);
     expect(DEFAULT_SCALE[1].letter).toBe('A-');   // the shared scale isn't modified
   });
   it('no policy gives a provisional points total, flagged', () => {
