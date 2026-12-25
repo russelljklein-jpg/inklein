@@ -13,9 +13,9 @@ import { Icon } from '../ui/icons';
 import { Empty, Seg } from '../ui/kit';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
-import { LetterBars, MiniCharts, Spotlight } from './gradecharts';
+import { type ChartStyle, PickChart } from './gradecharts';
 
-const Pick = ({ 1: MiniCharts, 2: Spotlight, 3: LetterBars } as Partial<Record<string, typeof MiniCharts>>)[new URLSearchParams(location.search).get('chart') ?? ''];
+const Pick = ({ a: 'curve', b: 'moves', c: 'dots' } as Partial<Record<string, ChartStyle>>)[new URLSearchParams(location.search).get('chart') ?? ''];
 
 export function Insights() {
   const courses = visibleCourses.value.filter(c => courseTimeline(c.id).length > 0);
@@ -32,7 +32,7 @@ export function Insights() {
             <button class="chip" aria-pressed={sel === 'all'} onClick={() => setSel('all')}>All classes</button>
             {courses.map(c => <button key={c.id} class="chip" aria-pressed={sel === c.id} style={{ '--c': courseColor(c.id) }} onClick={() => setSel(c.id)}><i />{courseShort(c)}</button>)}
           </div>
-          {sel === 'all' && Pick ? <Pick ids={courses.map(c => c.id)} since={span === '30' ? now.value - 30 * 864e5 : null} open={setSel} /> : <Chart key={sel + span} courseIds={sel === 'all' ? courses.map(c => c.id) : [sel]} since={span === '30' ? now.value - 30 * 864e5 : null} />}
+          {sel === 'all' && Pick ? <PickChart kind={Pick} ids={courses.map(c => c.id)} since={span === '30' ? now.value - 30 * 864e5 : null} /> : <Chart key={sel + span} courseIds={sel === 'all' ? courses.map(c => c.id) : [sel]} since={span === '30' ? now.value - 30 * 864e5 : null} />}
         </>}
       </section>
       <Helps />
