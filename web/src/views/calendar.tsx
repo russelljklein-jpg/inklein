@@ -107,7 +107,8 @@ export function CalendarView() {
   const plan = (e: MouseEvent) => openMenu(e, [
     { label: 'Spread out my work', icon: 'spread', run: () => setTool('spread') },
     { label: 'Find study times', icon: 'clock', run: () => setTool('times') },
-    ...(cal?.status === 'connected' ? [{ label: 'Send to Google Calendar', icon: 'sync', run: () => { pushPlanToCalendar(); } }] : [])]);
+    ...(cal?.status === 'connected' ? [{ label: 'Send to Google Calendar', icon: 'sync', run: () => { pushPlanToCalendar(); } }] : []),
+    ...(view === 'two' ? [] : [{ sep: true, label: '' }, { label: 'See two weeks', icon: 'calendar', run: () => { setToolState(null); setView('two'); } }])]);
   const add = (e: MouseEvent) => openMenu(e, [
     { label: 'Study time or event', icon: 'calendar', run: () => setNewAt({ start: defaultStart() }) },
     { label: 'Task', icon: 'plus', run: () => (addOpen.value = {}) },
@@ -129,7 +130,7 @@ export function CalendarView() {
           {!(inMonth ? day.slice(0, 7) === t.slice(0, 7) : shown.includes(t)) && <button class="cal-btn" onClick={() => setQuery({ week: null, day: null })}>Today</button>}
           <span class="grow" />
           <div class="cal-views" role="group" aria-label="View">
-            {([['day', 'Day'], ['week', wide ? 'Week' : '3 days'], ['two', '2 weeks'], ['month', 'Month']] as const).map(([v, label]) => <button key={v} aria-pressed={view === v} onClick={() => { if (tool && (v === 'month' || v === 'two')) setToolState(null); setView(v); }}>{label}</button>)}
+            {([['day', 'Day'], ['week', wide ? 'Week' : '3 days'], ...(view === 'two' ? [['two', '2 weeks'] as const] : []), ['month', 'Month']] as const).map(([v, label]) => <button key={v} aria-pressed={view === v} onClick={() => { if (tool && (v === 'month' || v === 'two')) setToolState(null); setView(v); }}>{label}</button>)}
           </div>
           <button class={'cal-btn cal-todo' + (list && !tool ? ' on' : '')} aria-pressed={list} aria-label={`To-do list, ${left} left ${during}`} onClick={() => { if (tool) { setTool(null); setList(true); } else setList(!list); }}><Icon name="list" /><span>To-do</span><i>{left}</i></button>
           <button class="cal-btn cal-plan" aria-label="Plan" onClick={plan}><Icon name="sparkle" /><span>Plan</span></button>
@@ -443,6 +444,9 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
         <label class="field" style={{ width: 96 }}><span>Minutes</span><input class="input num" type="number" min={15} max={720} step={15} value={len} onInput={e => setLen((e.target as HTMLInputElement).value)} /></label>
       </div>
       {kind === 'study' && a?.due_at && <p class="xs faint">Due {dayLabel(dueDayOf(a)!, today.value)} at {clock(a.due_at, z)}. {mins(a.est_minutes ?? 30)} estimated.</p>}
+      <details class="more-sec" open={!!ed?.guests?.length}>
+      <summary class="link">{ed ? 'Invite people' : 'Repeat or invite people'}</summary>
+      <div class="stack">
       {!ed && <div class="field"><span>Repeat</span>
         <Seg label="Repeat" value={repeat === 'week' && everyN === '2' ? 'two' : repeat} onChange={v => { setRepeat(v === 'two' ? 'week' : v); if (v === 'two') setEveryN('2'); else if (v === 'week') setEveryN('1'); }}
           options={[['off', 'Off'], ['week', 'Weekly'], ['two', 'Biweekly'], ['cycle', `${schoolDays.value?.length ?? 7}-day`]]} /></div>}
@@ -474,6 +478,8 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
         </div>
       )}
       <Guests list={guests} onChange={setGuests} text={guestText} onText={setGuestText} />
+      </div>
+      </details>
       {ed?.recurrence_id && (
         <label class="field"><span>Apply to</span>
           <select class="input" value={applyTo} onChange={e => setApplyTo((e.target as HTMLSelectElement).value as never)}>

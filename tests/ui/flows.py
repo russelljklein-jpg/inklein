@@ -88,6 +88,21 @@ async def main():
       assert due(before) == due(after), (before, after)   # the deadline didn't move
     await step('plan from the right-click menu without touching the deadline', plan_from_menu())
 
+    async def menu_more():
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(400)
+      await pg.locator('.task', has_text='Problem set 9').click(button='right')
+      menu = pg.locator('.menu')
+      await expect(menu.locator('button', has_text='Critical')).to_have_count(0)      # the rarer choices are one step in
+      await menu.locator('button', has_text='Importance, folder, select').click()
+      await menu.locator('button', has_text='Critical').click(); await pg.wait_for_timeout(300)
+      await expect(menu).to_have_count(0)
+      await pg.locator('.task', has_text='Problem set 9').click(button='right')
+      await menu.locator('button', has_text='Importance, folder, select').click()
+      await expect(menu.locator('button.on', has_text='Critical')).to_be_visible()
+      await pg.keyboard.press('Escape')
+      await pg.reload(); await pg.wait_for_timeout(500)
+    await step('the task menu keeps importance, folder and select one step in', menu_more())
+
     async def drag(page, handle, target_y):
       box = await handle.bounding_box()
       await page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
@@ -234,6 +249,12 @@ async def main():
       await pg.locator('.modal-foot button', has_text='Save 2').click()
       await expect(pg.locator('.toast', has_text='Saved 2 grades')).to_be_visible()
       await expect(pg.locator('tr', has_text='Pop quiz')).to_be_visible()
+      # A long list opens on its latest graded work; the rest is one tap away.
+      more = pg.locator('.more-rows')
+      await expect(more).to_contain_text('Show all 9 assignments')
+      await expect(pg.locator('.tbl tr', has_text='Lab report: osmosis')).to_have_count(0)
+      await more.click()
+      await expect(pg.locator('.tbl tr', has_text='Lab report: osmosis')).to_be_visible()
     await step("paste grades from a teacher's sheet", paste())
 
     async def suggest_and_add():
@@ -573,6 +594,7 @@ async def main():
       assert await pg.locator('.cal-day-n').count() == 5   # the school's day numbers sit under the dates
       await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
       await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Lab block')
+      await pg.locator('.modal summary', has_text='Repeat or invite').click()
       await pg.get_by_text('7-day', exact=True).click(); await pg.locator('.daybtn.on').click()
       for n in (2, 5): await pg.get_by_label(f'Day {n}', exact=True).click()
       await pg.locator('.btn.primary', has_text='Add').last.click(); await pg.wait_for_timeout(400)
@@ -588,6 +610,7 @@ async def main():
       await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
       await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
       await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Lab block')
+      await pg.locator('.modal summary', has_text='Repeat or invite').click()
       await pg.get_by_text('7-day', exact=True).click(); await pg.locator('.daybtn.on').click()
       await pg.get_by_label('Day 5', exact=True).click(); await pg.locator('.repeat-opts select').first.select_option('2')
       await expect(pg.locator('.repeat-opts')).to_contain_text('of every other cycle')
@@ -608,6 +631,7 @@ async def main():
       await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
       await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
       await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Study group')
+      await pg.locator('.modal summary', has_text='Repeat or invite').click()
       await pg.get_by_text('Biweekly').click()
       box = pg.get_by_label('Email to invite')
       await box.fill('sam@school'); await box.press('Enter')
@@ -657,7 +681,8 @@ async def main():
       await expect(pg.locator('.cal-col')).to_have_count(1)
       await pg.get_by_label('Next day').click(); await pg.wait_for_timeout(200)
       assert await pg.locator('.cal-dh.today[aria-pressed="true"]').count() == 0
-      await views.get_by_text('2 weeks', exact=True).click()
+      await expect(views.get_by_text('2 weeks', exact=True)).to_have_count(0)   # kept under Plan, out of the way until it's used
+      await pg.locator('.cal-plan').click(); await pg.locator('.menu').get_by_text('See two weeks').click()
       await expect(pg.locator('.mon-d')).to_have_count(14)
       await views.get_by_text('Week', exact=True).click()
       await expect(pg.locator('.cal-col')).to_have_count(7)
@@ -670,7 +695,7 @@ async def main():
       await expect(link).to_be_visible()
       await mp.goto(BASE + '#/calendar'); await mp.wait_for_timeout(1200)
       assert await mp.locator('.cal-col').count() == 3, 'a phone shows three days'
-      await mp.locator('.cal-views').get_by_text('2 weeks').click()
+      await mp.locator('.cal-plan').click(); await mp.locator('.menu').get_by_text('See two weeks').click(); await mp.wait_for_timeout(300)
       assert await mp.locator('.mon.list .mon-d').count() == 14
       wide = await mp.evaluate('document.documentElement.scrollWidth'); assert wide == 390, wide
       await mp.locator('.cal-views').get_by_text('3 days').click(); await mp.wait_for_timeout(300)

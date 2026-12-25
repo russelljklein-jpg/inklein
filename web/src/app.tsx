@@ -152,7 +152,6 @@ function Shell() {
   const help = (e: MouseEvent) => openMenu(e, [
     ...(tourKey() ? [{ label: 'Show me this page', icon: 'help', run: () => startTour() }] : []),
     toursOff() ? { label: 'Turn page tutorials on', icon: 'check', run: replayAll } : { label: 'Turn page tutorials off', icon: 'close', run: turnToursOff },
-    { label: 'Search', icon: 'search', run: () => (searchOpen.value = true) },
     { sep: true, label: '' },
     { label: 'Help and guides', icon: 'doc', href: HELP, external: true },
     { label: 'Report a problem', icon: 'flag', run: () => openReport() },
