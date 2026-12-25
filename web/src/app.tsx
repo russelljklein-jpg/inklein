@@ -125,7 +125,7 @@ function Shell() {
     const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id);
   }, [key]);
   useEffect(() => {
-    const f = () => { const photoLook = document.documentElement.dataset.look === 'classic' || document.documentElement.dataset.look === 'glass'; setScrolled(scrollY > (photoLook ? 150 : 8)); };
+    const f = () => { const photoLook = document.documentElement.dataset.look === 'classic' || document.documentElement.dataset.look === 'glass'; setScrolled(scrollY > (document.documentElement.dataset.header === 'deep' ? 24 : photoLook ? 150 : 8)); };
     f(); addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f);
   }, []);
   useAutoTour();
@@ -158,7 +158,7 @@ function Shell() {
     { label: 'Email support', icon: 'mail', href: supportMail() },
   ]);
   return (
-    <div class={'shell' + (r.parts[0] === 'calendar' ? ' on-cal' + (maint() || offlineSince.value != null ? '' : ' cal-top') : '')}>
+    <div class={'shell' + (r.parts[0] === 'calendar' ? ' on-cal' : '') + (maint() || offlineSince.value != null ? '' : ' flush')}>
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '')}>
         <a class="mark" href="#/" aria-label="Inklein, go to Today"><Wordmark /><Mark small /></a>

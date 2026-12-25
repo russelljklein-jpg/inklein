@@ -13,6 +13,10 @@ import { mins } from '../lib/format';
 export function Hero({ page, title, sub, narrow, children }: { page: Page; title: ComponentChildren; sub?: ComponentChildren; narrow?: boolean; children?: ComponentChildren }) {
   const ph = photoFor(page);
   useEffect(() => {
+    document.documentElement.classList.add('has-hero');
+    return () => document.documentElement.classList.remove('has-hero');
+  }, []);
+  useEffect(() => {
     if (!ph) return;
     document.documentElement.classList.add('has-hero-photo');
     return () => document.documentElement.classList.remove('has-hero-photo');

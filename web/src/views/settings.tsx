@@ -9,7 +9,7 @@ import type { Integration, Service } from '../data/types';
 import { courseColor, courseName, courseShort, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
 import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
 import { PeriodTreeEditor, schoolRowFor, useTreeDraft } from './periods';
-import { DEFAULT_LOOK, look, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
+import { DEFAULT_LOOK, headerOf, look, photoFor, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
 import { DONE_STYLES, doneStyle, finish, type DoneStyle } from '../lib/finish';
 import { haptic } from '../lib/haptics';
 import { reduced } from '../lib/motion';
@@ -366,7 +366,7 @@ function Look() {
             onInput={e => document.documentElement.style.setProperty('--radius', (e.target as HTMLInputElement).value + 'px')} onChange={e => save({ radius: +(e.target as HTMLInputElement).value })} /></label>
           {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
         <DonePick />
-        <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look' })}>Reset</button></div>
+        <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look', header: null })}>Reset</button></div>
       </details>
       <Photos />
       <div class="card pad">
@@ -501,8 +501,16 @@ function Photos() {
   };
   return (
     <div>
+      <h3 class="set-h">Header style</h3>
+      <div class="head-picks">
+        {([['deep', 'Deep', 'The photo runs behind the top bar, in a dark shade of your color.'], ['bright', p.theme === 'bold' ? 'Bright' : `${THEMES[p.theme].name}'s own`, p.theme === 'bold' ? 'A solid bar in your color, with the photo below it.' : `The header made for the ${THEMES[p.theme].name} look.`]] as const).map(([v, name, about]) => (
+          <button key={v} class="head-pick" aria-pressed={headerOf(p) === v} onClick={() => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), header: v } })}>
+            <span class={`head-pv ${v} of-${p.theme}`} style={{ '--pv': `url("${photoFor('today')?.small ?? photoUrl('building-exterior', true)}")` }} aria-hidden="true"><i /><b>Today</b></span>
+            <b>{name}</b><small>{about}</small>
+          </button>))}
+      </div>
       <h3 class="set-h">Header photo</h3>
-      <p class="small muted" style={{ marginBottom: 12 }}>Bold, Glass and Classic only. Photos you add are saved with your account, so every device has them.</p>
+      <p class="small muted" style={{ marginBottom: 12 }}>{p.theme === 'data' && headerOf(p) === 'bright' ? 'The Data look shows no photo unless the header is Deep. ' : ''}Photos you add are saved with your account, so every device has them.</p>
       <div class="photos">
         <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save('pages')} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
         {photos.value.map(ph => (
