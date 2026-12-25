@@ -631,6 +631,10 @@ async def main():
       await off.get_by_role('switch').click(); await o.wait_for_timeout(2500)
       await expect(off).to_contain_text('Not shown'); await expect(counted).to_have_text(str(n - 1))
       await o.locator('button.primary', has_text='Continue').click()
+      # The graduation year is already filled in from the classes (English 10), and the list starts at this year's seniors.
+      year = o.get_by_label('Graduation year')
+      await expect(year.locator('option:checked')).to_contain_text('Sophomore')
+      await expect(year.locator('option').first).to_contain_text('Senior')
       await o.locator('button', has_text='Show me around').click(); await o.wait_for_timeout(1600)
       await expect(o.locator('.hero h1', has_text='Tuesday')).to_be_visible()
       tip = o.locator('.tour-tip')

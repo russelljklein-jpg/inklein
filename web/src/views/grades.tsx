@@ -13,6 +13,7 @@ import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
 import { cleanTree, countsTogether, findNode, type NodeResult, type PeriodTree } from '@core/periods';
 import { PeriodSelect } from './periodpick';
+import { PastGpa } from './gpa';
 import { PeriodTreeEditor, useTreeDraft } from './periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
@@ -28,6 +29,7 @@ import { viewInApp } from './classroomwin';
 
 export function Grades({ courseId }: { courseId?: string }) {
   const root = useRef<HTMLDivElement>(null);
+  const [past, setPast] = useState(false);
   useEffect(() => countUp(root.current), [courseId]);
   if (courseId) return <div ref={root} class="page"><ClassGrade courseId={courseId} /></div>;
   const rows = visibleCourses.value;
@@ -37,11 +39,13 @@ export function Grades({ courseId }: { courseId?: string }) {
       <Hero page="grades" title="Grades" sub={`${rows.length} ${rows.length === 1 ? 'class' : 'classes'}${per ? `, ${per.name}` : ''}`}>
         {gpaYears.value && profile.value?.prefs.showGpa !== false && <div class="gpa">
           {gpaYears.value.current && <div class="gpa-stat"><b class="num" data-count>{gpaYears.value.current.value.toFixed(2)}</b><span>{gpaYears.value.current.label} GPA<small>{gpaYears.value.current.classes} {gpaYears.value.current.classes === 1 ? 'class' : 'classes'}</small></span></div>}
-          <div class="gpa-stat"><b class="num">{gpaYears.value.cumulative.toFixed(2)}</b><span>Cumulative<small>all of high school</small></span></div>
+          {gpaYears.value.cumulative && <div class="gpa-stat"><b class="num">{gpaYears.value.cumulative.value.toFixed(2)}</b><span>Cumulative<small>{gpaYears.value.cumulative.note}</small></span></div>}
           {gpaYears.value.years.length > 1 && <div class="gpa-by">{gpaYears.value.years.map(y => <span key={y.label} class={y.current ? 'on' : ''}><i>{y.label}</i>{y.gpa.toFixed(2)}</span>)}</div>}
+          {(gpaYears.value.missing.length > 0 || gpaYears.value.cumulative) && <button class="gpa-add" onClick={() => setPast(true)}><Icon name={gpaYears.value.missing.length ? 'plus' : 'edit'} />{gpaYears.value.missing.length ? 'Add past years' : 'Edit past years'}</button>}
         </div>}
         <a class="hero-close" href={href('/settings/classes')}><Icon name="edit" /><span>Edit classes</span></a>
       </Hero>
+      {past && <PastGpa onClose={() => setPast(false)} />}
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>

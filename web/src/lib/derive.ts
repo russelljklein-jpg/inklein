@@ -10,6 +10,7 @@ import { assignments, categories, courses, docs, grades, history, integrations, 
 import type { Assignment, ClassDoc, Course, Grade, Period, Policy } from '../data/types';
 import { localDate } from './format';
 import { gradeDates, type GradeDate, type GradeRow } from './gradedates';
+import { gpaOverYears, gradeIn, guessGradYear, schoolYearEnd } from './gradyear';
 import { dark } from './look';
 import { shade } from '../views/colors';
 
@@ -474,19 +475,13 @@ export const gpa = computed<{ value: number; classes: number } | null>(() => {
   return pts.length ? { value: Math.round((pts.reduce((a, b) => a + b, 0) / pts.length) * 100) / 100, classes: pts.length } : null;
 });
 
-const YEAR_NAME: Record<number, string> = { 9: 'Freshman', 10: 'Sophomore', 11: 'Junior', 12: 'Senior' };
-function currentYearLabel(): string {
-  const gy = profile.value?.grad_year;
-  if (!gy) return 'This year';
-  const d = new Date(now.value), end = d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear();
-  return YEAR_NAME[12 - (gy - end)] ?? 'This year';
-}
+/** What the student's classes, their documents and their school email suggest, whether or not a year is saved. */
+export const gradYearGuess = computed(() => guessGradYear({
+  emails: [profile.value?.email, ...integrations.value.map(i => i.google_email)],
+  classes: courses.value, docs: docs.value.map(d => d.title ?? ''),
+}, schoolYearEnd(now.value)));
+/** The student's own answer, or the guess until they give one. */
+export const gradYear = computed(() => profile.value?.grad_year ?? gradYearGuess.value);
 
-/** This year's GPA, the years before it, and the cumulative average across all of high school. */
-export const gpaYears = computed<{ current: { label: string; value: number; classes: number } | null; cumulative: number; years: { label: string; gpa: number; current?: boolean }[] } | null>(() => {
-  const cur = gpa.value, label = currentYearLabel();
-  const hist = profile.value?.prefs.gpaHistory ?? [];
-  const years = [...hist, ...(cur ? [{ label, gpa: cur.value, current: true }] : [])];
-  if (!years.length) return null;
-  return { current: cur ? { label, value: cur.value, classes: cur.classes } : null, cumulative: Math.round((years.reduce((a, y) => a + y.gpa, 0) / years.length) * 100) / 100, years };
-});
+/** This year's GPA, the past years the student entered, and the average across them. */
+export const gpaYears = computed(() => gpaOverYears(gpa.value, profile.value?.prefs.gpaHistory ?? [], gradYear.value == null ? null : gradeIn(gradYear.value, schoolYearEnd(now.value))));
