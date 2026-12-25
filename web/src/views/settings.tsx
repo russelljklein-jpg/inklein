@@ -1,4 +1,5 @@
 import { canInstall, installOpen } from '../ui/install';
+import { GradYearField } from './gpa';
 import { forget } from '../data/offline';
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
@@ -6,7 +7,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
 import type { Integration, Service } from '../data/types';
-import { courseColor, courseName, courseShort, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
+import { courseColor, courseName, courseShort, gradYear, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
 import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
 import { PeriodTreeEditor, schoolRowFor, useTreeDraft } from './periods';
 import { DEFAULT_LOOK, look, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
@@ -82,8 +83,8 @@ function ProfileSec() {
   return (
     <div class="card pad stack">
       <label class="field"><span>Name</span><input class="input" value={p.display_name ?? ''} onChange={e => updateProfile({ display_name: (e.target as HTMLInputElement).value })} /></label>
-      <div class="row" style={{ alignItems: 'end' }}>
-        <label class="field" style={{ width: 160 }}><span>Graduation year</span><input class="input num" type="number" min={2000} max={2100} value={p.grad_year ?? ''} onChange={e => updateProfile({ grad_year: Number((e.target as HTMLInputElement).value) || null })} /></label>
+      <div class="row" style={{ alignItems: 'start' }}>
+        <div style={{ width: 210 }}><GradYearField value={gradYear.value} onChange={y => updateProfile({ grad_year: y })} /></div>
         <label class="field grow"><span>School (optional)</span><input class="input" value={p.school_name ?? ''} onChange={e => updateProfile({ school_name: (e.target as HTMLInputElement).value || null })} /></label>
       </div>
       <label class="field"><span>Time zone</span><select class="input" value={p.timezone} onChange={e => updateProfile({ timezone: (e.target as HTMLSelectElement).value })}>{zones.map(z => <option key={z}>{z}</option>)}</select>

@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectGoogle, syncNow, updateCourse, updateProfile } from '../data/actions';
 import { backend, courses, docs, grades, integrations, meetings, profile, reload, runs, toast } from '../data/store';
 import { skippedPrefs, startTutorial } from './tour';
-import { courseColor, courseName, liveAssignments, setupOf, visibleCourses, classroom } from '../lib/derive';
+import { courseColor, courseName, gradYear, liveAssignments, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
 import { Callout, Switch } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
+import { GradYearField } from './gpa';
 import { openReport } from './report';
 
 export function Onboarding() {
@@ -23,6 +24,8 @@ export function Onboarding() {
     // between showed "Page not found" and started the tour someone had just skipped.
     const saved = updateProfile({
       onboarding: { ...(profile.value?.onboarding ?? {}), done: true },
+      // The year shown on this last step, guessed or picked: going on with it is the student's OK.
+      ...(gradYear.value ? { grad_year: gradYear.value } : {}),
       ...(tour ? {} : { prefs: skippedPrefs() }),
     });
     go('/');
@@ -52,17 +55,16 @@ const list = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1)
 
 function About({ next }: { next: () => void }) {
   const p = profile.value!;
-  const [name, setName] = useState(p.display_name ?? ''), [year, setYear] = useState(p.grad_year ? String(p.grad_year) : '');
+  const [name, setName] = useState(p.display_name ?? '');
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <>
       <div class="stack" style={{ gap: 6 }}><h1>Welcome to Inklein</h1><p class="muted">Your classes, work and grades in one place, set up and kept current for you. This takes about a minute.</p></div>
       <div class="card pad stack">
         <label class="field"><span>What should we call you?</span><input class="input" value={name} onInput={e => setName((e.target as HTMLInputElement).value)} /></label>
-        <label class="field"><span>Graduation year (optional)</span><input class="input num" type="number" style={{ width: 140 }} value={year} onInput={e => setYear((e.target as HTMLInputElement).value)} /></label>
         <p class="small muted">Time zone: {tz}. Deadlines show in this time zone.</p>
       </div>
-      <div class="row"><span class="grow" /><button class="btn primary" onClick={async () => { await updateProfile({ display_name: name.trim() || p.display_name, grad_year: Number(year) || null, timezone: tz }); next(); }}>Continue</button></div>
+      <div class="row"><span class="grow" /><button class="btn primary" onClick={async () => { await updateProfile({ display_name: name.trim() || p.display_name, timezone: tz }); next(); }}>Continue</button></div>
     </>
   );
 }
@@ -222,6 +224,7 @@ function Ready({ finish }: { finish: (tour: boolean) => void }) {
     <>
       <div class="stack" style={{ gap: 6 }}><h1>You're set</h1><p class="muted">Inklein keeps checking Classroom, your syllabi and your calendar, so new work, grades and changed deadlines show up by themselves.</p></div>
       {nCls > 0 && <div class="onb-facts"><span><b>{nCls}</b> classes</span><span><b>{work}</b> things to do</span></div>}
+      <div class="card pad"><GradYearField value={gradYear.value} onChange={y => updateProfile({ grad_year: y })} /></div>
       <div class="card pad stack onb-tabs" style={{ gap: 8 }}>
         <p class="small"><b>Today</b> Your list, by day. Check things off or drag them to another day.</p>
         <p class="small"><b>Grades</b> Every class's grade, worked out the way your teacher grades.</p>
