@@ -738,20 +738,17 @@ async def main():
       await o.locator('button', has_text='Show me around').click(); await o.wait_for_timeout(1600)
       await expect(o.locator('.hero h1', has_text='Tuesday')).to_be_visible()
       tip = o.locator('.tour-tip')
+      # Today's own tutorial, and nothing but Today's: it never leaves the page.
       await expect(tip).to_be_visible()
-      await tip.locator('button', has_text='Continue').click()
+      await tip.locator('button', has_text='Next').click()
       await tip.locator('button', has_text='Back').click()
-      await expect(tip.locator('.tour-n')).to_contain_text('1 of')
-      total = int((await tip.locator('.tour-n').inner_text()).split(' of ')[1])
-      assert total >= 25, total
-      # Every step shows (none skipped because its thing isn't on screen), and the tutorial walks through every page.
-      seen = set()
+      total = await tip.locator('.tour-prog i').count(); assert 3 <= total <= 5, total
       for k in range(1, total):
-        await tip.locator('button', has_text='Continue').click(); await o.wait_for_timeout(350)
-        await expect(tip.locator('.tour-n')).to_contain_text(f'{k + 1} of {total}', timeout=4000)
-        seen.add(o.url.split('#')[1].split('?')[0].split('/')[1] if '#/' in o.url else '')
-      assert {'', 'calendar', 'grades', 'insights', 'settings'} <= seen, seen
-      await tip.locator('button', has_text='Finish').click()
+        await tip.locator('button', has_text='Next').click()
+        await expect(tip.locator('.tour-prog i.on')).to_have_count(k + 1)
+        await expect(o.locator('.tour-spot')).to_be_visible()
+        assert o.url.endswith('#/'), o.url
+      await tip.locator('button', has_text='Done').click()
       await expect(tip).to_have_count(0)
       # Grades links straight to the class settings, where the class can be turned back on.
       await o.evaluate("location.hash = '#/grades'"); await expect(o.locator('.class-row')).to_have_count(n - 1)
@@ -759,7 +756,7 @@ async def main():
       sw = o.get_by_role('switch', name=re.compile('Show US History')); await expect(sw).to_have_attribute('aria-checked', 'false')
       await sw.click(); await o.locator('.hero button', has_text='Done').click()
       await expect(o.locator('.class-row')).to_have_count(n)
-    await step('onboarding: about you, one Google connect for everything, what was found, then the whole tutorial, every step', onboarding())
+    await step('onboarding: about you, one Google connect for everything, what was found, then Today\'s tutorial, every step', onboarding())
 
     async def skip_tutorial():
       o = await ctx.new_page()
@@ -773,17 +770,43 @@ async def main():
       for page in ['#/calendar', '#/grades', '#/insights', '#/']:
         await o.evaluate(f"location.hash = '{page}'"); await o.wait_for_timeout(1900)
         await expect(o.locator('.tour-tip')).to_have_count(0)
-      # Skip inside a page's tips ends every page's tips too.
-      p2 = await ctx.new_page()
-      await p2.goto(BASE.replace('&notips', '') + '#/calendar'); await p2.evaluate("localStorage.removeItem('inklein.mock.prefs')")
-      await p2.reload(); await p2.wait_for_timeout(2000)
-      await expect(p2.locator('.tour-tip')).to_be_visible()
-      await p2.locator('.tour-skip').click()
-      await p2.goto(BASE.replace('&notips', '') + '#/grades'); await p2.wait_for_timeout(2000)
-      await expect(p2.locator('.tour-tip')).to_have_count(0)
-      await p2.evaluate("localStorage.removeItem('inklein.mock.prefs')")
-      await o.close(); await p2.close()
-    await step('skipping the tutorial skips it everywhere', skip_tutorial())
+      await o.evaluate("localStorage.removeItem('inklein.mock.prefs')"); await o.close()
+    await step('skipping the tour in setup turns every page tutorial off', skip_tutorial())
+
+    async def page_tutorials():
+      for size in [{'width': 1360, 'height': 900}, {'width': 390, 'height': 844}]:
+        c = await b.new_context(viewport=size); q = await c.new_page(); tip = q.locator('.tour-tip')
+        async def to(h): await q.evaluate(f"location.hash = '{h}'"); await q.wait_for_timeout(400)
+        await q.goto(BASE.replace('&notips', '') + '#/')
+        await q.wait_for_timeout(600)
+        # Each page opens its own, by itself, once; every step points at something on that page.
+        for h in ['/', '/calendar', '/grades', 'class', '/insights', '/settings', '/dashboard']:
+          if h == 'class': h = (await q.locator('.class-row').first.get_attribute('href')).lstrip('#')
+          await to(h); await expect(tip).to_be_visible(timeout=5000); url = q.url
+          n = await tip.locator('.tour-prog i').count(); assert 1 <= n <= 5, (h, n)
+          for k in range(n):
+            await expect(tip.locator('.tour-prog i.on')).to_have_count(k + 1); await expect(q.locator('.tour-spot')).to_be_visible()
+            await q.wait_for_timeout(500); bx = await tip.bounding_box()
+            assert bx['x'] >= 0 and bx['y'] >= 0 and bx['x'] + bx['width'] <= size['width'] and bx['y'] + bx['height'] <= size['height'], (h, k, bx)
+            await tip.locator('button.primary').click()
+          await expect(tip).to_have_count(0); assert q.url == url, (url, q.url)
+        await to('/calendar'); await q.wait_for_timeout(1900); await expect(tip).to_have_count(0)
+        # The ? menu replays the open page's.
+        await q.locator('[aria-label="Help and tips"]').click(); await q.locator('.menu button', has_text='Show me this page').click()
+        await expect(tip).to_be_visible(); await q.keyboard.press('Escape'); await expect(tip).to_have_count(0)
+        # Show them again; skipping one leaves the others; Turn all off ends them.
+        await to('/settings/general'); await q.locator('button', has_text='Show them again').click()
+        await to('/grades'); await expect(tip).to_be_visible(timeout=5000); await tip.locator('.tour-skip').click(); await expect(tip).to_have_count(0)
+        await to('/insights'); await expect(tip).to_be_visible(timeout=5000); await tip.locator('.tour-skip').click()
+        await q.locator('.toast button', has_text='Turn all off').last.click()
+        await to('/'); await q.wait_for_timeout(1900); await expect(tip).to_have_count(0)
+        # Leaving a page closes its tutorial, and it isn't counted as seen.
+        await to('/settings/general'); await q.locator('button', has_text='Show them again').click()
+        await to('/grades'); await expect(tip).to_be_visible(timeout=5000)
+        await to('/settings/help'); await expect(tip).to_have_count(0)
+        await to('/grades'); await expect(tip).to_contain_text("Every class's grade", timeout=5000)
+        await c.close()
+    await step('page tutorials: one per page, first open only, replay, skip one, turn all off', page_tutorials())
 
     async def phone():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

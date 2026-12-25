@@ -26,7 +26,7 @@ import { integrationFor } from '../data/actions';
 import { DEFAULT_WIDGETS, WIDGETS } from './dashboard';
 import { HelpSec, openReport } from './report';
 import { TermsText } from './onboarding';
-import { replayAll, startTutorial } from './tour';
+import { replayAll } from './tour';
 import { ClassTimes, meetingText } from './classtimes';
 
 const SECTIONS: [string, string][] = [['look', 'Look'], ['general', 'General'], ['profile', 'Profile'], ['connections', 'Google'], ['classes', 'Classes'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms'], ['help', 'Help']];
@@ -448,7 +448,7 @@ function General() {
         <div class="set-row"><div class="grow"><b>Vibration</b><p class="small muted">A light tap on phones when you finish a task, drag or flip a switch.</p></div><Switch label="Vibration" on={pr?.haptics !== false} onChange={v => updatePrefs({ haptics: v })} /></div>
         <div class="set-row"><div class="grow"><b>Ask how long work took</b><p class="small muted">One tap in the Done message, while Inklein is still learning your pace. It makes time estimates fit you.</p></div><Switch label="Ask how long work took" on={pr?.askTime !== false} onChange={v => updatePrefs({ askTime: v })} /></div>
         {canInstall() && <div class="set-row"><div class="grow"><b>Get the app</b><p class="small muted">Inklein on your home screen or Dock, in its own window, opening offline.</p></div><button class="btn small" onClick={() => (installOpen.value = true)}><Icon name="download" />Install</button></div>}
-        <div class="set-row"><div class="grow"><b>Tutorial</b><p class="small muted">A walk through everything Inklein does, page by page. Each page's tips are also under the ? button.</p></div><button class="btn small" onClick={() => { replayAll(); startTutorial(); }}>Show me around</button></div>
+        <div class="set-row"><div class="grow"><b>Page tutorials</b><p class="small muted">Each page has a short one the first time you open it. The ? button shows it again.</p></div><button class="btn small" onClick={replayAll}>Show them again</button></div>
       </div>
       <DashboardPrefs />
     </div>
