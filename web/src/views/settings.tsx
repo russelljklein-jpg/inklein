@@ -342,7 +342,7 @@ function Planning() {
         ))}
       </div>
       <div class="card pad">
-        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Break between things</b><p class="small muted">Free time Find study times leaves between study blocks.</p></div>
+        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow" style={{ minWidth: 200 }}><b>Break between things</b><p class="small muted">Free time Find study times leaves between study blocks.</p></div>
           <div class="seg">{[0, 10, 15, 30].map(b => <button key={b} aria-pressed={brk === b} onClick={() => updatePrefs({ planning: { ...plan, breakMin: b } })}>{b ? `${b} min` : 'None'}</button>)}</div></div>
       </div>
     </Cols>
@@ -377,7 +377,7 @@ function Look() {
       <>
       <div>
         <h3 class="set-h">Theme</h3>
-        <p class="small muted" style={{ marginBottom: 12 }}>Each look changes layout, type and color.</p>
+        <p class="small muted" style={{ marginBottom: 12 }}>Each theme changes layout, type and color.</p>
         <div class="theme-cards">
           {(Object.keys(THEMES) as LookName[]).map(k => (
             <button key={k} class="theme-card" aria-pressed={p.theme === k} onClick={() => save({ theme: k, accent: null, radius: null })}>

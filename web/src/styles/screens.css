@@ -558,6 +558,7 @@ button.gb-link:hover { color: var(--accent-text); }
 .more-rows svg { width: 14px; height: 14px; }
 /* Settings: the rarer look controls fold away. */
 details.fine > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
+details.fine > summary b { white-space: nowrap; }
 details.fine > summary::-webkit-details-marker { display: none; }
 details.fine > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(45deg); transition: transform .25s var(--ease); }
 details.fine[open] > summary::after { transform: rotate(225deg); }
