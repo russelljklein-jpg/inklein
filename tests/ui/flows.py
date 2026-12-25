@@ -219,7 +219,7 @@ async def main():
     async def suggest_and_add():
       await pg.goto(BASE + '#/calendar'); await pg.wait_for_timeout(400)
       n0 = await pg.locator('.ev.session').count()
-      await pg.locator('.tool', has_text='Find study times').click()
+      await pg.locator('.cal-plan').click(); await pg.locator('.menu').get_by_text('Find study times').click()
       await pg.locator('button', has_text='Find times').click()
       await expect(pg.locator('.sug').first).to_be_visible()
       left = await pg.locator('.sug').count()
@@ -233,7 +233,7 @@ async def main():
     await step('find study times: add one, then add all', suggest_and_add())
 
     async def balance():
-      await pg.locator('.tool', has_text='Spread out my work').click()
+      await pg.locator('.cal-plan').click(); await pg.locator('.menu').get_by_text('Spread out my work').click()
       await expect(pg.locator('.move').first).to_be_visible()
       await expect(pg.locator('.ad-chip.ghost').first).to_be_visible()   # the move shows on the calendar
       await pg.locator('.move button', has_text='Move it').first.click(); await pg.wait_for_timeout(300)
@@ -478,7 +478,7 @@ async def main():
     async def seven_day_repeat():
       await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
       assert await pg.locator('.cal-day-n').count() == 5   # the school's day numbers sit under the dates
-      await pg.locator('.cal-nav .btn.primary').click()
+      await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
       await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Lab block')
       await pg.get_by_text('7-day', exact=True).click(); await pg.locator('.daybtn.on').click()
       for n in (2, 5): await pg.get_by_label(f'Day {n}', exact=True).click()
@@ -493,7 +493,7 @@ async def main():
 
     async def biweekly_invite():
       await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
-      await pg.locator('.cal-nav .btn.primary').click()
+      await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
       await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Study group')
       await pg.get_by_text('Biweekly').click()
       box = pg.get_by_label('Email to invite')
@@ -510,13 +510,32 @@ async def main():
       assert seen == [1, 0, 1, 0], seen
     await step('a biweekly event with people invited', biweekly_invite())
 
+    async def calendar_todo():
+      await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(600)
+      w = lambda: pg.locator('.cal-body .cal').evaluate('e => e.getBoundingClientRect().width')
+      full = await w(); assert full > 1350, full   # edge to edge
+      await expect(pg.locator('.cal-side')).to_be_hidden()
+      left = int(await pg.locator('.cal-todo i').inner_text())
+      await pg.locator('.cal-todo').click(); await pg.wait_for_timeout(700)
+      assert await w() < full - 250   # the week makes room for the list
+      await pg.locator('.cal-list .due-chip', has_text='Read Act III').locator('.mini-check').click()
+      await expect(pg.locator('.cal-todo i')).to_have_text(str(left - 1))
+      await pg.locator('.cal-list .cal-done-n').click()
+      await pg.locator('.cal-list .due-chip.done', has_text='Read Act III').locator('.mini-check').click()
+      await expect(pg.locator('.cal-todo i')).to_have_text(str(left))
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300); await pg.goto(BASE + '#/calendar'); await pg.wait_for_timeout(300)
+      await expect(pg.locator('.cal-side')).to_be_visible()   # it stays how you left it
+      await pg.get_by_label('Hide the list').click()
+      await expect(pg.locator('.cal-side')).to_be_hidden()
+    await step('calendar: show the to-do list, check something off, hide it', calendar_todo())
+
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
       link = mp.locator('.task', has_text='Read Act III').locator('a', has_text='Classroom')
       await expect(link).to_be_visible()
       await mp.goto(BASE + '#/calendar'); await mp.wait_for_timeout(1200)
-      assert await mp.evaluate('scrollY') > 100, 'calendar should open scrolled to now'
+      assert await mp.locator('.cal-col').count() == 3, 'a phone shows three days'
       inner = await mp.evaluate("getComputedStyle(document.querySelector('.cal-scroll')).overflowY")
       assert inner == 'visible', 'calendar should scroll with the page, got ' + inner
       await m.close()

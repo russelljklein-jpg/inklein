@@ -1,6 +1,6 @@
 /**
- * Calendar. Due dates sit in a row at the top of each day, like tasks: check them off and Today
- * updates. Below, the day by the hour: your study time and your own events (drag to move, drag the
+ * Calendar, edge to edge. The week sits in the header photo; due dates are in a row under each day, or in the
+ * to-do list that slides in beside the hours (a sheet on a phone). Below, the day by the hour: your study time and your own events (drag to move, drag the
  * bottom edge to make longer) and Google Calendar events (read-only here).
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -12,11 +12,12 @@ import { addDays, clock, dayLabel, localDate, mins, monthDay, weekdayLong, weekd
 import { weekDays, weekStart, zonedTime, localMinutes } from '@core/dates';
 import type { Suggestion } from '@core/plan';
 import { dayLabelOf, schoolYearEnd } from '@core/schooldays';
-import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
 import { Callout, Modal, Panel, Seg, openMenu } from '../ui/kit';
 import { route, setQuery } from '../ui/router';
-import { openAssignment } from './assignment';
+import { photoFor } from '../lib/look';
+import { addOpen, openAssignment } from './assignment';
+import { newNote } from './notes';
 import { MAX_GUESTS, readEmails } from '@core/invites';
 import { Guests } from './guests';
 import { CycleDays, addSeries, followSchoolDays, removeSeries, ruleDates, schoolDays, type Repeat } from './repeat';
@@ -56,62 +57,89 @@ export function CalendarView() {
   const cycle = schoolDays.value?.days ?? {};
   useEffect(() => { followSchoolDays(); }, [schoolDays.value]);
 
-  const nav = (
-    <div class="cal-nav">
-      <button class="iconbtn" aria-label="Previous week" onClick={() => setQuery({ week: addDays(start, -7), day: addDays(start, -7) })}><Icon name="back" /></button>
-      <span class="label">{monthDay(start)} – {monthDay(days[6])}</span>
-      <button class="iconbtn" aria-label="Next week" onClick={() => setQuery({ week: addDays(start, 7), day: addDays(start, 7) })}><Icon name="chevron" /></button>
-      <span class="grow" />
-      {start !== weekStart(t) && <button class="btn small" onClick={() => setQuery({ week: null, day: null })}>This week</button>}
-      <button class="btn small primary" onClick={() => setNewAt({ start: defaultStart() })}><Icon name="plus" />New</button>
-    </div>
-  );
-  // Two different tools, shown as two different things.
-  const tools = (
-    <div class="tools">
-      <button class={'tool' + (tool === 'spread' ? ' on' : '')} onClick={() => setTool(tool === 'spread' ? null : 'spread')} aria-expanded={tool === 'spread'}>
-        <Icon name="spread" /><span><b>Spread out my work</b><small>Changes which day you work on things</small></span></button>
-      <button class={'tool' + (tool === 'times' ? ' on' : '')} onClick={() => setTool(tool === 'times' ? null : 'times')} aria-expanded={tool === 'times'}>
-        <Icon name="clock" /><span><b>Find study times</b><small>Adds time blocks to your calendar</small></span></button>
-    </div>
-  );
+  // The to-do list: open or closed is remembered on a computer; on a phone it covers the hours, so it always starts closed.
+  const [list, setListState] = useState(() => wide && readList());
+  const setList = (on: boolean) => { setListState(on); if (wide) try { localStorage.setItem(LIST_KEY, on ? '1' : '0'); } catch { /* storage may be off */ } };
+  const [doneOpen, setDoneOpen] = useState(false);
+
+  const shown = wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
+  const go = (by: number) => { const to = addDays(wide ? start : day, by); setQuery({ week: weekStart(to), day: to }); };
+  const month = (d: string, how: 'long' | 'short') => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: how, timeZone: 'UTC' });
+  const last = shown[shown.length - 1], split = month(shown[0], 'long') !== month(last, 'long');
+  const heading = split ? `${month(shown[0], 'short')} – ${month(last, 'short')}` : month(shown[0], wide ? 'long' : 'short');
+  const ph = photoFor('calendar');
+
+  const week = live.filter(a => days.includes(dueDayOf(a) ?? '')).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
+  const finished = week.filter(a => a.status === 'done'), left = week.length - finished.length;
   const toolBody = tool === 'spread' ? <Spread days={days} /> : tool === 'times' ? <FindTimes /> : null;
+  const toolTitle = tool === 'spread' ? 'Spread out my work' : 'Find study times';
+  const railOpen = list || (wide && !!tool);
+  const plan = (e: MouseEvent) => openMenu(e, [
+    { label: 'Spread out my work', icon: 'spread', run: () => setTool('spread') },
+    { label: 'Find study times', icon: 'clock', run: () => setTool('times') },
+    ...(cal?.status === 'connected' ? [{ label: 'Send to Google Calendar', icon: 'sync', run: () => { pushPlanToCalendar(); } }] : [])]);
+  const add = (e: MouseEvent) => openMenu(e, [
+    { label: 'Study time or event', icon: 'calendar', run: () => setNewAt({ start: defaultStart() }) },
+    { label: 'Task', icon: 'plus', run: () => (addOpen.value = {}) },
+    { label: 'Note', icon: 'doc', run: () => { newNote(); } }]);
+  useEffect(() => {
+    if (!railOpen) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !newAt && !openAssignment.value) { if (tool) setTool(null); else setList(false); } };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [railOpen, tool, newAt]);
 
   return (
-    <div>
-      <Hero page="calendar" title="Calendar" sub={`${monthDay(start)} – ${monthDay(days[6])}`} />
-      <div class="page">
-        {(!cal || cal.status === 'disconnected') && <div style={{ marginTop: 16 }}><Callout>See your other plans here too. <button class="link" onClick={() => connectGoogle('calendar', '/calendar')}>Connect Google Calendar</button></Callout></div>}
-        {nav}
-        {wide ? (
-          <div class="cal-layout">
-            <WeekGrid days={days} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />
-            <div class="stack">
-              {tools}
-              {toolBody && <div class="card side-card fade-in">{toolBody}</div>}
-              {cal?.status === 'connected' && <div class="card side-card"><h3>Google Calendar</h3><p class="small muted">Study time goes to its own “Inklein study plan” calendar.</p><button class="btn" onClick={pushPlanToCalendar}><Icon name="sync" />Send to Google Calendar</button></div>}
-            </div>
-          </div>
-        ) : (
-          <div class="stagger">
-            <div class="daterow" role="group" aria-label="Day" style={{ '--i': 0 }}>
+    <div class={'calv ' + (wide ? 'wide' : 'phone') + (railOpen ? ' listed' : '') + (ph ? '' : ' nophoto')} style={{ '--days': shown.length }}>
+      <header class="cal-head">
+        {ph && <div class="cal-photo" aria-hidden="true"><img src={ph.src} alt="" style={{ objectPosition: ph.pos }} /></div>}
+        <div class="cal-bar">
+          <h1>{heading}{wide && <span>{last.slice(0, 4)}</span>}</h1>
+          <button class="iconbtn" aria-label={wide ? 'Previous week' : 'Earlier days'} onClick={() => go(wide ? -7 : -3)}><Icon name="back" /></button>
+          <button class="iconbtn" aria-label={wide ? 'Next week' : 'Later days'} onClick={() => go(wide ? 7 : 3)}><Icon name="chevron" /></button>
+          {!shown.includes(t) && <button class="cal-btn" onClick={() => setQuery({ week: null, day: null })}>Today</button>}
+          <span class="grow" />
+          <button class={'cal-btn cal-todo' + (list && !tool ? ' on' : '')} aria-pressed={list} aria-label={`To-do list, ${left} left this week`} onClick={() => { if (tool) { setTool(null); setList(true); } else setList(!list); }}><Icon name="list" /><span>To-do</span><i>{left}</i></button>
+          <button class="cal-btn cal-plan" aria-label="Plan" onClick={plan}><Icon name="sparkle" /><span>Plan</span></button>
+          <button class="cal-btn cal-new" aria-label="New" onClick={add}><Icon name="plus" /></button>
+        </div>
+        <div class="cal-days">
+          <div class="cal-dh" />
+          {shown.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : d < t ? ' past' : '')} aria-label={dayLabel(d, t, { long: true })}><span>{weekdayShort(d)}</span><b>{+d.slice(8)}</b>{cycle[d] && <small class="cal-day-n">Day {cycle[d]}</small>}</div>)}
+        </div>
+      </header>
+      {(!cal || cal.status === 'disconnected') && <div class="cal-connect"><Callout>See your other plans here too. <button class="link" onClick={() => connectGoogle('calendar', '/calendar')}>Connect Google Calendar</button></Callout></div>}
+      <div class="cal-body">
+        <WeekGrid hour={wide ? 52 : 56} days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />
+        {!wide && list && <div class="cal-away" onClick={() => setList(false)} />}
+        <aside class="cal-side" aria-label={tool && wide ? toolTitle : 'To-do list'} {...{ inert: !railOpen }}>
+          <div class="cal-list">
+            {tool && wide ? <>
+              <header><h2>{toolTitle}</h2><button class="iconbtn" aria-label="Close" onClick={() => setTool(null)}><Icon name="close" /></button></header>
+              <p class="cal-sub">{tool === 'spread' ? 'Changes which day you work on things. Deadlines stay put.' : 'Adds time blocks before deadlines. Add each one, or all.'}</p>
+              {toolBody}
+            </> : <>
+              <header><h2>To-do</h2><button class="iconbtn" aria-label="Hide the list" onClick={() => setList(false)}><Icon name="close" /></button></header>
+              {week.length ? <><div class="cal-prog"><i style={{ width: `${(finished.length / week.length) * 100}%` }} /></div>
+                <p class="cal-sub">{finished.length} of {week.length} done this week</p></> : <p class="cal-sub">Nothing is due this week.</p>}
               {days.map(d => {
-                const cols = [...new Set(live.filter(a => a.status !== 'done' && dueDayOf(a) === d).map(a => courseColor(a.course_id)))].slice(0, 4);
-                return <button key={d} class={d === t ? 'today' : ''} aria-pressed={d === day} aria-label={dayLabel(d, t, { long: true })} onClick={() => setQuery({ day: d === t ? null : d, week: weekStart(d) === weekStart(t) ? null : weekStart(d) })}>
-                  <span class="wd">{weekdayShort(d)[0]}</span><span class="dn">{+d.slice(8)}</span><span class="dots">{cols.map(c => <i key={c} style={{ '--c': c }} />)}</span></button>;
+                const due = week.filter(a => dueDayOf(a) === d && a.status !== 'done');
+                return due.length > 0 && <section key={d}><h3>{d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d)}</h3>{due.map(a => <DueChip key={a.id} a={a} />)}</section>;
               })}
-            </div>
-            <div class="dayhead" style={{ '--i': 1 }}><h2>{day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : weekdayLong(day)}</h2><p>{new Date(zonedTime(day, 720, z)).toLocaleDateString('en-US', { timeZone: z, weekday: 'long', month: 'short', day: 'numeric' })}{cycle[day] ? ` · Day ${cycle[day]}` : ''}</p></div>
-            <div style={{ '--i': 2, marginBottom: 14 }}>{tools}</div>
-            <div style={{ '--i': 3 }}><WeekGrid days={[day]} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} /></div>
+              {finished.length > 0 && <section>
+                <button class="cal-done-n" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}><Icon name="check" />{finished.length} done<Icon name={doneOpen ? 'up' : 'down'} /></button>
+                {doneOpen && finished.map(a => <DueChip key={a.id} a={a} />)}</section>}
+            </>}
           </div>
-        )}
+        </aside>
       </div>
-      {!wide && tool && <Panel title={tool === 'spread' ? 'Spread out my work' : 'Find study times'} sub={tool === 'spread' ? 'Changes which day you work on things. Deadlines stay put.' : 'Adds time blocks before deadlines. Add each one, or all.'} onClose={() => setTool(null)}>{toolBody}</Panel>}
+      {!wide && tool && <Panel title={toolTitle} sub={tool === 'spread' ? 'Changes which day you work on things. Deadlines stay put.' : 'Adds time blocks before deadlines. Add each one, or all.'} onClose={() => setTool(null)}>{toolBody}</Panel>}
       {newAt && <NewBlock at={newAt} onClose={() => setNewAt(null)} />}
     </div>
   );
 }
+
+const LIST_KEY = 'inklein.calList';
+const readList = () => { try { return localStorage.getItem(LIST_KEY) === '1'; } catch { return false; } };
 
 function blocksFor(day: string): Block[] {
   const z = tz.value, bs: Block[] = [];
@@ -141,7 +169,7 @@ function DueChip({ a }: { a: Assignment }) {
   return (
     <span class={'due-chip' + (done ? ' done' : '')} style={{ '--c': courseColor(a.course_id) }}>
       <button class="mini-check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Not done' : 'Done'}: ${a.title}`} onClick={() => setDone(a, !done)}><Icon name="check" /></button>
-      <button class="dc-t" onClick={() => (openAssignment.value = a.id)} title={`${a.title}${t ? ', due ' + t : ''}`}>{a.title}{t && !/^11:59/.test(t) && <small> {t}</small>}</button>
+      <button class="dc-t" onClick={() => (openAssignment.value = a.id)} title={`${a.title}${t ? ', due ' + t : ''}`}>{a.title}{t && !/^11:59/.test(t) && <small> {t}</small>}<em>{courseShort(courseById.value.get(a.course_id ?? ''))}</em></button>
     </span>
   );
 }
@@ -157,10 +185,10 @@ function DueMark({ a, top: y, z }: { a: Assignment; top: number; z: string }) {
   );
 }
 
-function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: number, end?: number) => void; onEdit: (s: Session) => void }) {
-  const t = today.value, z = tz.value, HOUR = 48;
-  // One line of event title (11.5px/1.25) plus its box's own top+bottom padding, rounded up a touch for safety.
-  const EV_MIN_H = 22;
+function WeekGrid({ hour: HOUR, days, onNew, onEdit }: { hour: number; days: string[]; onNew: (start: number, end?: number) => void; onEdit: (s: Session) => void }) {
+  const t = today.value, z = tz.value;
+  // One line of event title (13.5px/1.25) plus a little air. Under SHORT_H the time sits beside the title instead of under it.
+  const EV_MIN_H = 22, SHORT_H = 44;
   const top = (ms: number, day: string) => ((ms - +zonedTime(day, 0, z)) / 36e5 - H0) * HOUR;
   const drag = useRef<{ id: string; y0: number; x0: number; start: number; end: number; mode: 'move' | 'size'; moved: boolean; el: HTMLElement; colW: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -231,19 +259,26 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
     if (d.mode === 'move') { const dd = (days.length > 1 ? Math.round((e.clientX - d.x0) / d.colW) : 0) * 864e5; d.el.style.transform = ''; moveSession(b.id, new Date(d.start + q + dd).toISOString(), new Date(d.end + q + dd).toISOString()); }
     else { d.el.style.height = ''; moveSession(b.id, new Date(d.start).toISOString(), new Date(Math.max(d.start + 15 * 6e4, d.end + q)).toISOString()); }
   };
+  // Open near the current time, or the start of the school day in another week. Only the computer layout scrolls in here.
+  useEffect(() => {
+    const m = days.includes(t) ? localMinutes(now.value, z) - 90 : 7.5 * 60;
+    if (scroller.current) scroller.current.scrollTop = Math.max(0, (Math.min(m, 15 * 60) / 60 - H0) * HOUR);
+  }, [days[0]]);
+  const [showDone, setShowDone] = useState<string | null>(null);
   const nowTop = days.includes(t) ? top(now.value, t) : null;
   const googleMenu = (e: MouseEvent, ev: CalEvent) => openMenu(e, [{ heading: true, label: 'From Google Calendar' }, ...(ev.html_link ? [{ label: 'Edit in Google Calendar', icon: 'external', href: ev.html_link, external: true }] : [])]);
   return (
-    <div class={'cal' + (days.length === 1 ? ' one' : '')} style={{ '--hour': HOUR + 'px', '--days': days.length }}>
-      <div class="cal-dh" style={{ borderLeft: 0 }} />
-      {days.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : '')}>{weekdayShort(d)}<b>{+d.slice(8)}</b>{cycle[d] && <small class="cal-day-n">Day {cycle[d]}</small>}</div>)}
-      <div class="cal-ad-label">Due</div>
+    <div class="cal" style={{ '--hour': HOUR + 'px' }}>
       <div class="cal-allday">
         {days.map(d => {
           const due = live.filter(a => dueDayOf(a) === d && dueClockMin(a, z) == null).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
+          const done = due.filter(a => a.status === 'done').length;
           return (
             <div key={d} class={d === t ? 'today' : ''}>
-              {due.map(a => <DueChip key={a.id} a={a} />)}
+              {due.length > 0 && <div class="cal-due"><div>
+                {due.filter(a => a.status !== 'done' || showDone === d).map(a => <DueChip key={a.id} a={a} />)}
+                {done > 0 && <button class="cal-done-n" aria-expanded={showDone === d} onClick={() => setShowDone(showDone === d ? null : d)}><Icon name="check" />{done} done</button>}
+              </div></div>}
               {moves.filter(m => m.to === d).map(m => <span key={'to' + m.itemId} class="ad-chip ghost" style={{ '--c': courseColor(assignments.value.find(a => a.id === m.itemId)?.course_id ?? null) }}>Work on: {m.title} <small>from {weekdayShort(m.from)}</small></span>)}
               {moves.filter(m => m.from === d).map(m => <span key={'from' + m.itemId} class="ad-chip leaving" style={{ '--c': courseColor(assignments.value.find(a => a.id === m.itemId)?.course_id ?? null) }}>{m.title} <small>→ {weekdayShort(m.to)}</small></span>)}
               {events.value.filter(e => e.all_day && e.starts_on && e.starts_on <= d && (e.ends_on ?? e.starts_on) > d)
@@ -272,9 +307,9 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
               const y = top(b.start, day), h = Math.max(EV_MIN_H, ((b.end - b.start) / 36e5) * HOUR - 2);
               if (y + h < 0 || y > (H1 - H0) * HOUR) return null;
               const w = 100 / (b.cols ?? 1), style = { top: Math.max(0, y), height: h, left: `calc(${(b.col ?? 0) * w}% + 2px)`, width: `calc(${w}% - 4px)`, right: 'auto', '--c': b.color };
-              if (b.kind === 'google') return <div key={b.id} class="ev google" style={style} title={`${b.title}: from Google Calendar`} onClick={e => googleMenu(e, b.ref as CalEvent)}><b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}</small>}</div>;
+              if (b.kind === 'google') return <div key={b.id} class={'ev google' + (h < SHORT_H ? ' short' : '')} style={style} title={`${b.title}: from Google Calendar`} onClick={e => googleMenu(e, b.ref as CalEvent)}><b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}</small>}</div>;
               if (b.kind === 'suggest') { const s = b.ref as Suggestion; return <div key={b.id} class="ev suggest" style={style} title={s.reason}><b>{b.title}</b><div class="acts"><button class="yes" onClick={() => acceptSuggestion(s)}>Add</button><button onClick={() => skipSuggestion(s)} aria-label="Skip">Skip</button></div></div>; }
-              return <div key={b.id} class={'ev ' + (b.kind === 'event' ? 'own' : 'session')} style={style} onPointerDown={e => onDown(e, b, 'move')} onPointerMove={onMove} onPointerUp={e => onUp(e, b)}>
+              return <div key={b.id} class={'ev ' + (b.kind === 'event' ? 'own' : 'session') + (h < SHORT_H ? ' short' : '')} style={style} onPointerDown={e => onDown(e, b, 'move')} onPointerMove={onMove} onPointerUp={e => onUp(e, b)}>
                 <b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}–{clock(b.end, z)}</small>}
                 <span class="rs" aria-label="Drag to change the end time" onPointerDown={e => onDown(e, b, 'size')} /></div>;
             })}
