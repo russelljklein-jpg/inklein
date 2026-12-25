@@ -6,7 +6,7 @@
 /* Dark: the same page background as everywhere else (Glass lets the page's blurred photo through).
    Event blocks keep the lighter card shade, or they'd vanish on black. */
 html[data-mode="dark"] .calv { --ground: var(--bg); --block: var(--surface-solid, var(--surface)); }
-html[data-mode="dark"][data-look="glass"] .calv { background: transparent; }
+html[data-mode="dark"][data-look="glass"] .calv { --block: color-mix(in oklab, var(--ink) 9%, var(--surface-solid)); background: transparent; }
 html[data-mode="dark"] .phone .cal-side { --ground: var(--surface-solid, var(--surface)); }
 .shell.on-cal { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 
