@@ -56,7 +56,7 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.page-grid', title: 'Notes', text: 'Type right into any note. It saves as you go.' },
   ],
   insights: [
-    { sel: '.gchart', title: 'Grades over time', text: 'How each class has moved. Drag along the chart to see every class on that day.' },
+    { sel: '.gchart', title: 'Grades over time', text: 'Which way each class is going. Tap one to see every assignment that moved it.' },
     { sel: '.helps', title: 'What would help most', text: 'The few things that would move your grades the most right now.' },
     { sel: '.impact', title: 'What\'s worth the most', text: 'Coming work ranked by how much it can change your grades.' },
   ],

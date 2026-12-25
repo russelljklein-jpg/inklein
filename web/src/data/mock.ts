@@ -300,6 +300,10 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       { id: id(), kind: 'due_changed', title: 'Deadline changed: Lab report: osmosis', body: 'Biology. Was due Wed, now due in 2 days.', url: '/assignments', created_at: at(-1, 10), read_at: null },
     ];
     s.changes = [{ id: 1, assignment_id: t4.id, course_id: bio.id, kind: 'graded', old: null, new: { earned: 78, possible: 100 }, source: 'sync', at: at(-3, 15) }];
+    // ?semester in the address: a semester of Biology grades, to see the charts with real amounts of work
+    if (new URLSearchParams(location.search).has('semester'))
+      ([['Lab: microscopes', -96, 17, 20, labs], ['Quiz: cell parts', -88, 8, 10, quizzes], ['Unit 1 Test', -79, 84, 100, tests], ['Lab: diffusion', -68, 19, 20, labs], ['Quiz: enzymes', -60, 7, 10, quizzes], ['Quiz: membranes', -49, 10, 10, quizzes], ['Lab: osmosis', -41, 20, 20, labs]] as const)
+        .forEach(([title, d, earned, of, k]) => work(bio, title, { at: at(d, 9) }, { category_id: k.id, status: 'done' }, { points_earned: earned, points_possible: of, graded_at: at(d + 2, 15) }));
     // ?behind in the address: a pile of missing work, for tests and screenshots
     if (new URLSearchParams(location.search).has('behind'))
       ['Map quiz corrections', 'Vocab list 6', 'Reading log', 'Cell diagram', 'Verb chart', 'Primary source notes', 'Exit ticket', 'Practice set 4']
