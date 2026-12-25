@@ -150,6 +150,12 @@ export function schedule(kindAndSound: string, ctx: Ctx, dest: AudioNode, t0: nu
     for (let k = 0; k < 22; k++) rustle(ctx, o, t0 + .15 + k * .07 + Math.random() * .04, .05 + k * .004);
     snap(ctx, o, t0 + 1.68, .5);
     ending(ctx, o, t0 + 1.7, sound);
+  } else if (kind === 'merge') {
+    for (let i = 0; i < 4; i++) sine(ctx, o, t0 + i * .08, 520 + i * 90, .12, .005, .25);
+    let n = 0;
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 4; i++) { sine(ctx, o, t0 + .5 + k * .2 + i * .05 + .78, 900 + n * 45, .07, .003, .2); n++; }
+    snap(ctx, o, t0 + 2.05, .35);
+    ending(ctx, o, t0 + 2.2, sound);
   } else if (kind === 'sort') {
     for (let k = 0; k < 8; k++) snap(ctx, o, t0 + .2 + k * .055, .18);
     for (let k = 0; k < 8; k++) { tick(ctx, o, t0 + 1.55 + k * .07); rustle(ctx, o, t0 + 1.0 + k * .07, .05); }
