@@ -76,6 +76,7 @@ export const photoUrl = (id: string, small = false) => new URL(`${BASE}photos/${
 
 export const page = computed<Page>(() => {
   const p = route.value.parts[0];
+  if (p === 'recap') return 'insights';   // reached from Insights, and shares its photo
   return p === 'calendar' || p === 'grades' || p === 'insights' || p === 'notes' || p === 'settings' ? p : 'today';
 });
 

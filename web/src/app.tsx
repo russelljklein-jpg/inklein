@@ -20,6 +20,7 @@ import { Dashboard } from './views/dashboard';
 import { FolderPicker, NewFolder, SelectBar, clearSelect, selecting } from './views/folders';
 import { Grades } from './views/grades';
 import { Insights } from './views/insights';
+import { RecapPage } from './views/recap';
 import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './views/notes';
 import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, Terms, needsTerms } from './views/onboarding';
@@ -140,15 +141,16 @@ function Shell() {
     case 'calendar': view = <CalendarView />; break;
     case 'grades': view = <Grades courseId={r.parts[1]} />; break;
     case 'insights': view = <Insights />; break;
+    case 'recap': view = <RecapPage />; break;
     case 'notes': view = r.parts[1] ? <FolderPage folderId={r.parts[1]} /> : <Today />; break;
     case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
     case 'admin': view = profile.value?.role === 'admin' ? <Admin section={r.parts[1]} /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
   const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
-  const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments'));
+  const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments') || (p === '/insights' && top === '/recap'));
   const facts = tabFacts();
-  const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
+  const title = r.parts[0] === 'dashboard' ? 'Home' : r.parts[0] === 'recap' ? 'Weekly recap' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
   const help = (e: MouseEvent) => openMenu(e, [
     ...(tourKey() ? [{ label: 'Show me this page', icon: 'help', run: () => startTour() }] : []),
     toursOff() ? { label: 'Turn page tutorials on', icon: 'check', run: replayAll } : { label: 'Turn page tutorials off', icon: 'close', run: turnToursOff },
