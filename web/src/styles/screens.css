@@ -726,4 +726,14 @@ details.fine[open] > summary { margin-bottom: 8px; }
 .sk-tie-note { line-height: 1.5; }
 html .big-grade .letter.two, html[data-look] .big-grade .letter.two { font-size: clamp(36px, 6vw, 58px); white-space: nowrap; }
 /* The quarter a score counts in, beside it: quiet until it's needed. */
-.input.period-pick.sm { flex: none; width: auto; max-width: 160px; height: 28px; min-height: 0; padding: 0 4px 0 8px; font-size: 12px; color: var(--ink-2); }
+.period-tag { position: relative; flex: none; display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.period-tag.picked { color: var(--ink); border-color: var(--ink-3); }
+.period-tag:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The menu itself is invisible over the tag, a little larger than it for a finger; 16px so an iPhone doesn't zoom in. */
+.period-tag select { position: absolute; inset: -7px -4px; width: calc(100% + 8px); height: calc(100% + 14px); opacity: 0; font-size: 16px; cursor: pointer; }
+/* The code and date keep their size and a long name shortens: as plain text, a name that didn't fit vanished into "…". */
+.std-list li .grow.std-name { display: flex; align-items: center; gap: 5px; }
+.std-name > :not(.std-code, small) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.std-name > small { flex: none; }
+/* On a phone the work's name comes before where its score came from, and no space is kept for a missing button. */
+@media (max-width: 600px) { .std-name > .src, .std-list .iconbtn.gap { display: none; } }
