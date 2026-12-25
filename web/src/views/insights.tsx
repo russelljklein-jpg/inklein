@@ -13,6 +13,9 @@ import { Icon } from '../ui/icons';
 import { Empty, Seg } from '../ui/kit';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
+import { LetterBars, MiniCharts, Spotlight } from './gradecharts';
+
+const Pick = ({ 1: MiniCharts, 2: Spotlight, 3: LetterBars } as Partial<Record<string, typeof MiniCharts>>)[new URLSearchParams(location.search).get('chart') ?? ''];
 
 export function Insights() {
   const courses = visibleCourses.value.filter(c => courseTimeline(c.id).length > 0);
@@ -25,11 +28,11 @@ export function Insights() {
       <section class="section">
         <div class="section-head"><h2>Grades over time</h2><Seg label="Range" value={span} onChange={setSpan} options={[['term', 'All'], ['30', '30 days']]} /></div>
         {!courses.length ? <Empty title="No grades yet">Each class's grade shows up here after every graded assignment.</Empty> : <>
-          <div class="filters" style={{ marginTop: 0, marginBottom: 12 }}>
+          <div class="filters" style={{ marginTop: 0, marginBottom: 12, display: sel === 'all' && Pick ? 'none' : undefined }}>
             <button class="chip" aria-pressed={sel === 'all'} onClick={() => setSel('all')}>All classes</button>
             {courses.map(c => <button key={c.id} class="chip" aria-pressed={sel === c.id} style={{ '--c': courseColor(c.id) }} onClick={() => setSel(c.id)}><i />{courseShort(c)}</button>)}
           </div>
-          <Chart key={sel + span} courseIds={sel === 'all' ? courses.map(c => c.id) : [sel]} since={span === '30' ? now.value - 30 * 864e5 : null} />
+          {sel === 'all' && Pick ? <Pick ids={courses.map(c => c.id)} since={span === '30' ? now.value - 30 * 864e5 : null} open={setSel} /> : <Chart key={sel + span} courseIds={sel === 'all' ? courses.map(c => c.id) : [sel]} since={span === '30' ? now.value - 30 * 864e5 : null} />}
         </>}
       </section>
       <Helps />
