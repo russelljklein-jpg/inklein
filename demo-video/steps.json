@@ -115,14 +115,6 @@
     {
      "op": "pause",
      "ms": 2500
-    },
-    {
-     "op": "keys",
-     "text": "home"
-    },
-    {
-     "op": "pause",
-     "ms": 1500
     }
    ]
   },
@@ -134,9 +126,18 @@
      "text": "The student signs in with their Google account."
     },
     {
+     "op": "keys",
+     "text": "end"
+    },
+    {
+     "op": "pause",
+     "ms": 1800
+    },
+    {
      "op": "click",
      "name": "^Continue with Google",
-     "role": "button"
+     "role": "button",
+     "last": true
     },
     {
      "op": "wait",
