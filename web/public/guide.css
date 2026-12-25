@@ -40,3 +40,4 @@ dd { margin: 4px 0 14px; color: var(--ink-2); }
 .links { display: grid; gap: 4px; justify-items: start; margin: 12px 0 0; }
 .links a { color: inherit; display: flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
 @media (max-width: 640px) { .answer { padding: 20px; } .answer p { font-size: 18px; } article h2 { font-size: 36px; } }
+.answer + article { margin-top: 48px; }
