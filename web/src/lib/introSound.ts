@@ -134,6 +134,13 @@ function ding(ctx: Ctx, o: AudioNode, t: number) {
   chime(ctx, o, t, 783.99, .2, 1.2);
   chime(ctx, o, t + .12, 1174.66, .2, 1.8);
 }
+function ending(ctx: Ctx, o: AudioNode, t: number, sound: string) {
+  if (sound === 'glass') glass(ctx, o, t);
+  else if (sound === 'marimba') marimba(ctx, o, t);
+  else if (sound === 'pad') pad(ctx, o, t);
+  else if (sound === 'ding') ding(ctx, o, t);
+  else chord(ctx, o, t);
+}
 export const PAPER_SOUNDS = ['warm', 'glass', 'marimba', 'pad', 'ding'] as const;
 
 export function schedule(kindAndSound: string, ctx: Ctx, dest: AudioNode, t0: number) {
@@ -142,12 +149,22 @@ export function schedule(kindAndSound: string, ctx: Ctx, dest: AudioNode, t0: nu
   if (kind === 'paper') {
     for (let k = 0; k < 22; k++) rustle(ctx, o, t0 + .15 + k * .07 + Math.random() * .04, .05 + k * .004);
     snap(ctx, o, t0 + 1.68, .5);
-    const end = t0 + 1.7;
-    if (sound === 'glass') glass(ctx, o, end);
-    else if (sound === 'marimba') marimba(ctx, o, end);
-    else if (sound === 'pad') pad(ctx, o, end);
-    else if (sound === 'ding') ding(ctx, o, end);
-    else chord(ctx, o, end);
+    ending(ctx, o, t0 + 1.7, sound);
+  } else if (kind === 'puzzle') {
+    // order values run 0..~11 → a lock click as each tile lands (.15s + order*60ms + ~.45s into its spring)
+    const orders = [9, 7, 5, 6, 10, 8, 3, 1, 5, 6, 10, 8, 3, 7, 11];
+    orders.forEach((o2, n) => { const t = t0 + .15 + o2 * .06 + .42; tick(ctx, o, t); sine(ctx, o, t, 1300 + n * 20, .04, .002, .12); });
+    ending(ctx, o, t0 + 2.3, sound);
+  } else if (kind === 'merge') {
+    for (let i = 0; i < 4; i++) sine(ctx, o, t0 + i * .08, 520 + i * 90, .12, .005, .25);
+    let n = 0;
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 4; i++) { sine(ctx, o, t0 + .5 + k * .2 + i * .05 + .78, 900 + n * 45, .07, .003, .2); n++; }
+    snap(ctx, o, t0 + 2.05, .35);
+    ending(ctx, o, t0 + 2.2, sound);
+  } else if (kind === 'sort') {
+    for (let k = 0; k < 8; k++) snap(ctx, o, t0 + .2 + k * .055, .18);
+    for (let k = 0; k < 8; k++) { tick(ctx, o, t0 + 1.55 + k * .07); rustle(ctx, o, t0 + 1.0 + k * .07, .05); }
+    ending(ctx, o, t0 + 2.4, sound);
   } else if (kind === 'bell') {
     for (let k = 0; k < 8; k++) tick(ctx, o, t0 + .1 + k * .175);
     bell(ctx, o, t0 + 1.43);

@@ -146,6 +146,104 @@ function Locker() {
   );
 }
 
+/* Sort: a messy spread of real school things (textbooks, a lab report, a quiz sticky, a grade, a calendar page)
+   lands on the screen, then each one glides into a tidy row of one list, sorted by day, with its class colour.
+   The list folds up into the wordmark. Each item has two faces: the object, and its row. */
+type SortItem = { obj: 'book' | 'card' | 'sticky' | 'grade' | 'cal' | 'sheet' | 'slip'; label: string; sub?: string; col: string; cls: string; task: string; due: string; x: number; y: number; r: number };
+const SORT: SortItem[] = [
+  { obj: 'book', label: 'Biology', col: '#2f7d4f', cls: 'Biology', task: 'Read chapter 6', due: 'Mon', x: -30, y: -24, r: -14 },
+  { obj: 'cal', label: '14', sub: 'MON', col: '#c2410c', cls: 'History', task: 'Essay outline', due: 'Mon', x: 27, y: 22, r: 9 },
+  { obj: 'sheet', label: 'Ch. 4 questions', col: '#6d28d9', cls: 'Physics', task: 'Ch. 4 questions', due: 'Tue', x: -8, y: 28, r: -6 },
+  { obj: 'book', label: 'US History', col: '#c2410c', cls: 'History', task: 'Read pages 40–52', due: 'Wed', x: 33, y: -22, r: 12 },
+  { obj: 'slip', label: 'Field trip form', col: '#2f7d4f', cls: 'Biology', task: 'Field trip form', due: 'Thu', x: -36, y: 16, r: 8 },
+  { obj: 'card', label: 'Lab report', sub: 'Due Fri', col: '#2f62c8', cls: 'Chemistry', task: 'Lab report', due: 'Fri', x: 10, y: -30, r: -5 },
+  { obj: 'sticky', label: 'Quiz Fri!', col: '#d97706', cls: 'Spanish', task: 'Vocab quiz', due: 'Fri', x: -14, y: -4, r: 10 },
+  { obj: 'grade', label: 'A−', sub: 'Algebra test', col: '#be185d', cls: 'Algebra', task: 'Test graded', due: 'A−', x: 16, y: 4, r: -11 },
+];
+function SortObj({ it }: { it: SortItem }) {
+  if (it.obj === 'book') return <div class="so-book" style={{ '--c': it.col } as any}><b>{it.label}</b></div>;
+  if (it.obj === 'cal') return <div class="so-cal"><b>{it.sub}</b><span>{it.label}</span></div>;
+  if (it.obj === 'sticky') return <div class="so-sticky"><span>{it.label}</span></div>;
+  if (it.obj === 'grade') return <div class="so-grade"><b>{it.label}</b><span>{it.sub}</span></div>;
+  if (it.obj === 'card') return <div class="so-card" style={{ '--c': it.col } as any}><b>{it.label}</b><span>{it.sub}</span></div>;
+  if (it.obj === 'slip') return <div class="so-slip"><b>{it.label}</b><i /><i /><em>Sign here ____</em></div>;
+  return <div class="so-sheet"><b>{it.label}</b><i /><i /><i /><i /></div>;
+}
+function Sort() {
+  return (
+    <div class="lp-intro so" aria-hidden="true">
+      <div class="so-list">
+        {SORT.map((it, n) => (
+          <div key={n} class="so-item" style={{ '--x': it.x + 'vw', '--y': it.y + 'vh', '--r': it.r + 'deg', '--n': n, '--c': it.col } as any}>
+            <div class="so-obj"><SortObj it={it} /></div>
+            <div class="so-row"><i /><span><b>{it.cls}</b>{it.task}</span><em>{it.due}</em></div>
+          </div>
+        ))}
+      </div>
+      <Logo cls="lp-intro-logo so-logo" />
+    </div>
+  );
+}
+
+/* Merge: four sources pop up in the corners (Classroom, Calendar, Grades, Notes). Each sends a stream of labeled chips
+   along a curve into one card in the middle, which fills up row by row; then the sources fold in too and the card
+   becomes the wordmark. A curve = outer element moving in x with one easing, inner in y with another. */
+const MG_SRC = [
+  { name: 'Classroom', icon: 'M4 6h16v10H4z M8 20h8 M12 16v4', col: '#2f7d4f', x: -1, y: -1, chips: ['Lab report', 'Read ch. 6', 'Essay draft', 'Worksheet 4'] },
+  { name: 'Calendar', icon: 'M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5', col: '#2f62c8', x: 1, y: -1, chips: ['Mon 14', 'Field trip', 'Quiz Fri', 'Game Thu'] },
+  { name: 'Grades', icon: 'M5 20V12 M10 20V7 M15 20v-6 M20 20V4', col: '#be185d', x: -1, y: 1, chips: ['A−', 'B+ Spanish', '94%', 'A Bio'] },
+  { name: 'Notes', icon: 'M6 3h9l4 4v14H6z M9 11h7 M9 15h7', col: '#d97706', x: 1, y: 1, chips: ['Vocab list', 'Ch. 4 notes', 'To-do', 'Formulas'] },
+];
+function Merge() {
+  return (
+    <div class="lp-intro mg" aria-hidden="true">
+      {MG_SRC.map((s, i) => (
+        <div key={s.name} class="mg-src" style={{ '--sx': s.x, '--sy': s.y, '--c': s.col, '--i': i } as any}>
+          <div class="mg-tile"><svg viewBox="0 0 24 24"><path d={s.icon} /></svg><b>{s.name}</b></div>
+        </div>
+      ))}
+      {MG_SRC.flatMap((s, i) => s.chips.map((c, k) => (
+        <div key={s.name + k} class="mg-fx" style={{ '--sx': s.x, '--sy': s.y, '--d': (.5 + k * .2 + i * .05) + 's' } as any}>
+          <div class="mg-fy"><span class="mg-chip" style={{ '--c': s.col } as any}>{c}</span></div>
+        </div>
+      )))}
+      <div class="mg-core">{Array.from({ length: 8 }, (_, k) => { const src = MG_SRC[k % 4]; return <i key={k} style={{ '--k': k, '--c': src.col } as any}><b>{src.name}</b>{src.chips[k >> 2]}</i>; })}</div>
+      <Logo cls="lp-intro-logo mg-logo" />
+    </div>
+  );
+}
+
+/* Puzzle: fifteen scattered tiles, each one thing from the week (a lab, a quiz, a grade, practice), spin through the
+   air and lock into place one by one, from the middle out, until they form one tidy week. Then the week shrinks into
+   the wordmark. */
+const PZ_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const PZ_COL: Record<string, string> = { Bio: '#2f7d4f', Chem: '#2f62c8', Hist: '#c2410c', Alg: '#be185d', Span: '#d97706', Club: '#6d28d9' };
+const PZ_TILES = [
+  ['Bio', 'Read ch. 6'], ['Chem', 'Lab report'], ['Hist', 'Essay outline'], ['Alg', 'Test'], ['Span', 'Vocab quiz'],
+  ['Alg', 'Problem set'], ['Club', 'Robotics 4pm'], ['Bio', 'Field trip'], ['Chem', 'A− graded'], ['Hist', 'Read 40–52'],
+  ['Span', 'Oral practice'], ['Hist', 'Map quiz'], ['Alg', 'Study group'], ['Club', 'Game 6pm'], ['Bio', 'Lab due'],
+].map(([cls, task], n) => {
+  const c = n % 5, r = Math.floor(n / 5), d = Math.abs(c - 2) + Math.abs(r - 1);
+  const a = (n * 137.5) * Math.PI / 180, rad = 30 + ((n * 37) % 14);
+  return { cls, task, c, r, order: d * 3 + (n % 3), mx: Math.cos(a) * rad * 1.2, my: Math.sin(a) * rad, mr: ((n * 97) % 360) - 180 };
+});
+function Puzzle() {
+  return (
+    <div class="lp-intro pz" aria-hidden="true">
+      <div class="pz-week">
+        <div class="pz-frame" />
+        {PZ_DAYS.map((d, c) => <b key={d} class="pz-day" style={{ '--c': c } as any}>{d}</b>)}
+        {PZ_TILES.map((t, n) => (
+          <div key={n} class="pz-tile" style={{ '--c': t.c, '--r': t.r, '--o': t.order, '--mx': t.mx + 'vw', '--my': t.my + 'vh', '--mr': t.mr + 'deg', '--k': PZ_COL[t.cls] } as any}>
+            <b>{t.cls}</b><span>{t.task}</span>
+          </div>
+        ))}
+      </div>
+      <Logo cls="lp-intro-logo pz-logo" />
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
@@ -153,5 +251,8 @@ export const INTROS = {
   ink: { C: InkDrop, ms: 3300, shift: 1.05 },
   fly: { C: FlyThrough, ms: 3200, shift: .95 },
   locker: { C: Locker, ms: 3400, shift: 1.1 },
+  sort: { C: Sort, ms: 3700, shift: 1.4 },
+  merge: { C: Merge, ms: 3500, shift: 1.3 },
+  puzzle: { C: Puzzle, ms: 3600, shift: 1.35 },
 } as const;
 export type IntroName = keyof typeof INTROS;

@@ -58,7 +58,7 @@ export function GradebookCheck({ courseId, onClose }: { courseId: string; onClos
   return (
     <Modal title="Teacher's sheet" onClose={onClose}
       foot={<><button class="btn ghost" onClick={onClose}>Cancel</button>{rows && <button class="btn primary" disabled={!on.size || busy} onClick={save}>Save {on.size || ''}</button>}</>}>
-      {err ? <DriveNeeded courseId={courseId} msg={err} retry={() => setTries(n => n + 1)} /> : rows == null ? <p class="small muted">Reading the sheet…</p> : <>
+      {err ? <DriveNeeded courseId={courseId} msg={err} retry={() => setTries(n => n + 1)} /> : rows == null ? <div role="status"><p class="small muted">Reading the sheet…</p><div class="sk-group" style={{ marginTop: 14 }} aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <i key={i} class="sk" style={{ height: 44 }} />)}</div></div> : <>
         <p class="small muted">{title}. {changes ? `${changes} new or changed.` : 'Everything matches what Inklein has.'}</p>
         {rows.length > 0 ? <div class="picklist">{rows.map((r, i) => (
           <label key={i} class={'pick' + (r.change === 'same' ? ' same' : '')}><input type="checkbox" checked={on.has(i)} onChange={() => { const s = new Set(on); if (s.has(i)) s.delete(i); else s.add(i); setOn(s); }} />
