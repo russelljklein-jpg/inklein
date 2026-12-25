@@ -551,3 +551,23 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .mg-logo { animation: so-logo-out .45s cubic-bezier(.5, 0, .75, 0) 2.75s both; }
 .mg .lp-intro-word { animation: lk-word .7s cubic-bezier(.2, .9, .25, 1.15) 2.2s both; }
 @media (max-width: 600px) { .mg { --cx: 30vw; --cy: 33vh; } .mg-tile { scale: .8; } .mg-chip { font-size: 12px; } }
+
+/* Puzzle (views/intros.tsx Puzzle). Tile (c, r) sits at ((c - 2) * step, (r - 1) * vstep) from the middle. */
+.pz { --gw: min(90vw, 680px); --g: 8px; --tw: calc((var(--gw) - 4 * var(--g)) / 5); --th: 70px; background: radial-gradient(ellipse at 50% 50%, #b31f3f, #8a1229 60%, #640b1e); perspective: 1200px; animation: ink-away .45s ease 2.9s both; }
+.pz-week { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; animation: pz-shrink .55s cubic-bezier(.6, 0, .3, 1) 2.15s forwards; }
+@keyframes pz-shrink { 30% { transform: scale(1.04); } to { transform: scale(.3); opacity: 0; filter: blur(3px); } }
+.pz-frame { position: absolute; left: 0; top: 0; width: calc(var(--gw) + 32px); height: calc(3 * var(--th) + 2 * var(--g) + 76px); transform: translate(-50%, calc(-50% - 18px)); border-radius: 24px; background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25);
+  animation: pz-frame .5s ease 1.55s both; }
+@keyframes pz-frame { from { opacity: 0; transform: translate(-50%, calc(-50% - 18px)) scale(.96); } }
+.pz-day { position: absolute; left: 0; top: 0; width: var(--tw); transform: translate(calc((var(--c) - 2) * (var(--tw) + var(--g)) - 50%), calc(-1.5 * var(--th) - var(--g) - 26px)); text-align: center; color: #fff; font: 800 13px/1 var(--font-body, system-ui); letter-spacing: .08em; text-transform: uppercase;
+  animation: pz-day .4s ease calc(1.5s + var(--c) * 50ms) both; }
+@keyframes pz-day { from { opacity: 0; translate: 0 6px; } }
+.pz-tile { position: absolute; left: 0; top: 0; width: var(--tw); height: var(--th); padding: 10px 10px 10px 14px; border-radius: 12px; background: #fff; display: grid; align-content: center; gap: 3px; overflow: hidden;
+  box-shadow: inset 4px 0 0 var(--k), 0 10px 22px rgba(30, 0, 8, .35); font: 600 14px/1.15 var(--font-body, system-ui); color: #231b1b; backface-visibility: hidden;
+  transform: translate(calc((var(--c) - 2) * (var(--tw) + var(--g)) - 50%), calc((var(--r) - 1) * (var(--th) + var(--g)) - 50%));
+  animation: pz-in .75s cubic-bezier(.3, 1.25, .45, 1) calc(.15s + var(--o) * 60ms) both; }
+@keyframes pz-in { from { transform: translate(calc(var(--mx) - 50%), calc(var(--my) - 50%)) rotateY(var(--mr)) rotateZ(calc(var(--mr) / 4)) scale(.8); opacity: 0; } 25% { opacity: 1; } }
+.pz-tile b { font-size: 10px; font-weight: 800; color: var(--k); text-transform: uppercase; letter-spacing: .05em; }
+.pz-logo { animation: so-logo-out .45s cubic-bezier(.5, 0, .75, 0) 2.85s both; }
+.pz .lp-intro-word { animation: lk-word .7s cubic-bezier(.2, .9, .25, 1.15) 2.3s both; }
+@media (max-width: 600px) { .pz { --g: 5px; --th: 62px; } .pz-tile { padding: 7px 6px 7px 9px; font-size: 11px; border-radius: 9px; } .pz-tile b { font-size: 8px; } .pz-day { font-size: 11px; } }

@@ -213,6 +213,37 @@ function Merge() {
   );
 }
 
+/* Puzzle: fifteen scattered tiles, each one thing from the week (a lab, a quiz, a grade, practice), spin through the
+   air and lock into place one by one, from the middle out, until they form one tidy week. Then the week shrinks into
+   the wordmark. */
+const PZ_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const PZ_COL: Record<string, string> = { Bio: '#2f7d4f', Chem: '#2f62c8', Hist: '#c2410c', Alg: '#be185d', Span: '#d97706', Club: '#6d28d9' };
+const PZ_TILES = [
+  ['Bio', 'Read ch. 6'], ['Chem', 'Lab report'], ['Hist', 'Essay outline'], ['Alg', 'Test'], ['Span', 'Vocab quiz'],
+  ['Alg', 'Problem set'], ['Club', 'Robotics 4pm'], ['Bio', 'Field trip'], ['Chem', 'A− graded'], ['Hist', 'Read 40–52'],
+  ['Span', 'Oral practice'], ['Hist', 'Map quiz'], ['Alg', 'Study group'], ['Club', 'Game 6pm'], ['Bio', 'Lab due'],
+].map(([cls, task], n) => {
+  const c = n % 5, r = Math.floor(n / 5), d = Math.abs(c - 2) + Math.abs(r - 1);
+  const a = (n * 137.5) * Math.PI / 180, rad = 30 + ((n * 37) % 14);
+  return { cls, task, c, r, order: d * 3 + (n % 3), mx: Math.cos(a) * rad * 1.2, my: Math.sin(a) * rad, mr: ((n * 97) % 360) - 180 };
+});
+function Puzzle() {
+  return (
+    <div class="lp-intro pz" aria-hidden="true">
+      <div class="pz-week">
+        <div class="pz-frame" />
+        {PZ_DAYS.map((d, c) => <b key={d} class="pz-day" style={{ '--c': c } as any}>{d}</b>)}
+        {PZ_TILES.map((t, n) => (
+          <div key={n} class="pz-tile" style={{ '--c': t.c, '--r': t.r, '--o': t.order, '--mx': t.mx + 'vw', '--my': t.my + 'vh', '--mr': t.mr + 'deg', '--k': PZ_COL[t.cls] } as any}>
+            <b>{t.cls}</b><span>{t.task}</span>
+          </div>
+        ))}
+      </div>
+      <Logo cls="lp-intro-logo pz-logo" />
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
@@ -222,5 +253,6 @@ export const INTROS = {
   locker: { C: Locker, ms: 3400, shift: 1.1 },
   sort: { C: Sort, ms: 3700, shift: 1.4 },
   merge: { C: Merge, ms: 3500, shift: 1.3 },
+  puzzle: { C: Puzzle, ms: 3600, shift: 1.35 },
 } as const;
 export type IntroName = keyof typeof INTROS;

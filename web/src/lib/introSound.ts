@@ -150,6 +150,11 @@ export function schedule(kindAndSound: string, ctx: Ctx, dest: AudioNode, t0: nu
     for (let k = 0; k < 22; k++) rustle(ctx, o, t0 + .15 + k * .07 + Math.random() * .04, .05 + k * .004);
     snap(ctx, o, t0 + 1.68, .5);
     ending(ctx, o, t0 + 1.7, sound);
+  } else if (kind === 'puzzle') {
+    // order values run 0..~11 → a lock click as each tile lands (.15s + order*60ms + ~.45s into its spring)
+    const orders = [9, 7, 5, 6, 10, 8, 3, 1, 5, 6, 10, 8, 3, 7, 11];
+    orders.forEach((o2, n) => { const t = t0 + .15 + o2 * .06 + .42; tick(ctx, o, t); sine(ctx, o, t, 1300 + n * 20, .04, .002, .12); });
+    ending(ctx, o, t0 + 2.3, sound);
   } else if (kind === 'merge') {
     for (let i = 0; i < 4; i++) sine(ctx, o, t0 + i * .08, 520 + i * 90, .12, .005, .25);
     let n = 0;
