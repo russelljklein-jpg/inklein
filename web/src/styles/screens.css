@@ -361,6 +361,9 @@ html[data-look="bold"] .st-ico, html[data-look="data"] .st-ico { border-radius: 
 /* What if */
 .wi-result { font-size: 15px; color: var(--ink-2); padding: 10px 12px; border-radius: var(--r-sm, 6px); background: var(--surface-2); transition: background .25s; }
 .wi-result.on { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); color: var(--ink); }
+.wi-result .trend { white-space: nowrap; }
+@media (max-width: 520px) { .wi-period .seg { width: 100%; flex-wrap: nowrap; } .wi-period .seg button { flex: 1 1 auto; padding: 8px 2px; } }
+.wi-also { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 13px; color: var(--ink-2); }
 .wi { display: grid; gap: 4px; }
 .wi-top { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; min-width: 0; }
 .wi-top .grow { min-width: 0; overflow-wrap: anywhere; }
@@ -616,3 +619,36 @@ html .big-grade .letter.two, html[data-look] .big-grade .letter.two { font-size:
 .std-name > small { flex: none; }
 /* On a phone the work's name comes before where its score came from, and no space is kept for a missing button. */
 @media (max-width: 600px) { .std-name > .src, .std-list .iconbtn.gap { display: none; } }
+
+/* Fix a grade: what's off, then only the fix for that. */
+.fix, .fix section { display: grid; gap: 14px; min-width: 0; }
+.fix section { gap: 8px; }
+.fix-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.fix-top .back { margin: 0; padding: 0; }
+.fix-now { font-size: var(--t-sm); color: var(--ink-2); }
+.fix-top .back + .fix-now { margin-left: auto; }
+.fix-now b { color: var(--ink); }
+.fix-h { font-size: var(--t-sm); font-weight: 650; color: var(--ink-2); }
+.fix-list { display: grid; gap: 8px; }
+.fix-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 62px; padding: 11px 14px; border-radius: var(--r-sm); text-align: left; box-shadow: inset 0 0 0 1px var(--line-2); transition: background .2s, box-shadow .2s; }
+.fix-row:hover { background: var(--surface-2); }
+.fix-row > svg { width: 19px; height: 19px; flex: none; color: var(--ink-2); }
+.fix-row > svg:last-child { width: 14px; height: 14px; color: var(--ink-3); }
+.fix-row .grow { display: grid; gap: 1px; min-width: 0; }
+.fix-row b { font-size: 15px; color: var(--ink); }
+.fix-row .grow > span { font-size: 13px; color: var(--ink-2); }
+.fix-row.warn > svg:first-child { color: var(--warn); }
+.fix-also { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.fix-said { display: grid; gap: 3px; justify-items: start; padding: 13px 16px; border-radius: var(--r-sm); background: var(--surface-2); overflow-wrap: anywhere; }
+.fix-work { list-style: none; margin: 0; padding: 0; display: grid; }
+.fix-work li { display: flex; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.fix-work li:first-child { border-top: none; }
+.fw-name { flex: 1; display: grid; gap: 1px; min-width: 0; text-align: left; }
+.fw-name b { font-size: 14.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.fw-name:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.fw-name > span { font-size: 13px; color: var(--ink-2); }
+.fw-set { display: flex; align-items: center; gap: 12px; flex: none; }
+.fw-set .input { width: 170px; height: 34px; font-size: 13px; }
+.fw-set .input.none { color: var(--warn); }
+.fw-set .link { white-space: nowrap; }
+@media (max-width: 600px) { .fix-work li { flex-wrap: wrap; } .fw-name { flex-basis: 100%; } .fw-set { width: 100%; } .fw-set .input { flex: 1; width: auto; min-width: 0; font-size: 16px; } .fw-set .link { margin-left: auto; min-height: 34px; } }
