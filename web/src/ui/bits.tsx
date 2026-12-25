@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import type { Load } from '@core/priority';
 import { useEffect, useState } from 'preact/hooks';
-import { isDecoded, photoFor, type Page } from '../lib/look';
+import { isDecoded, photoFor, type PhotoPage } from '../lib/look';
 import { mins } from '../lib/format';
 
 /**
@@ -10,7 +10,7 @@ import { mins } from '../lib/format';
  * (not guessed from the route), so a screen with no photo header always gets a bar that matches the page,
  * instead of each route needing its own hardcoded exception.
  */
-export function Hero({ page, title, sub, narrow, children }: { page: Page; title: ComponentChildren; sub?: ComponentChildren; narrow?: boolean; children?: ComponentChildren }) {
+export function Hero({ page, title, sub, narrow, children }: { page: PhotoPage; title: ComponentChildren; sub?: ComponentChildren; narrow?: boolean; children?: ComponentChildren }) {
   const ph = photoFor(page);
   useEffect(() => {
     document.documentElement.classList.add('has-hero');
