@@ -146,6 +146,45 @@ function Locker() {
   );
 }
 
+/* Sort: a messy spread of real school things (textbooks, a lab report, a quiz sticky, a grade, a calendar page)
+   lands on the screen, then each one glides into a tidy row of one list, sorted by day, with its class colour.
+   The list folds up into the wordmark. Each item has two faces: the object, and its row. */
+type SortItem = { obj: 'book' | 'card' | 'sticky' | 'grade' | 'cal' | 'sheet' | 'slip'; label: string; sub?: string; col: string; cls: string; task: string; due: string; x: number; y: number; r: number };
+const SORT: SortItem[] = [
+  { obj: 'book', label: 'Biology', col: '#2f7d4f', cls: 'Biology', task: 'Read chapter 6', due: 'Mon', x: -30, y: -24, r: -14 },
+  { obj: 'cal', label: '14', sub: 'MON', col: '#c2410c', cls: 'History', task: 'Essay outline', due: 'Mon', x: 27, y: 22, r: 9 },
+  { obj: 'sheet', label: 'Ch. 4 questions', col: '#6d28d9', cls: 'Physics', task: 'Ch. 4 questions', due: 'Tue', x: -8, y: 28, r: -6 },
+  { obj: 'book', label: 'US History', col: '#c2410c', cls: 'History', task: 'Read pages 40–52', due: 'Wed', x: 33, y: -22, r: 12 },
+  { obj: 'slip', label: 'Field trip form', col: '#2f7d4f', cls: 'Biology', task: 'Field trip form', due: 'Thu', x: -36, y: 16, r: 8 },
+  { obj: 'card', label: 'Lab report', sub: 'Due Fri', col: '#2f62c8', cls: 'Chemistry', task: 'Lab report', due: 'Fri', x: 10, y: -30, r: -5 },
+  { obj: 'sticky', label: 'Quiz Fri!', col: '#d97706', cls: 'Spanish', task: 'Vocab quiz', due: 'Fri', x: -14, y: -4, r: 10 },
+  { obj: 'grade', label: 'A−', sub: 'Algebra test', col: '#be185d', cls: 'Algebra', task: 'Test graded', due: 'A−', x: 16, y: 4, r: -11 },
+];
+function SortObj({ it }: { it: SortItem }) {
+  if (it.obj === 'book') return <div class="so-book" style={{ '--c': it.col } as any}><b>{it.label}</b></div>;
+  if (it.obj === 'cal') return <div class="so-cal"><b>{it.sub}</b><span>{it.label}</span></div>;
+  if (it.obj === 'sticky') return <div class="so-sticky"><span>{it.label}</span></div>;
+  if (it.obj === 'grade') return <div class="so-grade"><b>{it.label}</b><span>{it.sub}</span></div>;
+  if (it.obj === 'card') return <div class="so-card" style={{ '--c': it.col } as any}><b>{it.label}</b><span>{it.sub}</span></div>;
+  if (it.obj === 'slip') return <div class="so-slip"><b>{it.label}</b><i /><i /><em>Sign here ____</em></div>;
+  return <div class="so-sheet"><b>{it.label}</b><i /><i /><i /><i /></div>;
+}
+function Sort() {
+  return (
+    <div class="lp-intro so" aria-hidden="true">
+      <div class="so-list">
+        {SORT.map((it, n) => (
+          <div key={n} class="so-item" style={{ '--x': it.x + 'vw', '--y': it.y + 'vh', '--r': it.r + 'deg', '--n': n, '--c': it.col } as any}>
+            <div class="so-obj"><SortObj it={it} /></div>
+            <div class="so-row"><i /><span><b>{it.cls}</b>{it.task}</span><em>{it.due}</em></div>
+          </div>
+        ))}
+      </div>
+      <Logo cls="lp-intro-logo so-logo" />
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
@@ -153,5 +192,6 @@ export const INTROS = {
   ink: { C: InkDrop, ms: 3300, shift: 1.05 },
   fly: { C: FlyThrough, ms: 3200, shift: .95 },
   locker: { C: Locker, ms: 3400, shift: 1.1 },
+  sort: { C: Sort, ms: 3700, shift: 1.4 },
 } as const;
 export type IntroName = keyof typeof INTROS;
