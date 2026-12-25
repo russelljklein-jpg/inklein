@@ -373,17 +373,19 @@ html[data-look="bold"] .gbtn { border-radius: var(--r-sm); }
 .st-ico.done { background: var(--accent); box-shadow: none; animation: pop .45s var(--spring); }
 .st-ico svg { width: 14px; height: 14px; fill: none; stroke: var(--on-accent, #fff); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 21; stroke-dashoffset: 21; animation: draw .35s .08s cubic-bezier(.3, 0, .2, 1) forwards; }
 html[data-look="bold"] .st-ico, html[data-look="data"] .st-ico { border-radius: 6px; }
-.imp-classes { display: grid; gap: 6px; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.imp-classes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
 .imp-classes > div { display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 18px; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); position: relative;
   font-size: 14px; animation: settle .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 50ms); }
 .imp-classes > div::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--c) var(--strip), transparent calc(var(--strip) + .5px)); pointer-events: none; }
 .imp-h { font-size: 16px; font-weight: 700; margin: 0; }
 .imp-c { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 2px 10px; }
+.imp-c b { flex-shrink: 0; max-width: 60%; }
 .imp-classes > .off { --c: var(--line-2) !important; }
 .imp-classes > .off b, .imp-classes > .off .imp-how { color: var(--ink-3); }
 @media (max-width: 520px) { .imp-c { flex-direction: column; align-items: flex-start; } .imp-c b { max-width: 100%; } }
 .imp-classes b { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imp-how { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; animation: fade .4s both; }
+.imp-how:not(.reading):not(.upload) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .imp-how.classroom, .imp-how.syllabus { color: var(--good); }
 .imp-how.upload { gap: 12px; }
 .imp-how.upload .link { font-size: 12.5px; font-weight: 650; }
