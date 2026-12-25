@@ -108,12 +108,16 @@ export interface GradeHistory { id: number; course_id: string | null; assignment
 
 export interface RecurrenceRule { weekdays: number[]; interval_weeks: number; start_date: string; end_date: string | null;
   /** Repeats on these days of the school's rotating schedule instead of on weekdays, at this time. */
-  cycle_days?: number[]; start_min?: number; len_min?: number }
+  cycle_days?: number[]; start_min?: number; len_min?: number;
+  /** The time zone it was made in, so its time of day stays put. */
+  tz?: string }
 
 export interface Session {
   id: string; user_id: string; assignment_id: string | null; title: string | null; starts_at: string; ends_at: string;
   source: 'student' | 'suggested' | 'balance' | 'event'; gcal_event_id: string | null; gcal_synced_at: string | null; created_at: string; updated_at: string;
   recurrence_id: string | null; recurrence_rule: RecurrenceRule | null;
+  /** Emails invited through Google Calendar. */
+  guests?: string[] | null;
 }
 
 export interface CalendarRow { calendar_id: string; summary: string | null; color: string | null; is_primary: boolean; is_app: boolean; included: boolean; kind: 'personal' | 'school' }

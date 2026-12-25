@@ -480,7 +480,7 @@ async def main():
       assert await pg.locator('.cal-day-n').count() == 5   # the school's day numbers sit under the dates
       await pg.locator('.cal-nav .btn.primary').click()
       await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Lab block')
-      await pg.get_by_text('7-day schedule').click(); await pg.locator('.daybtn.on').click()
+      await pg.get_by_text('7-day', exact=True).click(); await pg.locator('.daybtn.on').click()
       for n in (2, 5): await pg.get_by_label(f'Day {n}', exact=True).click()
       await pg.locator('.btn.primary', has_text='Add').last.click(); await pg.wait_for_timeout(400)
       await pg.get_by_label('Next week').click(); await pg.wait_for_timeout(300)
@@ -490,6 +490,25 @@ async def main():
         want = 1 if re.search(r'Day (2|5)$', h) else 0
         await expect(cols.nth(i).locator('.ev.own', has_text='Lab block')).to_have_count(want)
     await step('an event repeats on days of the 7-day schedule', seven_day_repeat())
+
+    async def biweekly_invite():
+      await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.locator('.cal-nav .btn.primary').click()
+      await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Study group')
+      await pg.get_by_text('Biweekly').click()
+      box = pg.get_by_label('Email to invite')
+      await box.fill('sam@school'); await box.press('Enter')
+      await expect(pg.locator('.modal-foot .btn.primary')).to_be_disabled()   # not a whole address yet
+      await box.fill('Sam@school.edu, lee@school.edu'); await box.press('Enter')
+      await expect(pg.locator('.guest')).to_have_count(2)
+      await pg.get_by_text('Add and invite').click()
+      await expect(pg.locator('.toast')).to_contain_text('Invitation sent')
+      seen = []
+      for _ in range(4):
+        seen.append(await pg.locator('.ev.own', has_text='Study group').count())
+        await pg.get_by_label('Next week').click(); await pg.wait_for_timeout(250)
+      assert seen == [1, 0, 1, 0], seen
+    await step('a biweekly event with people invited', biweekly_invite())
 
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)

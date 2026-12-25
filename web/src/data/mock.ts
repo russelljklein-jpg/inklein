@@ -26,6 +26,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
   if (!snap.notes) snap.notes = [];
   if (!snap.photos) snap.photos = [];
   if (!snap.meetings) snap.meetings = [];
+  let invited = new Set<string>();
   const reports: Record<string, unknown>[] = [];   // sent from the form; the app never loads these back
   const list = (t: Table) => t === 'feedback' ? reports : snap[tableOf[t]] as unknown as Record<string, unknown>[];
   const matches = (row: Record<string, unknown>, m: Record<string, string>) => Object.entries(m).every(([k, v]) => row[k] === v);
@@ -89,6 +90,11 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       if (i >= 0) l.splice(i, 1);
       if (table === 'assignments') snap.grades = snap.grades.filter(g => g.assignment_id !== match.id);
     },
+    async removeMany(table: Table, ids: string[]) {
+      await delay();
+      const l = list(table), keep = l.filter(r => !ids.includes(r.id as string));
+      l.length = 0; l.push(...keep);
+    },
     async removeWhere(table: Table, match: Record<string, string>, extra?: { gte?: [string, string] }) {
       await delay();
       const l = list(table);
@@ -114,6 +120,11 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
         // Every linked Google Sheet gradebook is read on every sync.
         for (const c of snap.courses) if (c.gradebook_url && /docs\.google\.com/.test(c.gradebook_url)) c.gradebook_checked_at = iso(Date.now()); snap.runs.unshift({ id: id(), service: 'classroom', trigger: 'manual', status: 'ok', started_at: iso(Date.now()), finished_at: iso(Date.now()), stats: { created: 0 }, error: null }); return { classroom: { status: 'ok' } } as T; }
       if (name === 'calendar' && path === '/push') return { created: snap.sessions.length, updated: 0, deleted: 0 } as T;
+      if (name === 'calendar' && path === '/invites') {
+        const now = new Set(snap.sessions.filter(s => s.guests?.length).map(s => s.recurrence_id ?? s.id)), before = invited;
+        invited = now;
+        return { sent: [...now].filter(k => !before.has(k)).length, updated: 0, cancelled: [...before].filter(k => !now.has(k)).length, failed: 0 } as T;
+      }
       if (name === 'calendar' && path === '/refresh') return { calendars: snap.calendars.length, events: snap.events.length } as T;
       if (name === 'account' && path === '/export') return structuredClone(snap) as T;
       if (name === 'account' && path === '/delete') { signedIn = false; return { ok: true } as T; }

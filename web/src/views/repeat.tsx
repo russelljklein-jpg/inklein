@@ -6,7 +6,7 @@ import { computed } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { addDays, zonedTime } from '@core/dates';
 import { countSchoolDays, datesOnDays, datesOnWeekdays, movedDates, repeatable, schoolDaysFrom, schoolYearEnd, type SchoolDays, type TypedSchoolDays } from '@core/schooldays';
-import { fail, updatePrefs } from '../data/actions';
+import { fail, sendInvites, updatePrefs } from '../data/actions';
 import { backend, events, profile, sessions, tz } from '../data/store';
 import type { RecurrenceRule, Session } from '../data/types';
 import { today } from '../lib/derive';
@@ -40,11 +40,19 @@ const rowsOn = (dates: string[], base: Base, rule: RecurrenceRule, id: string, s
 /** Remember which day is which, so a later change at school can be told apart from the student's own changes. */
 const remember = (map: Record<string, number>) => updatePrefs({ schoolDays: { ...(profile.value?.prefs?.schoolDays ?? {}), placed: Object.fromEntries(Object.entries(map).filter(([d]) => d >= today.value)) } });
 
-export async function addSeries(base: Base, rule: RecurrenceRule, startMin: number, lenMin: number): Promise<boolean> {
-  const full = rule.cycle_days?.length ? { ...rule, start_min: startMin, len_min: lenMin } : rule;
+/** `replace` puts these in place of the whole series with that id, which guests see as a change and not a new invitation. */
+export async function addSeries(base: Base, rule: RecurrenceRule, startMin: number, lenMin: number, replace?: string): Promise<boolean> {
+  const full = { ...rule, tz: tz.value, ...(rule.cycle_days?.length ? { start_min: startMin, len_min: lenMin } : {}) };
+  const old = replace ? sessions.value.filter(s => s.recurrence_id === replace) : [];
   try {
-    const made = await backend.insertMany<Session>('study_sessions', rowsOn(ruleDates(full), base, full, crypto.randomUUID(), startMin, lenMin));
+    const made = await backend.insertMany<Session>('study_sessions', rowsOn(ruleDates(full), base, full, replace ?? crypto.randomUUID(), startMin, lenMin));
     sessions.value = [...sessions.value, ...made];
+    if (old.length) {
+      const ids = old.map(s => s.id);
+      await backend.removeMany('study_sessions', ids);
+      sessions.value = sessions.value.filter(s => !ids.includes(s.id));
+    }
+    if (base.guests?.length || old.some(s => s.guests?.length)) sendInvites();
     if (rule.cycle_days?.length && schoolDays.value && !profile.value?.prefs?.schoolDays?.placed) await remember(repeatable(schoolDays.value));
     return true;
   } catch (e) { fail(e); return false; }
@@ -52,6 +60,7 @@ export async function addSeries(base: Base, rule: RecurrenceRule, startMin: numb
 
 /** Every occurrence, or those from `from` (a moment) on. */
 export async function removeSeries(id: string, from?: string): Promise<boolean> {
+  const guests = sessions.value.some(s => s.recurrence_id === id && s.guests?.length);
   try {
     await backend.removeWhere('study_sessions', { recurrence_id: id }, from ? { gte: ['starts_at', from] } : undefined);
     sessions.value = sessions.value.filter(s => s.recurrence_id !== id || (!!from && +new Date(s.starts_at) < +new Date(from)));
@@ -62,6 +71,7 @@ export async function removeSeries(id: string, from?: string): Promise<boolean> 
       const by = new Map(done.map(s => [s.id, s]));
       sessions.value = sessions.value.map(s => by.get(s.id) ?? s);
     }
+    if (guests) sendInvites();
     return true;
   } catch (e) { fail(e); return false; }
 }
@@ -85,7 +95,7 @@ export async function followSchoolDays() {
       const have = new Set(mine.map(x => localDate(x.starts_at, z)));
       const add = join.filter(d => !have.has(d));
       if (add.length) {
-        const made = await backend.insertMany<Session>('study_sessions', rowsOn(add, { assignment_id: s.assignment_id, title: s.title, source: s.source }, rule, id, rule.start_min ?? 0, rule.len_min ?? 45));
+        const made = await backend.insertMany<Session>('study_sessions', rowsOn(add, { assignment_id: s.assignment_id, title: s.title, source: s.source, guests: s.guests ?? null }, rule, id, rule.start_min ?? 0, rule.len_min ?? 45));
         sessions.value = [...sessions.value, ...made];
       }
       for (const x of mine) if (leave.includes(localDate(x.starts_at, z))) {
@@ -94,6 +104,7 @@ export async function followSchoolDays() {
       }
     }
     await remember(map);
+    if ([...series.values()].some(s => s.guests?.length)) sendInvites();
   } catch (e) { fail(e); } finally { moving = false; }
 }
 
@@ -116,7 +127,7 @@ export function CycleDays({ days, onChange, start, end }: { days: number[]; onCh
           onClick={() => onChange(days.includes(n) ? days.filter(d => d !== n) : [...days, n].sort((a, b) => a - b))}>{n}</button>)}
       </div>
       <p class="xs faint">{!days.length ? 'Pick at least one day.' : !dates.length ? 'No school days match before it ends.'
-        : `${days.map(n => `Day ${n}`).join(', ')}: ${dates.length} ${dates.length === 1 ? 'time' : 'times'}, starting ${dayLabel(dates[0], today.value)}.`}{' '}
+        : `${days.map(n => `Day ${n}`).join(', ')}: ${dates.length} ${dates.length === 1 ? 'time' : 'times'}, starting ${dayLabel(dates[0], today.value).replace(/^To/, 'to')}.`}{' '}
         {typed ? <button type="button" class="link" onClick={() => setEdit(true)}>Change the schedule</button> : 'The days come from your Google Calendar.'}</p>
     </>
   );
