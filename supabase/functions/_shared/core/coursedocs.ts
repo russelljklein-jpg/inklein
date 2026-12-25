@@ -663,7 +663,7 @@ export function schoolYearOf(title: string, text: string | null): number | null 
   return null;
 }
 
-const cleanTitle = (t: string) => t.replace(/\s+(?:is\s+)?due\b.*$/i, '').replace(/^\s*(?:due|hw|homework)\s*[:\-–—]\s*/i, '').replace(/\s+/g, ' ').replace(/^[\s\-–—:;,.|•*]+|[\s\-–—:;,|•*]+$/g, '').trim();
+export const cleanTitle = (t: string) => t.replace(/\s+(?:is\s+)?due\b.*$/i, '').replace(/^\s*(?:due|hw|homework)\s*[:\-–—]\s*/i, '').replace(/\s+/g, ' ').replace(/^[\s\-–—:;,.|•*]+|[\s\-–—:;,|•*]+$/g, '').trim();
 
 /** Check and tidy the work half of an AI answer. Events (trips, speakers) are left out. */
 export function normalizeWork(raw: unknown, today: string, yearStart?: number | null): DocWork[] {
@@ -686,12 +686,16 @@ export function normalizeWork(raw: unknown, today: string, yearStart?: number | 
   return out;
 }
 
-const ASSESS = /\b(test|quiz|exam|midterm|final|presentation|assessment)\b/i;
-const NOTHING = /^(?:-+|—|none|n\/a|no (?:homework|hw|class|school)|tbd|tba|x)$/i;
+export const ASSESS = /\b(test|quiz|exam|midterm|final|presentation|assessment)\b/i;
+/** Getting ready for a test or going over it, not the test itself. */
+export const NOT_GIVEN = /\b(review|prep|study|practice|return|go over|corrections?|retake info)\b/i;
+export const HW_HEAD = /home ?work|\bhw\b|assignment|due|to do|to-do|task|tonight|for next class|prepare for/;
+export const NEXT_CLASS_HEAD = /next class|due next|for next|assigned/;
+export const NOTHING = /^(?:-+|—|none|n\/a|no (?:homework|hw|class|school)|tbd|tba|x)$/i;
 const UNIT_LINE = /^\s*((?:unit|module|chapter|topic|part)\s+(?:\d{1,2}|[ivx]{1,4}|[a-z])\b[^\n]{0,70})$/i;
 
 /** Every date in a piece of text, as month/day/year numbers. */
-function datesIn(s: string): { m: number; d: number; y: number | null; at: number; len: number }[] {
+export function datesIn(s: string): { m: number; d: number; y: number | null; at: number; len: number }[] {
   const out: { m: number; d: number; y: number | null; at: number; len: number }[] = [];
   for (const x of s.matchAll(DATE)) {
     const mon = x[1] ? MONTH_NUM[x[1].slice(0, 3).toLowerCase()] : Number(x[3]);
@@ -705,7 +709,7 @@ function datesIn(s: string): { m: number; d: number; y: number | null; at: numbe
 }
 
 /** "Read pp. 45-60 and annotate (bring book)" → a short title and the full note. */
-function titleAndNote(raw: string): { title: string; note: string | null } {
+export function titleAndNote(raw: string): { title: string; note: string | null } {
   const full = raw.replace(/\s+/g, ' ').trim();
   let t = cleanTitle(full);
   if (t.length > 90) {
@@ -713,6 +717,39 @@ function titleAndNote(raw: string): { title: string; note: string | null } {
     t = (cut > 20 ? t.slice(0, cut) : t.slice(0, 87).replace(/\s+\S*$/, '') + '…').trim();
   }
   return { title: t, note: full.length > t.length + 3 ? full.slice(0, 800) : null };
+}
+
+/** One dated row of a homework table: its homework cell, and everything else written in the row. */
+export interface TableRow { m: number; d: number; y: number | null; text: string; other: string }
+export type PushWork = (title: string, note: string | null, m: number, d: number, y: number | null, timeText: string) => void;
+
+/** Collects work without repeats, dropping empty titles and dates that don't exist. */
+export function collector(today: string, yearStart: number | null | undefined, unit: () => string | null): { out: DocWork[]; push: PushWork } {
+  const out: DocWork[] = [], seen = new Set<string>();
+  return { out, push: (title, note, m, d, y, timeText) => {
+    if (!title || title.length < 2 || NOTHING.test(title) || !/[a-z]/i.test(title)) return;
+    const due = itemDate(m, d, y, today, yearStart);
+    if (!due) return;
+    const key = title.toLowerCase() + '|' + due;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ title, due, kind: ASSESS.test(title) ? 'assessment' : 'assignment', time: timeOf(timeText), note, unit: unit() });
+  } };
+}
+
+/** The work in a homework table's rows, on its own day or, for "due next class", the next row's. */
+export function tableWork(rows: TableRow[], nextClass: boolean, push: PushWork): void {
+  for (let r = 0; r < rows.length; r++) {
+    // A quiz or test given in class that day ("Unit 1 Quiz; Labor and reform").
+    for (const piece of rows[r].other.split(/\s*(?:;|\n|•|\u2022)\s*/))
+      if (piece.length <= 40 && ASSESS.test(piece) && !NOT_GIVEN.test(piece)) push(cleanTitle(piece), null, rows[r].m, rows[r].d, rows[r].y, '');
+    const at = nextClass ? rows[r + 1] : rows[r];
+    if (!at) continue;   // homework from the last row "due next class" with no next date: no guess
+    for (const piece of rows[r].text.split(/\s*(?:;|\n|•|\u2022)\s*/).filter(Boolean)) {
+      const { title, note } = titleAndNote(piece);
+      push(title, note, at.m, at.d, at.y, rows[r].text);
+    }
+  }
 }
 
 /**
@@ -723,18 +760,8 @@ function titleAndNote(raw: string): { title: string; note: string | null } {
  */
 export function localWork(text: string, today: string, yearStart?: number | null, docUnit?: string | null): DocWork[] {
   const lines = text.replace(/\r/g, '').split('\n');
-  const out: DocWork[] = [];
-  const seen = new Set<string>();
   let unit: string | null = docUnit ?? null;
-  const push = (title: string, note: string | null, m: number, d: number, y: number | null, timeText: string) => {
-    if (!title || title.length < 2 || NOTHING.test(title) || !/[a-z]/i.test(title)) return;
-    const due = itemDate(m, d, y, today, yearStart);
-    if (!due) return;
-    const key = title.toLowerCase() + '|' + due;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ title, due, kind: ASSESS.test(title) ? 'assessment' : 'assignment', time: timeOf(timeText), note, unit });
-  };
+  const { out, push } = collector(today, yearStart, () => unit);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -746,29 +773,19 @@ export function localWork(text: string, today: string, yearStart?: number | null
     if (cells.length >= 2) {
       const lc = cells.map(c => c.toLowerCase());
       const dateCol = lc.findIndex(c => /^(date|day|dates|when|class date|week of)\b/.test(c) || c === 'date');
-      const hwCol = lc.findIndex(c => /home ?work|\bhw\b|assignment|due|to do|to-do|task|tonight|for next class|prepare for/.test(c));
+      const hwCol = lc.findIndex(c => HW_HEAD.test(c));
       if (dateCol >= 0 && hwCol >= 0 && dateCol !== hwCol) {
-        const nextClass = /next class|due next|for next|assigned/.test(lc[hwCol]);
-        const rows: { m: number; d: number; y: number | null; text: string; row: string; other: string }[] = [];
+        const nextClass = NEXT_CLASS_HEAD.test(lc[hwCol]);
+        const rows: TableRow[] = [];
         let k = i + 1;
         for (; k < lines.length; k++) {
           const rc = lines[k].split('\t').map(c => c.trim());
           if (rc.length < 2) { if (lines[k].trim() === '') continue; break; }
           const ds = datesIn(rc[dateCol] ?? '');
           if (!ds.length) continue;
-          rows.push({ m: ds[0].m, d: ds[0].d, y: ds[0].y, text: rc[hwCol] ?? '', row: lines[k], other: rc.filter((_, j) => j !== dateCol && j !== hwCol).join('; ') });
+          rows.push({ m: ds[0].m, d: ds[0].d, y: ds[0].y, text: rc[hwCol] ?? '', other: rc.filter((_, j) => j !== dateCol && j !== hwCol).join('; ') });
         }
-        for (let r = 0; r < rows.length; r++) {
-          // A quiz or test given in class that day ("Unit 1 Quiz; Labor and reform").
-          for (const piece of rows[r].other.split(/\s*(?:;|\n|•|\u2022)\s*/))
-            if (piece.length <= 40 && ASSESS.test(piece) && !/\b(review|prep|study|practice|return|go over|corrections?|retake info)\b/i.test(piece)) push(cleanTitle(piece), null, rows[r].m, rows[r].d, rows[r].y, '');
-          const at = nextClass ? rows[r + 1] : rows[r];
-          if (!at) continue;   // homework from the last row "due next class" with no next date: no guess
-          for (const piece of rows[r].text.split(/\s*(?:;|\n|•|\u2022)\s*/).filter(Boolean)) {
-            const { title, note } = titleAndNote(piece);
-            push(title, note, at.m, at.d, at.y, rows[r].text);
-          }
-        }
+        tableWork(rows, nextClass, push);
         i = k - 1;
         continue;
       }
@@ -794,7 +811,7 @@ export function localWork(text: string, today: string, yearStart?: number | null
   return out;
 }
 
-function timeOf(s: string): string | null {
+export function timeOf(s: string): string | null {
   const m = /\b(?:by|at|before)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(s) ?? /\b(\d{1,2}):(\d{2})\s*(am|pm)\b/i.exec(s);
   if (!m) return /\bmidnight\b/i.test(s) ? '23:59' : null;
   let h = Number(m[1]) % 12;
@@ -848,6 +865,9 @@ export function looseSame(a: string, b: string): number {
 /** A stable id for a piece of work within its document, so a later read finds the same assignment. */
 export const workKey = (fileId: string, w: Pick<DocWork, 'title'>) => `${fileId}:${w.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80)}`;
 
+/** A title that is really a whole spreadsheet row ('2,Tues, ,Chapel presentation,,"Work Period'), from before sheets were read by column. */
+export const isRawRow = (title: string) => /,\s*,|,"\S|^\d{1,3},(?:\d,)?[A-Za-z]/.test(title);
+
 export interface ExistingWork {
   id: string; sourceId: string; title: string; due: string | null; time: string | null; note: string | null; unit: string | null;
   /** The student changed the title or date: a later read never undoes that. */
@@ -864,9 +884,10 @@ export interface WorkPlan {
  * What to change so the to-do list matches a document, without duplicates: work Classroom already has is left
  * to Classroom, work another document already added is left alone, past work isn't added, and a student's own
  * edits are kept. Upcoming work that vanished from the document is retired (kept, marked), unless this read
- * found far fewer items than the last one, which is likelier a misread than a teacher deleting half the list.
+ * found far fewer items than the last one, which is likelier a misread than a teacher deleting half the list
+ * (`sure`: the document was read by its columns, so a short list is a real one). Raw spreadsheet rows always go.
  */
-export function planWork(fileId: string, found: DocWork[], existing: ExistingWork[], classroom: { title: string; due: string | null }[], today: string, lastCount: number): WorkPlan {
+export function planWork(fileId: string, found: DocWork[], existing: ExistingWork[], classroom: { title: string; due: string | null }[], today: string, lastCount: number, sure = false): WorkPlan {
   const plan: WorkPlan = { create: [], update: [], retire: [], skipped: [] };
   const mine = existing.filter(e => e.fromThisDoc), others = existing.filter(e => !e.fromThisDoc && !e.removed);
   const used = new Set<string>(), keys = new Set<string>();
@@ -898,8 +919,10 @@ export function planWork(fileId: string, found: DocWork[], existing: ExistingWor
     if (others.some(o => sameItem(o.title, w.title) >= 0.75 && (!o.due || apart(o.due, w.due) <= 2))) { plan.skipped.push({ title: w.title, due: w.due, why: 'other-doc' }); continue; }
     plan.create.push({ ...w, key });
   }
-  if (found.length >= Math.ceil(lastCount / 2)) {
-    for (const m of mine) if (!used.has(m.id) && !m.removed && m.due && m.due >= today) plan.retire.push({ id: m.id, title: m.title });
+  const whole = sure || found.length >= Math.ceil(lastCount / 2);
+  for (const m of mine) {
+    if (used.has(m.id) || m.removed) continue;
+    if ((!m.edited && isRawRow(m.title)) || (whole && m.due && m.due >= today)) plan.retire.push({ id: m.id, title: m.title });
   }
   return plan;
 }
