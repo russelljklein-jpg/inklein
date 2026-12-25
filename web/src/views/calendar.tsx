@@ -13,6 +13,7 @@ import { weekDays, weekStart, zonedTime, localMinutes } from '@core/dates';
 import type { Suggestion } from '@core/plan';
 import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
+import { photoFor } from '../lib/look';
 import { Callout, Modal, Panel, Seg, openMenu } from '../ui/kit';
 import { route, setQuery } from '../ui/router';
 import { openAssignment } from './assignment';
@@ -51,39 +52,40 @@ export function CalendarView() {
   const live = liveAssignments.value;
 
   const opt = new URLSearchParams(location.search).get('cal');
-  if (opt === 'a' || opt === 'b' || opt === 'c') {
-    const from = days.indexOf(day);
-    const phoneDays = opt === 'a' ? [day] : opt === 'b' || opt === 'c' ? Array.from({ length: 3 }, (_, i) => addDays(day, i)) : days;
-    const shown = wide ? days : phoneDays;
-    const step = wide || opt === 'a' ? 7 : 3;
-    const go = (n: number) => setQuery({ week: addDays(wide ? start : day, n), day: addDays(wide ? start : day, n) });
-    const range = opt !== 'a' && !wide ? `${monthDay(shown[0])} – ${monthDay(shown[2])}` : `${monthDay(start)} – ${monthDay(days[6])}`;
-    const act = (id: 'spread' | 'times', icon: 'spread' | 'clock', text: string) => <button class={'ce-act' + (tool === id ? ' on' : '')} aria-label={text} onClick={() => setTool(tool === id ? null : id)}><Icon name={icon} /><span>{text}</span></button>;
-    const acts = <>{act('spread', 'spread', 'Spread out my work')}{act('times', 'clock', 'Find study times')}{cal?.status === 'connected' && <button class="ce-act" aria-label="Send to Google Calendar" onClick={pushPlanToCalendar}><Icon name="sync" /><span>Send to Google</span></button>}</>;
-    const bar = <div class="ce-bar">
-      <button class="iconbtn" aria-label="Back" onClick={() => go(-step)}><Icon name="back" /></button>
-      <h1>{range}</h1>
-      <button class="iconbtn" aria-label="Forward" onClick={() => go(step)}><Icon name="chevron" /></button>
-      <span class="grow" />
-      {(opt !== 'b' || !wide) && acts}
-      <button class="ce-new" onClick={() => setNewAt({ start: defaultStart() })}><Icon name="plus" /><span>New</span></button>
-    </div>;
-    const grid = <WeekGrid days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />;
+  const [list, setList] = useState(new URLSearchParams(location.search).has('list'));
+  if (opt) {
+    const shown = wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
+    const step = wide ? 7 : 3, base = wide ? start : day;
+    const go = (n: number) => setQuery({ week: addDays(base, n), day: addDays(base, n) });
+    const long = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: wide ? 'long' : 'short', timeZone: 'UTC' });
+    const months = [...new Set([long(shown[0]), long(shown[shown.length - 1])])].map((m, _, all) => all.length > 1 ? m.slice(0, 3) : m);
+    const inWeek = live.filter(a => days.includes(dueDayOf(a) ?? '')), doneN = inWeek.filter(a => a.status === 'done').length;
+    const ph = photoFor('calendar');
+    const plan = (e: MouseEvent) => openMenu(e, [
+      { label: 'Spread out my work', icon: 'spread', run: () => setTool('spread') },
+      { label: 'Find study times', icon: 'clock', run: () => setTool('times') },
+      ...(cal?.status === 'connected' ? [{ label: 'Send to Google Calendar', icon: 'sync' as const, run: pushPlanToCalendar }] : [])]);
+    const cols = shown.map(d => opt === 'f' && wide && d === t ? 'minmax(0, 2.1fr)' : 'minmax(0, 1fr)').join(' ');
     return (
-      <div class={`ce ce-${opt} ${wide ? 'wide' : 'phone'}`} data-from={from}>
-        {bar}
-        {!wide && opt === 'a' && <div class="daterow">{days.map(d => {
-          const cols = [...new Set(live.filter(a => a.status !== 'done' && dueDayOf(a) === d).map(a => courseColor(a.course_id)))].slice(0, 4);
-          return <button key={d} class={d === t ? 'today' : ''} aria-pressed={d === day} onClick={() => setQuery({ day: d, week: weekStart(d) })}><span class="wd">{weekdayShort(d)[0]}</span><span class="dn">{+d.slice(8)}</span><span class="dots">{cols.map(c => <i key={c} style={{ '--c': c }} />)}</span></button>; })}</div>}
+      <div class={`ce ce-${opt} ${wide ? 'wide' : 'phone'}${list ? ' listed' : ''}`} style={{ '--cols': cols }}>
+        {opt === 'e' && ph && <div class="ce-photo" aria-hidden="true"><img src={ph.src} alt="" style={{ objectPosition: ph.pos }} /></div>}
+        <div class="ce-bar">
+          <h1>{months.join(' – ')}{wide && <span>{start.slice(0, 4)}</span>}</h1>
+          <button class="iconbtn" aria-label="Back" onClick={() => go(-step)}><Icon name="back" /></button>
+          <button class="iconbtn" aria-label="Forward" onClick={() => go(step)}><Icon name="chevron" /></button>
+          <span class="grow" />
+          <button class={'ce-act ce-toggle' + (list ? ' on' : '')} aria-pressed={list} aria-label="To-do list" onClick={() => setList(!list)}><Icon name="list" /><span>To-do</span><i>{inWeek.length - doneN}</i></button>
+          <button class="ce-act" aria-label="Plan" onClick={plan}><Icon name="sparkle" /><span>Plan</span></button>
+          <button class="ce-new" aria-label="New" onClick={() => setNewAt({ start: defaultStart() })}><Icon name="plus" /></button>
+        </div>
         <div class="ce-body">
-          {grid}
-          {wide && opt === 'b' && <aside class="ce-side">
-            <h2>Due this week</h2>
-            {days.map(d => { const due = live.filter(a => dueDayOf(a) === d && a.status !== 'done').sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0)); return due.length > 0 && <section key={d} class={d === t ? 'today' : ''}>
-              <h3>{d === t ? 'Today' : weekdayLong(d)}</h3>{due.map(a => <div key={a.id} class="ce-due"><DueChip a={a} /></div>)}</section>; })}
-            <p class="ce-donecount">{live.filter(a => a.status === 'done' && days.includes(dueDayOf(a) ?? '')).length} done this week</p>
-            <div class="ce-tools">{acts}</div>
-          </aside>}
+          <WeekGrid hour={wide ? 52 : 56} days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />
+          <aside class="ce-side" inert={!list}><div class="ce-list">
+            <header><h2>To-do</h2><button class="iconbtn" aria-label="Hide the list" onClick={() => setList(false)}><Icon name="close" /></button></header>
+            <div class="ce-prog"><i style={{ width: `${(doneN / Math.max(1, inWeek.length)) * 100}%` }} /></div><p>{doneN} of {inWeek.length} done this week</p>
+            {days.map(d => { const due = inWeek.filter(a => dueDayOf(a) === d && a.status !== 'done').sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0)); return due.length > 0 && <section key={d}>
+              <h3>{d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d)}</h3>{due.map(a => <DueChip key={a.id} a={a} />)}</section>; })}
+          </div></aside>
         </div>
         {tool && <Panel title={tool === 'spread' ? 'Spread out my work' : 'Find study times'} sub="" onClose={() => setTool(null)}>{tool === 'spread' ? <Spread days={days} /> : <FindTimes />}</Panel>}
         {newAt && <NewBlock at={newAt} onClose={() => setNewAt(null)} />}
@@ -192,8 +194,8 @@ function DueMark({ a, top: y, z }: { a: Assignment; top: number; z: string }) {
   );
 }
 
-function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: number, end?: number) => void; onEdit: (s: Session) => void }) {
-  const t = today.value, z = tz.value, HOUR = 48;
+function WeekGrid({ hour = 48, days, onNew, onEdit }: { hour?: number; days: string[]; onNew: (start: number, end?: number) => void; onEdit: (s: Session) => void }) {
+  const t = today.value, z = tz.value, HOUR = hour;
   // One line of event title (11.5px/1.25) plus its box's own top+bottom padding, rounded up a touch for safety.
   const EV_MIN_H = 22;
   const top = (ms: number, day: string) => ((ms - +zonedTime(day, 0, z)) / 36e5 - H0) * HOUR;
@@ -269,7 +271,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
   return (
     <div class={'cal' + (days.length === 1 ? ' one' : '')} style={{ '--hour': HOUR + 'px', '--days': days.length }}>
       <div class="cal-dh" style={{ borderLeft: 0 }} />
-      {days.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : '')}>{weekdayShort(d)}<b>{+d.slice(8)}</b></div>)}
+      {days.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : d < t ? ' past' : '')}>{weekdayShort(d)}<b>{+d.slice(8)}</b></div>)}
       <div class="cal-ad-label">Due</div>
       <div class="cal-allday">
         {days.map(d => {
@@ -277,6 +279,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
           return (
             <div key={d} class={d === t ? 'today' : ''}>
               {due.map(a => <DueChip key={a.id} a={a} />)}
+              {due.some(a => a.status === 'done') && <span class="ce-alldone"><Icon name="check" />{due.filter(a => a.status === 'done').length} done</span>}
               {moves.filter(m => m.to === d).map(m => <span key={'to' + m.itemId} class="ad-chip ghost" style={{ '--c': courseColor(assignments.value.find(a => a.id === m.itemId)?.course_id ?? null) }}>Work on: {m.title} <small>from {weekdayShort(m.from)}</small></span>)}
               {moves.filter(m => m.from === d).map(m => <span key={'from' + m.itemId} class="ad-chip leaving" style={{ '--c': courseColor(assignments.value.find(a => a.id === m.itemId)?.course_id ?? null) }}>{m.title} <small>→ {weekdayShort(m.to)}</small></span>)}
               {events.value.filter(e => e.all_day && e.starts_on && e.starts_on <= d && (e.ends_on ?? e.starts_on) > d).map(e => <span key={e.event_id} class="ad-chip event" title={e.title ?? ''}>{e.title}</span>)}
@@ -305,7 +308,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
               const w = 100 / (b.cols ?? 1), style = { top: Math.max(0, y), height: h, left: `calc(${(b.col ?? 0) * w}% + 2px)`, width: `calc(${w}% - 4px)`, right: 'auto', '--c': b.color };
               if (b.kind === 'google') return <div key={b.id} class="ev google" style={style} title={`${b.title}: from Google Calendar`} onClick={e => googleMenu(e, b.ref as CalEvent)}><b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}</small>}</div>;
               if (b.kind === 'suggest') { const s = b.ref as Suggestion; return <div key={b.id} class="ev suggest" style={style} title={s.reason}><b>{b.title}</b><div class="acts"><button class="yes" onClick={() => acceptSuggestion(s)}>Add</button><button onClick={() => skipSuggestion(s)} aria-label="Skip">Skip</button></div></div>; }
-              return <div key={b.id} class={'ev ' + (b.kind === 'event' ? 'own' : 'session')} style={style} onPointerDown={e => onDown(e, b, 'move')} onPointerMove={onMove} onPointerUp={e => onUp(e, b)}>
+              return <div key={b.id} class={'ev ' + (b.kind === 'event' ? 'own' : 'session') + (h < 44 ? ' short' : '')} style={style} onPointerDown={e => onDown(e, b, 'move')} onPointerMove={onMove} onPointerUp={e => onUp(e, b)}>
                 <b>{b.title}</b>{h > 30 && <small>{clock(b.start, z)}–{clock(b.end, z)}</small>}
                 <span class="rs" aria-label="Drag to change the end time" onPointerDown={e => onDown(e, b, 'size')} /></div>;
             })}
@@ -314,7 +317,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
               if (y < -8 || y > (H1 - H0) * HOUR) return null;
               return <DueMark key={a.id} a={a} top={y} z={z} />;
             })}
-            {day === t && nowTop != null && nowTop > 0 && <div class="now-line" style={{ top: nowTop }} />}
+            {day === t && nowTop != null && nowTop > 0 && <div class="now-line" data-t={clock(now.value, z)} style={{ top: nowTop }} />}
           </div>
         ))}
       </div>

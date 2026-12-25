@@ -274,6 +274,12 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     ];
     const essay = s.assignments.find(a => a.title.startsWith('Essay'))!;
     s.sessions = [{ id: id(), user_id: uid, assignment_id: essay.id, title: null, starts_at: at(2, 19, 0), ends_at: at(2, 20, 30), source: 'student', gcal_event_id: null, gcal_synced_at: null, created_at: iso(now), updated_at: iso(now), recurrence_id: null, recurrence_rule: null }];
+    if (new URLSearchParams(location.search).has('full')) {
+      const add = (d: number, h: number, m: number, len: number, title: string) => { const a = s.assignments.find(x => x.title.startsWith(title)); if (a) s.sessions!.push({ ...s.sessions![0], id: id(), assignment_id: a.id, starts_at: at(d, h, m), ends_at: iso(+new Date(at(d, h, m)) + len * 6e4) }); };
+      add(-3, 9, 30, 45, 'Ionic'); add(-2, 10, 0, 60, 'Vocabulary set 6'); add(-1, 11, 0, 60, 'Problem set 8'); add(0, 10, 0, 45, 'Read Act III'); add(0, 13, 30, 60, 'Lab report'); add(1, 9, 30, 60, 'Reading questions'); add(1, 13, 0, 45, 'Vocab quiz: la comida'); add(2, 10, 30, 90, 'DBQ'); add(3, 11, 0, 75, 'Problem set 9');
+      const ev = (d: number, h: number, m: number, len: number, title: string) => s.events!.push({ ...s.events![0], event_id: 'f' + d + h, title, starts_at: at(d, h, m), ends_at: iso(+new Date(at(d, h, m)) + len * 6e4) });
+      ev(-3, 15, 30, 60, 'Yearbook'); ev(-2, 14, 0, 90, 'Orchestra'); ev(-1, 8, 30, 60, 'Advisory'); ev(2, 13, 0, 120, 'Game vs. Poly');
+    }
     s.runs = [{ id: id(), service: 'classroom', trigger: 'scheduled', status: 'ok', started_at: iso(now - 26 * 6e4), finished_at: iso(now - 25 * 6e4), stats: { created: 1 }, error: null }];
     const t4 = s.assignments.find(a => a.title === 'Unit 3 Test')!;
     s.notifications = [
