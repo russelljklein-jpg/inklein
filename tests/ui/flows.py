@@ -61,7 +61,7 @@ async def main():
 
     async def done_styles():
       await pg.goto(BASE + '#/settings/look'); await pg.reload(); await pg.wait_for_timeout(500)
-      await pg.locator('.fine > summary').click()
+      await pg.locator('.fine > summary', has_text='Fine-tune').click()
       chips = pg.locator('.dp-chips .chip'); n = await chips.count(); assert n == 7, n
       for i in range(n):   # each one plays on the sample and lands in its count
         await chips.nth(i).click()
@@ -304,10 +304,10 @@ async def main():
       await pg.locator('.theme-card', has_text='Bold').click(); await pg.locator('.seg button', has_text='Light').click()
       head = lambda: pg.evaluate('document.documentElement.dataset.header')
       assert await head() == 'bright'   # the default
-      await pg.locator('details.fine summary').click()
+      await pg.locator('details.fine > summary', has_text='Fine-tune').click()
       await pg.locator('.head-pick', has_text='Deep').click(); await pg.reload(); await pg.wait_for_timeout(600)
       assert await head() == 'deep'   # saved
-      await pg.locator('details.fine summary').click()
+      await pg.locator('details.fine > summary', has_text='Fine-tune').click()
       await pg.locator('.head-pick', has_text='Bright').click(); await pg.wait_for_timeout(200)
       assert await head() == 'bright'
     await step('pick a look, dark mode and accent; they stick after reload', looks())
@@ -319,6 +319,7 @@ async def main():
       async def see(tab):
         await pg.goto(BASE + '#/' + tab); await pg.wait_for_timeout(500); return await photo()
       await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(500)
+      await pg.locator('details.fine > summary', has_text='Header photo').click()
       tab = lambda n: pg.locator('.photo-tab', has_text=n)
       await tab('Grades').click()
       await pg.locator('input[type=file][accept="image/*"]').set_input_files({'name': 'mine.webp', 'mimeType': 'image/webp', 'buffer': bytes(base)})
@@ -329,18 +330,21 @@ async def main():
       assert 'building-exterior' in await see('')   # a tab with no pick keeps its own
       # One photo for all tabs replaces the picks, and Undo brings them back.
       await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(400)
+      await pg.locator('details.fine > summary', has_text='Header photo').click()
       await tab('All tabs').click(); await pg.locator('.photo-pick[aria-label="Canopy"]').click(); await pg.wait_for_timeout(200)
       assert 'angular-roof' in await photo()
       await pg.locator('.toast button', has_text='Undo').click(); await pg.wait_for_timeout(300)
       assert 'meadow' in await see('calendar')
       # Removing the photo puts its tab back.
       await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(400)
+      await pg.locator('details.fine > summary', has_text='Header photo').click()
       await pg.locator('.photo-wrap').last.hover(); await pg.locator('.photo-x[aria-label="Remove mine"]').click()
       await pg.locator('.modal button', has_text='Remove').click(); await pg.wait_for_timeout(300)
       assert 'art-gallery' in await see('grades')
       await pg.reload(); await pg.wait_for_timeout(600)
       assert 'meadow' in await see('calendar')   # saved
       await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(300)
+      await pg.locator('details.fine > summary', has_text='Header photo').click()
       await pg.locator('.photo-pick', has_text='One per tab').click(); await pg.wait_for_timeout(200)
     await step('a different header photo on each tab', tab_photos())
 
@@ -518,6 +522,30 @@ async def main():
       await w.get_by_role('button', name='Clear').click()
       await expect(w.locator('.wi-result')).to_contain_text('Nothing here is saved')
     await step('what-if in a standards class: made-up scores, real grade untouched', standards_whatif())
+
+    async def settings_simple():
+      m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      mp = await m.new_page(); await mp.goto(BASE + '#/settings'); await mp.wait_for_timeout(600)
+      nav = mp.locator('.settings nav')
+      await expect(nav.locator('a', has_text='Classes')).to_contain_text('7 shown')   # a phone opens on the list, with what each is set to
+      await expect(mp.locator('.theme-card').first).to_be_hidden()
+      await nav.locator('a', has_text='Classes').click(); await mp.wait_for_timeout(300)
+      await expect(nav).to_be_hidden()
+      row = mp.locator('.cls-set', has_text='Studio Art')
+      await expect(mp.get_by_label('Name for Studio Art')).to_have_count(0)            # one line until it's opened
+      await row.locator('.cls-main').click()
+      name = mp.get_by_label('Name for Studio Art'); await name.fill('Art'); await name.press('Tab')
+      await expect(mp.locator('.cls-main b', has_text=re.compile('^Art$'))).to_be_visible()
+      await mp.get_by_role('switch', name='Show Art').click()
+      await mp.locator('.set-back a').click()
+      await expect(nav.locator('a', has_text='Classes')).to_contain_text('6 shown, 1 hidden')
+      await nav.locator('a', has_text='Study hours').click()
+      await mp.get_by_label("Change Monday's hours").click()
+      end = mp.get_by_label('Monday end'); await end.fill('20:30'); await end.press('Tab')
+      await mp.get_by_label("Change Tuesday's hours").click()                          # one day open at a time
+      await expect(mp.get_by_label("Change Monday's hours")).to_contain_text('3:30 PM to 8:30 PM')
+      await m.close()
+    await step('settings: a list on a phone, one line per class, study hours open when tapped', settings_simple())
 
     async def school_periods():
       await pg.goto(BASE + '#/settings/classes'); await pg.wait_for_timeout(600)
@@ -764,6 +792,7 @@ async def main():
 
     async def saved_looks():
       await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(500)
+      await pg.locator('details.fine > summary', has_text='Saved looks').click()
       await pg.locator('.saved-look.add').click()
       await pg.locator('.modal input').fill('Glass night'); await pg.locator('.modal button', has_text='Save').click()
       await pg.locator('.theme-card', has_text='Data').click(); await pg.wait_for_timeout(300)

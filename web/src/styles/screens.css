@@ -109,12 +109,35 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
 .settings nav { position: sticky; top: 76px; display: grid; gap: 2px; }
 .settings nav a { padding: 9px 12px; border-radius: var(--r-sm); color: var(--ink-2); font-weight: 600; font-size: 14px; transition: background .2s, color .2s; }
 .settings nav a[aria-current="page"] { background: var(--ink); color: var(--bg); }
+.settings nav b { font-weight: inherit; }
+.settings nav small, .settings nav svg, .set-back { display: none; }
+.set-back { margin-bottom: 14px; }
+.set-back h2 { margin-top: 4px; font: var(--display-weight) 28px/1.1 var(--font-display); }
+/* One class per line; open it for the rest. */
+.cls-set + .cls-set { border-top: 1px solid var(--line); }
+.cls-line { display: flex; align-items: center; gap: 14px; }
+.cls-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0; text-align: left; }
+.cls-main b, .cls-main small { display: block; overflow-wrap: anywhere; }
+.cls-main small { margin-top: 2px; font-size: var(--t-xs); color: var(--ink-2); }
+.cls-main .chev { flex: none; width: 15px; height: 15px; color: var(--ink-3); transition: transform .2s var(--ease); }
+.cls-set.open .chev { transform: rotate(180deg); }
+.cls-set.off .cls-main { opacity: .6; }
+.cls-edit { display: grid; gap: 14px; padding: 2px 0 18px 22px; }
+.sd-off svg { width: 13px; height: 13px; margin-left: 8px; color: var(--ink-3); }
 .settings nav a:hover { text-decoration: none; background: var(--surface-2); }
 .settings nav a[aria-current="page"]:hover { background: var(--ink); }
 @media (max-width: 860px) {
   .settings { grid-template-columns: 1fr; gap: 14px; }
-  .settings nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
-  .settings nav a { white-space: nowrap; padding: 7px 11px; box-shadow: inset 0 0 0 1px var(--line); }
+  /* A phone: the list of sections, then one section at a time. */
+  .settings nav { position: static; gap: 0; border-radius: var(--r); background: var(--surface); overflow: hidden; }
+  .settings.one nav, .settings.index > div > :not(.signout-row) { display: none; }
+  .settings.index .signout-row { margin-top: 4px; border-top: 0; }
+  .settings nav a, .settings nav a[aria-current="page"], .settings nav a[aria-current="page"]:hover { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border-radius: 0; background: none; color: var(--ink); font-size: 16px; }
+  .settings nav a + a { border-top: 1px solid var(--line); }
+  .settings nav a:active { background: var(--surface-2); }
+  .settings nav small { display: block; margin-left: auto; color: var(--ink-2); font-size: 13.5px; font-weight: 500; text-align: right; }
+  .settings nav svg { display: block; flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+  .settings .set-back { display: block; }
 }
 .set-cols, .set-cols > div { display: grid; gap: var(--set-gap, 12px); align-content: start; grid-template-columns: minmax(0, 1fr); }
 /* A wide window: settings use all of it, lined up with the logo, in two columns. */
@@ -141,6 +164,7 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
   .study-day .sd-name { grid-area: name; } .study-day .sd-sw { grid-area: sw; justify-self: end; }
   .study-day .sd-start { grid-area: start; } .study-day .sd-to { grid-area: to; } .study-day .sd-end { grid-area: end; }
   .study-day .sd-off { grid-area: start / start / end / end; }
+  .study-day:has(> .sd-off) { row-gap: 2px; }
   .set-row:has(> .set-btn) { flex-wrap: wrap; }
   .set-btn { width: 100%; }
 }
