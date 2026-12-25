@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeGoogle, work, fakeDocsApis, type FakeFile } from './fake-google';
 import { syncClassroom } from '../../supabase/functions/_shared/classroom';
 import { addLink, addUpload, docsBusy, findClassDocs, needsPick, picked, readClassDocs, recheckDocs, setIgnored, settleDepartments, sortUncategorized, useForGrading } from '../../supabase/functions/_shared/coursedocs';
+import { termsFor } from '../../supabase/functions/_shared/core/coursedocs';
 import { resetGeminiForTests } from '../../supabase/functions/_shared/reader';
 import { seal, resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 
@@ -286,6 +287,21 @@ describe('System A keeps up too, but never over the student', () => {
     await q`insert into assignments (user_id, course_id, source, title) values (${U}, ${await cid('hist')}, 'manual', 'Memo #4 Due Level 2: Formative Assessments')`;
     expect(await sortUncategorized(sql, U)).toBeGreaterThanOrEqual(1);
     expect((await q`select x.name from assignments a join grading_categories x on x.id = a.category_id where a.title = 'Memo #4 Due Level 2: Formative Assessments'`)[0].name).toBe('Formative Assessments');
+  });
+
+  it('US History: memos go under formative, and work the student sorted stays put', async () => {
+    const hist = await cid('hist');
+    const [src] = await q`select id from grading_categories where course_id = ${hist} and name like 'Source Papers%'`;
+    // Sorted wrong before (the document's words weren't read), except one the student chose.
+    for (const [t, by] of [['Memo #11', 'auto'], ['Mini-Memo on parks', 'auto'], ['Group presentation 4', 'auto'], ['Film paper', 'student']])
+      await q`insert into assignments (user_id, course_id, source, title, category_id, category_source) values (${U}, ${hist}, 'manual', ${t}, ${src.id}, ${by})`;
+    await q`update grading_categories set match_terms = ${termsFor('Formative Assessments')} where course_id = ${hist} and name = 'Formative Assessments'`;
+    await q`update class_docs set text_hash = null where course_id = ${hist}`;
+    await recheck();
+    expect((await q`select match_terms as m from grading_categories where course_id = ${hist} and name = 'Formative Assessments'`)[0].m).toContain('memo');
+    await sortUncategorized(sql, U);
+    const rows = await q`select a.title, x.name from assignments a join grading_categories x on x.id = a.category_id where a.course_id = ${hist} and a.title in ('Memo #11', 'Mini-Memo on parks', 'Group presentation 4', 'Film paper') order by a.title`;
+    expect(rows.map(r => [r.title, r.name])).toEqual([['Film paper', 'Source Papers / Final Assessment'], ['Group presentation 4', 'Formative Assessments'], ['Memo #11', 'Formative Assessments'], ['Mini-Memo on parks', 'Formative Assessments']]);
   });
 });
 

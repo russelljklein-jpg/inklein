@@ -155,8 +155,7 @@ export async function planFor(a: Assignment, day: string | null) {
 
 export async function addAssignment(row: Partial<Assignment> & { title: string }, points?: number | null) {
   const k = row.kind ?? guessKind(row.title).kind;
-  const cats = categories.value.filter(c => c.course_id === row.course_id);
-  const catId = row.category_id ?? (row.course_id ? guessCategory(row.title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: points, examples: categoryExamples(assignments.value, row.course_id) }) : null);
+  const catId = row.category_id ?? (row.course_id ? suggestCategory(row.course_id, row.title, points) : null);
   const imp = guessImportance({ title: row.title, kind: k, maxPoints: points });
   const diff = guessDifficulty({ kind: k });
   const est = estimateMinutes({ title: row.title, courseId: row.course_id ?? null, kind: k, difficulty: row.difficulty ?? diff.value },
@@ -219,10 +218,20 @@ export async function deleteGrade(a: Assignment) {
   catch (e) { put(grades, g); fail(e); }
 }
 
-/** A gradebook entry that isn't in Classroom (a quiz your teacher graded on paper). */
-export async function addGradeEntry(courseId: string, title: string, g: Partial<Grade> & { points_possible?: number | null }, categoryId: string | null, date: string | null, period: string | null = null) {
+/** The category Inklein would sort a piece of work into, from its title and how this class's work is already sorted. */
+export function suggestCategory(courseId: string, title: string, points?: number | null): string | null {
+  const cats = categories.value.filter(c => c.course_id === courseId);
+  return guessCategory(title, cats.map(c => ({ id: c.id, name: c.name, matchTerms: c.match_terms, extraCredit: c.is_extra_credit })), { maxPoints: points, examples: categoryExamples(assignments.value, courseId) });
+}
+
+/**
+ * A gradebook entry that isn't in Classroom (a quiz your teacher graded on paper). categoryId is the category the
+ * student picked (null: none); left undefined, Inklein sorts it by its title and may sort it better later.
+ */
+export async function addGradeEntry(courseId: string, title: string, g: Partial<Grade> & { points_possible?: number | null }, categoryId: string | null | undefined, date: string | null, period: string | null = null) {
+  const cat = categoryId === undefined ? suggestCategory(courseId, title, g.points_possible) : categoryId;
   try {
-    const a = await backend.insert<Assignment>('assignments', { course_id: courseId, source: 'manual', title, category_id: categoryId, category_source: categoryId ? 'student' : null,
+    const a = await backend.insert<Assignment>('assignments', { course_id: courseId, source: 'manual', title, category_id: cat, category_source: categoryId !== undefined ? 'student' : cat ? 'auto' : null,
       due_date: date, ...(period ? { period_key: period } : {}), status: 'done', counts_for_grade: true, max_points: g.points_possible ?? null, kind: guessKind(title).kind, completed_at: new Date().toISOString() });
     put(assignments, a);
     put(grades, await backend.insert<Grade>('grades', { course_id: courseId, assignment_id: a.id, ...g }));
