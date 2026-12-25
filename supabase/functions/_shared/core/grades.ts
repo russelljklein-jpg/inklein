@@ -496,10 +496,10 @@ function explainChange(policy: Policy, before: Result | null, after: Result, it:
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_SCALE: ScaleRow[] = [
-  { letter: 'A', min: 93, gpa: 4.0 }, { letter: 'A-', min: 90, gpa: 3.7 },
-  { letter: 'B+', min: 87, gpa: 3.3 }, { letter: 'B', min: 83, gpa: 3.0 }, { letter: 'B-', min: 80, gpa: 2.7 },
-  { letter: 'C+', min: 77, gpa: 2.3 }, { letter: 'C', min: 73, gpa: 2.0 }, { letter: 'C-', min: 70, gpa: 1.7 },
-  { letter: 'D+', min: 67, gpa: 1.3 }, { letter: 'D', min: 63, gpa: 1.0 }, { letter: 'D-', min: 60, gpa: 0.7 },
+  { letter: 'A', min: 93, gpa: 4.0 }, { letter: 'A-', min: 90, gpa: 3.67 },
+  { letter: 'B+', min: 87, gpa: 3.33 }, { letter: 'B', min: 83, gpa: 3.0 }, { letter: 'B-', min: 80, gpa: 2.67 },
+  { letter: 'C+', min: 77, gpa: 2.33 }, { letter: 'C', min: 73, gpa: 2.0 }, { letter: 'C-', min: 70, gpa: 1.67 },
+  { letter: 'D+', min: 67, gpa: 1.33 }, { letter: 'D', min: 63, gpa: 1.0 }, { letter: 'D-', min: 60, gpa: 0.67 },
   { letter: 'F', min: 0, gpa: 0 },
 ];
 

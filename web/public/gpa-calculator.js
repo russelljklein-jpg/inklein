@@ -1,7 +1,7 @@
 /* The free GPA calculator (gpa-calculator.html). A plain page with no sign-in: what is typed stays in this browser. */
 (function () {
   'use strict';
-  const POINTS = { 'A+': 4, A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, 'D-': 0.7, F: 0 };
+  const POINTS = { 'A+': 4, A: 4, 'A-': 3.67, 'B+': 3.33, B: 3, 'B-': 2.67, 'C+': 2.33, C: 2, 'C-': 1.67, 'D+': 1.33, D: 1, 'D-': 0.67, F: 0 }; // same as the app's default (web/src/lib/gpapoints.ts)
   const LEVELS = { Regular: 0, Honors: 0.5, 'AP / IB': 1 };
   const KEY = 'inklein.gpa-calculator', MAX = 40;
   const list = document.getElementById('classes');

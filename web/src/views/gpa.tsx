@@ -4,7 +4,7 @@ import { updatePrefs, updateProfile } from '../data/actions';
 import { now, profile } from '../data/store';
 import { gradYear, gradYearGuess } from '../lib/derive';
 import { gradeIn, gradYears, pastYears, schoolYearEnd } from '../lib/gradyear';
-import { LETTERS, pointsInUse, samePoints, TENTHS, THIRDS, type Points } from '../lib/gpapoints';
+import { DEFAULT_POINTS, LETTERS, pointsInUse, samePoints, TENTHS, THIRDS, type Points } from '../lib/gpapoints';
 import { Modal, Seg } from '../ui/kit';
 
 export function GradYearField({ value, onChange }: { value: number | null; onChange: (y: number | null) => void }) {
@@ -51,12 +51,12 @@ export function GpaPoints({ onClose }: { onClose: () => void }) {
   const [vals, setVals] = useState<Record<string, string>>(() => text(pointsInUse(profile.value?.prefs.gpaPoints)));
   const bad = LETTERS.filter(l => !vals[l].trim() || !(Number(vals[l]) >= 0 && Number(vals[l]) <= 5));
   const typed: Points = Object.fromEntries(LETTERS.map(l => [l, Number(vals[l])]));
-  const save = async () => { onClose(); await updatePrefs({ gpaPoints: samePoints(typed, TENTHS) ? undefined : typed }); };
+  const save = async () => { onClose(); await updatePrefs({ gpaPoints: samePoints(typed, DEFAULT_POINTS) ? undefined : typed }); };
   return (
     <Modal title="GPA points" onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={bad.length > 0} onClick={save}>Save</button></>}>
       <div class="stack">
         <p class="small muted">What each letter counts as in this year's GPA, for every class. Schools differ, so match yours.</p>
-        <Seg label="Usual points" value={samePoints(typed, TENTHS) ? 'tenths' : samePoints(typed, THIRDS) ? 'thirds' : 'own'} options={[['tenths', 'A- is 3.7'], ['thirds', 'A- is 3.67'], ['own', 'My own']]}
+        <Seg label="Usual points" value={samePoints(typed, TENTHS) ? 'tenths' : samePoints(typed, THIRDS) ? 'thirds' : 'own'} options={[['thirds', 'A- is 3.67'], ['tenths', 'A- is 3.7'], ['own', 'My own']]}
           onChange={v => { if (v !== 'own') setVals(text(v === 'tenths' ? TENTHS : THIRDS)); }} />
         <div class="gpa-points">{LETTERS.map(l => (
           <label key={l}><b>{l}</b><input class="input num" inputMode="decimal" aria-label={`${l} points`} aria-invalid={bad.includes(l)} value={vals[l]} onInput={e => { const v = (e.target as HTMLInputElement).value; setVals(o => ({ ...o, [l]: v })); }} /></label>))}</div>
