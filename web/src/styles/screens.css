@@ -128,6 +128,32 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
 .insight { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 14px 16px; align-items: start; }
 @media (prefers-reduced-motion: reduce) { .chart .line { animation: none; stroke-dashoffset: 0; } }
 
+.ins-work .section-head { flex-wrap: wrap; align-items: center; }
+.ins-work .section-head .link { font-size: var(--t-sm); }
+.ins-work .impact .row { align-items: flex-start; }
+.help .stat { flex: none; }
+.help .stat small { font-size: 10.5px; color: var(--ink-3); }
+/* A wide window: the chart on the left, what would help and the workload beside it. Headings line up at the top, cards at the bottom. */
+@media (min-width: 1100px) {
+  .ins-page .page, .ins-page .hero-in { max-width: none; }
+  html[data-look="bold"] .ins-page .hero { padding-top: 18px; padding-bottom: 20px; }
+  .ins { display: grid; grid-template-columns: minmax(0, 5fr) minmax(400px, 3fr); grid-template-rows: auto 1fr; column-gap: clamp(26px, 2.4vw, 44px); }
+  .ins > * { min-width: 0; }
+  .ins > .ins-chart { grid-row: 1 / span 2; }
+  .ins > :not(.ins-chart) { grid-column: 2; }
+  .ins .section-head { min-height: 50px; align-items: center; }
+  .ins .helps { grid-template-columns: minmax(0, 1fr); }
+  .ins-chart, .ins-chart .gchart { display: flex; flex-direction: column; }
+  .ins-chart .gchart { flex: 1; }
+  .chart-box { position: relative; flex: 1 0 280px; }
+  .chart-box > svg { position: absolute; inset: 0; }
+  .ins .readout { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-content: start; gap: 2px 28px; }
+  .ins .ro { min-height: 38px; }
+  .ins .impact { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .shell:has(.ins-page) .fab { right: var(--page-x); }
+  .ins .readout > b { grid-column: 1 / -1; }
+}
+
 /* ---------- settings ---------- */
 .settings { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 30px; align-items: start; margin-top: 18px; }
 .settings nav { position: sticky; top: 76px; display: grid; gap: 2px; }
