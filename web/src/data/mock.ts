@@ -313,6 +313,11 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     if (new URLSearchParams(location.search).has('behind'))
       ['Map quiz corrections', 'Vocab list 6', 'Reading log', 'Cell diagram', 'Verb chart', 'Primary source notes', 'Exit ticket', 'Practice set 4']
         .forEach((title, i) => work([his, spa, bio][i % 3], title, { at: at(-2 - i) }, { late: true, est_minutes: 20 }));
+    // ?quiet in the address: a school break, with one thing left today and nothing for a week, to see how empty pages look
+    if (new URLSearchParams(location.search).has('quiet')) {
+      const open = s.assignments.filter(a => a.status !== 'done');
+      open.forEach((a, i) => { a.planned_on = null; if (i) { a.due_at = at(9 + (i % 8), 23, 59); a.due_date = null; } });
+    }
     return s;
   }
 }
