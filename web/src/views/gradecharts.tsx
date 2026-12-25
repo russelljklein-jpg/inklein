@@ -1,10 +1,11 @@
-/** Grades over time: every class's trend at a glance, or one class with each assignment that moved it. */
+/** Grades over time: every class's trend at a glance, or one class with each assignment that moved it and a line you can pull to a goal. */
 import { Fragment } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { grades, now, skillScores, tz } from '../data/store';
 import { courseColor, courseGrades, courseShort, courseTimeline, type GradePoint, today, visibleCourses } from '../lib/derive';
 import { dayLabel, localDate, monthDay, pct } from '../lib/format';
 import { DEFAULT_SCALE, itemWorth } from '@core/grades';
+import { pullOf, stepFor } from '../lib/pull';
 import { gradeScale } from '../lib/gradescale';
 import { levelOf, SKILL_SYSTEMS } from '@core/skills';
 import { Icon } from '../ui/icons';
@@ -192,12 +193,22 @@ function Way({ s }: { s: Series }) {
 
 function OneClass({ s, since }: { s: Series; since: number | null }) {
   const [tap, setTap] = useState<string | null>(null), big = bigOnes(worthOf(s));
+  // Dragging the end of the line picks a grade; the steps say which score gets there.
+  const pull = pullOf(s.id), [goal, setGoal] = useState<number | null>(null), [work, setWork] = useState<string | null>(null);
+  const on = pull?.options.find(o => o.id === work)?.id ?? pull?.first, g = courseGrades.value.get(s.id);
+  const steps = useMemo(() => (pull && on ? pull.steps(on) : []), [on, g]);
+  const step = goal != null ? stepFor(steps, goal) : null, now0 = g?.shown.percent ?? s.last.percent!, best = steps[steps.length - 1];
   const sel = s.pts.find(p => p.itemId === tap) ?? s.pts[s.pts.length - 1], score = sel ? scoreOf(sel, s.id) : null;
   return (
     <div class="gc-main">
       <div class="gc-head"><b>{courseShort(s.c)}</b><span class="gc-letter">{s.last.letter}</span><span class="num">{pct(s.last.percent)}</span><Move v={s.move} /></div>
-      <Plot s={s} since={since} sel={sel} big={big} pick={p => setTap(p.itemId)} />
-      {sel && <div class="gc-read"><span class="grow"><b>{sel.title}</b><small>{dayLabel(localDate(ms(sel), tz.value), today.value)}{sel.how === 'due' ? ', by due date' : sel.how === 'added' ? ', the day it was added' : sel.how === 'undated' ? '. No date, so counted from the start' : ''}{score != null && `. You got ${pct(Math.round(score * 10) / 10)}`}</small></span>
+      <Plot s={s} since={since} sel={sel} big={big} pick={(p, press) => { setTap(p.itemId); if (press) setGoal(null); }}
+        pull={steps.length > 1 ? { at: goal == null ? now0 : Math.max(steps[0].percent, Math.min(best.percent, goal)), low: steps[0].percent, high: best.percent, letter: step?.letter ?? null, say: step ? `${step.letter ?? ''} ${pct(step.percent)}, with ${step.score}` : `${pct(now0)} now`, set: setGoal } : null} />
+      {step && pull && <div class="gc-read gc-goal"><span class="grow"><span>Get <b>{step.score}</b> on</span>
+        {pull.options.length > 1 ? <select class="input" value={on} aria-label="Which work" onChange={e => setWork((e.target as HTMLSelectElement).value)}>{pull.options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select> : <b>{pull.options[0].label}</b>}
+        {goal! > best.percent + 0.05 && <small>That's the most this can do.</small>}</span>
+        <span class="gc-after"><b>{pull.name && `${pull.name} `}{step.letter} {pct(step.percent)}</b><Move v={step.percent - now0} /></span></div>}
+      {!step && sel && <div class="gc-read"><span class="grow"><b>{sel.title}</b><small>{dayLabel(localDate(ms(sel), tz.value), today.value)}{sel.how === 'due' ? ', by due date' : sel.how === 'added' ? ', the day it was added' : sel.how === 'undated' ? '. No date, so counted from the start' : ''}{score != null && `. You got ${pct(Math.round(score * 10) / 10)}`}</small></span>
         <span class="gc-after"><b>{sel.letter} {pct(sel.percent)}</b>{sel.change != null && <Move v={sel.change} />}</span></div>}
       <p class="chart-key gc-keys"><span><i class="gc-key" />Class grade</span>{s.pts.some(p => big.has(p.itemId) && scoreOf(p, s.id) != null) && <span><i class="gc-key score" />What you got on big assignments</span>}{s.past.size > 0 && <span><i class="gc-key past" />Worked out later from dates</span>}</p>
     </div>
@@ -207,29 +218,45 @@ function OneClass({ s, since }: { s: Series; since: number | null }) {
 /** Scores much further than this below the grade sit at the bottom edge, so one zero doesn't flatten the curve. */
 const FAR = 18;
 
-function Plot({ s, since, sel, big, pick }: { s: Series; since: number | null; sel?: GradePoint; big: Set<string>; pick: (p: GradePoint) => void }) {
-  const { box, W, room } = useWidth(600), H = room || (W < 480 ? 230 : 290), L = 32, R = 14, T = 14, B = 28, bottom = H - B;
+interface Handle { at: number; low: number; high: number; letter: string | null; say: string; set: (v: number) => void }
+
+function Plot({ s, since, sel, big, pick, pull }: { s: Series; since: number | null; sel?: GradePoint; big: Set<string>; pick: (p: GradePoint, press?: boolean) => void; pull: Handle | null }) {
+  const { box, W, room } = useWidth(600), H = room || (W < 480 ? 260 : 290), L = 32, ahead = pull ? (W < 480 ? 84 : 140) : 0, R = 14 + ahead, T = 14, B = 28, bottom = H - B;
   const t0 = rangeStart([s], since), t1 = Math.max(now.value, t0 + 864e5);
-  const got = s.pts.map(p => (big.has(p.itemId) ? scoreOf(p, s.id) : null)), grade = [...(s.before ? [s.before.percent!] : []), ...s.pts.map(p => p.percent!)];
-  const floor = Math.min(...grade) - FAR, seen = got.filter((v): v is number => v != null).map(v => Math.max(v, floor));
+  const got = s.pts.map(p => (big.has(p.itemId) ? scoreOf(p, s.id) : null)), grade = [...(s.before ? [s.before.percent!] : []), ...s.pts.map(p => p.percent!), ...(pull ? [pull.high] : [])];
+  const floor = Math.min(...grade) - FAR, seen = [...got.filter((v): v is number => v != null), ...(pull ? [pull.low] : [])].map(v => Math.max(v, floor));
   const top = Math.max(...grade, ...seen), low = Math.min(...grade, ...seen), pad = Math.max(1.5, (12 - (top - low)) / 2), hi = top + pad, lo = low - pad;
   const x = (m: number) => L + ((m - t0) / (t1 - t0)) * (W - L - R - 6), y = (v: number) => T + (1 - (Math.max(v, low) - lo) / (hi - lo)) * (bottom - T);
   const plain = (l: string) => !/[+-]/.test(l);
   const cuts = s.scale.filter(c => c.min > lo && c.min < hi).sort((a, b) => Number(plain(b.letter)) - Number(plain(a.letter))).reduce<typeof s.scale>((a, c) => (a.every(k => Math.abs(y(k.min) - y(c.min)) >= 20) ? [...a, c] : a), []);
   const pts = curve(s, t0, t1, x, y), d = smooth(pts), split = s.known > t0 ? x(Math.min(s.known, t1)) : 0, xs = s.pts.map(p => x(ms(p)));
-  const near = (e: PointerEvent) => { const vx = e.clientX - (e.currentTarget as Element).getBoundingClientRect().left; let b = 0; xs.forEach((v, i) => { if (Math.abs(v - vx) < Math.abs(xs[b] - vx)) b = i; }); if (s.pts[b]) pick(s.pts[b]); };
-  const key = (e: KeyboardEvent) => { const i = s.pts.indexOf(sel!), k = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (k && s.pts[i + k]) { e.preventDefault(); pick(s.pts[i + k]); } };
+  const near = (e: PointerEvent, press = false) => { const vx = e.clientX - (e.currentTarget as Element).getBoundingClientRect().left; if (vx > W - R + 8) return; let b = 0; xs.forEach((v, i) => { if (Math.abs(v - vx) < Math.abs(xs[b] - vx)) b = i; }); if (s.pts[b]) pick(s.pts[b], press); };
+  const key = (e: KeyboardEvent) => { const i = s.pts.indexOf(sel!), k = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (k && s.pts[i + k]) { e.preventDefault(); pick(s.pts[i + k], true); } };
+  // Pulling the end of the line: it catches on each letter it passes.
+  const hx = W - 14 - ahead / 2, hy = pull ? y(pull.at) : 0, end = pts[pts.length - 1], grab = useRef(0);
+  const drag = (e: PointerEvent) => {
+    const py = e.clientY - box.current!.getBoundingClientRect().top - grab.current, v = lo + (1 - (py - T) / (bottom - T)) * (hi - lo);
+    const c = s.scale.find(k => Math.abs(y(k.min) - py) < 7 && k.min >= pull!.low && k.min <= pull!.high);
+    pull!.set(c ? c.min : v);
+  };
+  const lift = (e: KeyboardEvent) => { const k = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0; if (!k) return; e.preventDefault(); pull!.set(Math.max(pull!.low, Math.min(pull!.high, pull!.at + k * 0.5))); };
   return (
     <div ref={box} class="gc-plot" style={room ? undefined : { height: H }}><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={sel ? `${sel.title}: ${sel.letter ?? ''} ${pct(sel.percent)}` : ''}
-      onPointerDown={near} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>
+      onPointerDown={e => near(e, true)} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>
       <defs><Fade id="gc-fade" /><clipPath id="gc-then"><rect x="0" y="0" width={split} height={H} /></clipPath><clipPath id="gc-now"><rect x={split} y="0" width={Math.max(0, W - split)} height={H} /></clipPath></defs>
-      {cuts.map(c => <g key={c.letter} class="cut"><line x1={L} x2={W - R} y1={y(c.min)} y2={y(c.min)} /><text x={L - 10} y={y(c.min) + 4} text-anchor="end">{c.letter}</text></g>)}
+      {pull && <rect class="gc-ahead" x={W - R} y={T} width={ahead} height={bottom - T} />}
+      {cuts.map(c => <g key={c.letter} class="cut"><line x1={L} x2={W - 14} y1={y(c.min)} y2={y(c.min)} /><text x={L - 10} y={y(c.min) + 4} text-anchor="end">{c.letter}</text></g>)}
       <path d={`${d}V${bottom}H${pts[0][0]}Z`} fill="url(#gc-fade)" />
       {/* Work that counts for a lot: a short bar at what you got, tied to the grade it pulled up or down. */}
       {s.pts.map((p, i) => got[i] != null && <g key={p.itemId} class={'gc-got' + (p === sel ? ' on' : '')}><line x1={xs[i]} x2={xs[i]} y1={y(p.percent!)} y2={y(got[i]!)} /><rect x={xs[i] - 8} y={y(got[i]!) - 2} width={16} height={4} rx={2} /></g>)}
       <path class="gc-line past" d={d} clip-path="url(#gc-then)" /><path class="gc-line" d={d} clip-path="url(#gc-now)" />
       {s.pts.map((p, i) => <circle key={p.itemId} class={'gc-pt' + (p === sel || big.has(p.itemId) ? '' : ' small')} cx={xs[i]} cy={y(p.percent!)} r={p === sel ? 7 : big.has(p.itemId) ? 5 : 3} />)}
       <text class="axis" x={L} y={H - 6}>{monthDay(localDate(t0, tz.value))}</text><text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
-    </svg></div>
+      {pull && <><path class="gc-next" d={`M${end}C${(end[0] + hx) / 2},${end[1]} ${(end[0] + hx) / 2},${hy} ${hx},${hy}`} /><text class="axis" x={hx} y={H - 6} text-anchor="middle">{pull.letter ? 'Next' : 'Drag'}</text></>}
+    </svg>
+      {pull && <div class={'gc-pull' + (pull.letter ? ' on' : '')} style={{ left: hx, top: hy }} role="slider" tabIndex={0} aria-orientation="vertical" aria-label="Pull your grade" aria-valuemin={Math.round(pull.low)} aria-valuemax={Math.round(pull.high)} aria-valuenow={Math.round(pull.at)} aria-valuetext={pull.say}
+        onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); grab.current = e.clientY - box.current!.getBoundingClientRect().top - hy; }} onPointerMove={e => { if (e.buttons) drag(e); }} onKeyDown={lift}>
+        {pull.letter ?? <Icon name="updown" />}</div>}
+    </div>
   );
 }
