@@ -1,5 +1,5 @@
 {
- "liveReady": false,
+ "liveReady": true,
  "scenes": [
   {
    "title": "Home page: what INKLEIN is",
@@ -22,7 +22,7 @@
     },
     {
      "op": "pause",
-     "ms": 3500
+     "ms": 5000
     },
     {
      "op": "say",
@@ -246,7 +246,7 @@
    "steps": [
     {
      "op": "wait",
-     "name": "wants (additional )?access|Select what .+ can access",
+     "name": "hasn't verified this app|signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
      "timeout": 600,
      "you": "Pick the test account if Google asks",
      "only": "live"
@@ -254,6 +254,67 @@
     {
      "op": "pause",
      "ms": 1200,
+     "only": "live"
+    },
+    {
+     "op": "say",
+     "text": "Google shows this notice because Inklein's review isn't finished yet. This is our own app, so we continue.",
+     "unless": "signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 2500,
+     "unless": "signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Advanced$",
+     "role": "any",
+     "optional": true,
+     "timeout": 1,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Go to Inklein",
+     "role": "any",
+     "optional": true,
+     "timeout": 2,
+     "only": "live"
+    },
+    {
+     "op": "wait",
+     "name": "signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
+     "timeout": 60,
+     "you": "Go past the notice to Inklein",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 1500,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Continue$",
+     "role": "button",
+     "optional": true,
+     "timeout": 3,
+     "unless": "wants (additional )?access|Select what .+ can access",
+     "only": "live"
+    },
+    {
+     "op": "wait",
+     "name": "wants (additional )?access|Select what .+ can access",
+     "timeout": 60,
+     "you": "Press Continue",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 1500,
      "only": "live"
     },
     {
@@ -268,6 +329,39 @@
     {
      "op": "say",
      "text": "The screen names the app and lists every permission: reading Classroom, reading Google Docs, Sheets and Slides, using the files the student picks, reading calendar events and the calendar list, and managing the one calendar Inklein creates. The student checks each box and allows them.",
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Select all$",
+     "role": "checkbox",
+     "optional": true,
+     "timeout": 4,
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 2500,
+     "only": "live"
+    },
+    {
+     "op": "scroll",
+     "amount": 350,
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 3000,
+     "only": "live"
+    },
+    {
+     "op": "scroll",
+     "amount": 350,
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 3000,
      "only": "live"
     },
     {
@@ -333,6 +427,14 @@
      "role": "button"
     },
     {
+     "op": "click",
+     "name": "^Skip( tutorial)?$",
+     "role": "button",
+     "optional": true,
+     "timeout": 6,
+     "only": "live"
+    },
+    {
      "op": "wait",
      "name": "^Today",
      "role": "link",
@@ -341,6 +443,36 @@
     {
      "op": "pause",
      "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^Today",
+     "role": "link",
+     "fixed": true,
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 2000,
+     "only": "live"
+    },
+    {
+     "op": "say",
+     "text": "This test account has a lot of old work in it. One button checks it all off in Inklein, and nothing changes in Classroom.",
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Mark all as done$",
+     "role": "button",
+     "optional": true,
+     "timeout": 5,
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 3000,
+     "only": "live"
     }
    ]
   },
@@ -721,7 +853,7 @@
     },
     {
      "op": "say",
-     "text": "The gradebook is a Google Sheet. Inklein reads only this student's row, with the spreadsheets read-only permission."
+     "text": "The gradebook is a Google Sheet. Inklein reads it with the spreadsheets read-only permission, and uses only this student's own row."
     },
     {
      "op": "scrollto",
@@ -1886,7 +2018,7 @@
     },
     {
      "op": "say",
-     "text": "They can also disconnect any one part of Google at any time. Here, Calendar is disconnected and Inklein can no longer read it."
+     "text": "They can also disconnect any one part of Google at any time. Here, Calendar is disconnected, and Inklein stops reading it."
     },
     {
      "op": "scrollto",

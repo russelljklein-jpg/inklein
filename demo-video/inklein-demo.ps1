@@ -3,6 +3,11 @@
 param([switch]$Auto, [switch]$Practice, [double]$Speed = 1.0, [int]$From = 1, [int]$To = 99)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Show any error in a window, because the program's own console is hidden.
+trap {
+  if (-not $Auto) { try { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show("Something went wrong. Take a picture of this and send it to Claude.`n`n" + $_ + "`n" + $_.InvocationInfo.PositionMessage, 'INKLEIN demo') } catch { } }
+  Write-Host $_; exit 1
+}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -TypeDefinition @'
 using System;
@@ -354,7 +359,7 @@ $which = Lab ''
 $modes = @('Practice on the sample site (changes nothing real)')
 if ($plan.liveReady) { $modes += 'Real demo on inklein.app' }
 $mode = Drop $modes
-if (-not $plan.liveReady) { [void](Lab 'The real demo turns on once automatic file reading is live on inklein.app.') }
+if (-not $plan.liveReady) { [void](Lab 'The real demo turns on once the made-up demo class is set up.') }
 [void](Lab 'Start from')
 $n = 0
 $start = Drop @($plan.scenes | ForEach-Object { $n++; "$n. " + $_.title + $(if ($_.only -eq 'live') { ' (real demo only)' }) })
@@ -365,6 +370,8 @@ $go = New-Object System.Windows.Forms.Button; $go.Text = 'Start (5 seconds to be
 $msg = Lab 'While it runs: Ctrl+Alt+P pauses, Ctrl+Alt+N skips a step, Ctrl+Alt+S stops.'
 $look = { $script:win = [Demo]::Chrome(); if ($script:win -eq [IntPtr]::Zero) { $which.Text = 'Open Chrome with the test account first.'; $go.Enabled = $false } else { $which.Text = 'It will use this Chrome window: ' + [Demo]::Title($script:win); $go.Enabled = $true } }
 $f.Add_Activated($look); $f.Add_Shown($look)
+# Come to the front, and tell the start file that the window is open.
+$f.Add_Shown({ $f.WindowState = 'Normal'; $f.TopMost = $true; $f.Activate(); $f.TopMost = $false; [IO.File]::WriteAllText((Join-Path $env:TEMP 'inklein-demo-open.txt'), 'open') })
 $ev.Add_Click({
   $d = (Get-Date).AddDays(1).ToString('yyyyMMdd')
   [Demo]::Front($script:win); [Demo]::Keys('ctrl+t'); [Demo]::Wait(400)
