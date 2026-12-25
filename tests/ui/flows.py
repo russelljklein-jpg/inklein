@@ -537,6 +537,27 @@ async def main():
       await expect(pg.locator('.cal-side')).to_be_hidden()
     await step('calendar: show the to-do list, check something off, hide it', calendar_todo())
 
+    async def calendar_views():
+      await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
+      views = pg.locator('.cal-views')
+      await views.get_by_text('Month', exact=True).click()
+      n = await pg.locator('.mon-d').count(); assert n % 7 == 0 and n >= 28, n
+      assert await pg.locator('.mon-d.today').count() == 1
+      name = await pg.locator('.cal-bar h1').inner_text()
+      await pg.get_by_label('Next month').click(); await pg.wait_for_timeout(200)
+      assert await pg.locator('.cal-bar h1').inner_text() != name
+      await pg.locator('.cal-bar').get_by_text('Today', exact=True).click()
+      await pg.reload(); await pg.wait_for_timeout(500)   # the view is remembered
+      await pg.locator('.mon-d.today .mon-n').click()   # a date opens that day
+      await expect(pg.locator('.cal-col')).to_have_count(1)
+      await pg.get_by_label('Next day').click(); await pg.wait_for_timeout(200)
+      assert await pg.locator('.cal-dh.today[aria-pressed="true"]').count() == 0
+      await views.get_by_text('2 weeks', exact=True).click()
+      await expect(pg.locator('.mon-d')).to_have_count(14)
+      await views.get_by_text('Week', exact=True).click()
+      await expect(pg.locator('.cal-col')).to_have_count(7)
+    await step('calendar: day, week and month views', calendar_views())
+
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
@@ -544,6 +565,10 @@ async def main():
       await expect(link).to_be_visible()
       await mp.goto(BASE + '#/calendar'); await mp.wait_for_timeout(1200)
       assert await mp.locator('.cal-col').count() == 3, 'a phone shows three days'
+      await mp.locator('.cal-views').get_by_text('2 weeks').click()
+      assert await mp.locator('.mon.list .mon-d').count() == 14
+      wide = await mp.evaluate('document.documentElement.scrollWidth'); assert wide == 390, wide
+      await mp.locator('.cal-views').get_by_text('3 days').click(); await mp.wait_for_timeout(300)
       inner = await mp.evaluate("getComputedStyle(document.querySelector('.cal-scroll')).overflowY")
       assert inner == 'visible', 'calendar should scroll with the page, got ' + inner
       await m.close()

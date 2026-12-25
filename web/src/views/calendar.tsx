@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addSession, connectGoogle, moveSession, planFor, pushPlanToCalendar, removeSession, setDone, updateSession } from '../data/actions';
-import { assignments, events, now, sessions, toast, tz } from '../data/store';
+import { assignments, backend, events, now, reload, sessions, toast, tz } from '../data/store';
 import type { Assignment, CalEvent, RecurrenceRule, Session } from '../data/types';
 import { calendarConn, courseColor, courseShort, courseById, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
 import { addDays, clock, dayLabel, localDate, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
@@ -19,6 +19,7 @@ import { photoFor } from '../lib/look';
 import { addOpen, openAssignment } from './assignment';
 import { newNote } from './notes';
 import { MAX_GUESTS, readEmails } from '@core/invites';
+import { MonthGrid, addMonths, monthDays } from './month';
 import { Guests } from './guests';
 import { CycleDays, addSeries, followSchoolDays, removeSeries, ruleDates, schoolDays, type Repeat } from './repeat';
 import { FindTimes, Spread, acceptSuggestion, skipSuggestion, spreadPreview, suggestions } from './planning';
@@ -26,7 +27,7 @@ import { FindTimes, Spread, acceptSuggestion, skipSuggestion, spreadPreview, sug
 const H0 = 6, H1 = 24;
 export const useWide = () => { const [w, setW] = useState(matchMedia('(min-width: 960px)').matches); useEffect(() => { const m = matchMedia('(min-width: 960px)'); const f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return w; };
 
-interface Block { id: string; kind: 'google' | 'session' | 'event' | 'suggest'; start: number; end: number; title: string; color?: string; ref?: unknown; col?: number; cols?: number }
+export interface Block { id: string; kind: 'google' | 'session' | 'event' | 'suggest'; start: number; end: number; title: string; color?: string; ref?: unknown; col?: number; cols?: number }
 
 function lanes(bs: Block[]) {
   const sorted = [...bs].sort((a, b) => a.start - b.start || b.end - a.end);
@@ -40,6 +41,26 @@ function lanes(bs: Block[]) {
 type Tool = 'spread' | 'times' | null;
 type NewAt = { start: number; end?: number; aid?: string; edit?: Session; kind?: 'study' | 'event' };
 
+type View = 'day' | 'week' | 'two' | 'month';
+const VIEW_KEY = 'inklein.calView';
+const readView = (): View => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'day' || v === 'two' || v === 'month' ? v : 'week'; } catch { return 'week'; } };
+
+const looked = new Set<string>();
+/** Syncing keeps the week behind and five weeks ahead. Going past that reads those dates from Google Calendar, once each. */
+function useGoogleDates(from: string, to: string) {
+  const on = calendarConn.value?.status === 'connected';
+  useEffect(() => {
+    const t = today.value, key = from + to;
+    if (!on || looked.has(key) || (from >= addDays(t, -7) && to <= addDays(t, 34))) return;
+    const id = setTimeout(async () => {
+      looked.add(key);
+      try { await backend.fn('calendar', '/refresh', { from: zonedTime(from, 0, tz.value).toISOString(), to: zonedTime(addDays(to, 1), 0, tz.value).toISOString() }); await reload(); }
+      catch { looked.delete(key); }   // the rest of the calendar still works; coming back to it tries again
+    }, 500);
+    return () => clearTimeout(id);
+  }, [on, from, to]);
+}
+
 export function CalendarView() {
   const wide = useWide();
   const q = route.value.query;
@@ -48,7 +69,13 @@ export function CalendarView() {
   const start = weekStart(q.get('week') ?? sel);
   const days = weekDays(start);
   const day = days.includes(sel) ? sel : days[0];
-  const [tool, setTool] = useState<Tool>(null);
+  const [view, setViewState] = useState<View>(readView);
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage may be off */ } };
+  const openDay = (d: string) => { setView('day'); setQuery({ week: null, day: d === t ? null : d }); };
+  const inMonth = view === 'month', grid = inMonth || view === 'two';
+  const [tool, setToolState] = useState<Tool>(null);
+  // Both tools show what they'd change on the days themselves, which only the day and week have room for.
+  const setTool = (x: Tool) => { if (x && grid) setView('week'); setToolState(x); };
   const [newAt, setNewAt] = useState<NewAt | null>(null);
   const cal = calendarConn.value;
   const z = tz.value;
@@ -62,14 +89,17 @@ export function CalendarView() {
   const setList = (on: boolean) => { setListState(on); if (wide) try { localStorage.setItem(LIST_KEY, on ? '1' : '0'); } catch { /* storage may be off */ } };
   const [doneOpen, setDoneOpen] = useState(false);
 
-  const shown = wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
-  const go = (by: number) => { const to = addDays(wide ? start : day, by); setQuery({ week: weekStart(to), day: to }); };
+  const shown = inMonth ? monthDays(day) : view === 'two' ? Array.from({ length: 14 }, (_, i) => addDays(start, i)) : view === 'day' ? [day] : wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
+  useGoogleDates(shown[0], shown[shown.length - 1]);
+  const go = (dir: 1 | -1) => { const to = inMonth ? addMonths(day, dir) : addDays(view === 'two' || (view === 'week' && wide) ? start : day, dir * (view === 'day' ? 1 : view === 'two' ? 14 : wide ? 7 : 3)); setQuery({ week: weekStart(to), day: to }); };
+  const step = view === 'week' ? null : view === 'two' ? '2 weeks' : view;
   const month = (d: string, how: 'long' | 'short') => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: how, timeZone: 'UTC' });
-  const last = shown[shown.length - 1], split = month(shown[0], 'long') !== month(last, 'long');
-  const heading = split ? `${month(shown[0], 'short')} – ${month(last, 'short')}` : month(shown[0], wide ? 'long' : 'short');
+  const last = inMonth ? day : shown[shown.length - 1], split = !inMonth && month(shown[0], 'long') !== month(last, 'long');
+  const heading = split ? `${month(shown[0], 'short')} – ${month(last, 'short')}` : month(last, wide ? 'long' : 'short');
   const ph = photoFor('calendar');
 
-  const week = live.filter(a => days.includes(dueDayOf(a) ?? '')).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
+  const span = inMonth ? shown.filter(d => d.slice(0, 7) === day.slice(0, 7)) : view === 'two' ? shown : days, during = inMonth ? 'this month' : view === 'two' ? 'in these 2 weeks' : 'this week';
+  const week = live.filter(a => span.includes(dueDayOf(a) ?? '')).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
   const finished = week.filter(a => a.status === 'done'), left = week.length - finished.length;
   const toolBody = tool === 'spread' ? <Spread days={days} /> : tool === 'times' ? <FindTimes /> : null;
   const toolTitle = tool === 'spread' ? 'Spread out my work' : 'Find study times';
@@ -89,27 +119,33 @@ export function CalendarView() {
   }, [railOpen, tool, newAt]);
 
   return (
-    <div class={'calv ' + (wide ? 'wide' : 'phone') + (railOpen ? ' listed' : '') + (ph ? '' : ' nophoto')} style={{ '--days': shown.length }}>
+    <div class={'calv ' + (wide ? 'wide' : 'phone') + ' v-' + view + (railOpen ? ' listed' : '') + (ph ? '' : ' nophoto')} style={{ '--days': shown.length }}>
       <header class="cal-head">
         {ph && <div class="cal-photo" aria-hidden="true"><img src={ph.src} alt="" style={{ objectPosition: ph.pos }} /></div>}
         <div class="cal-bar">
           <h1>{heading}{wide && <span>{last.slice(0, 4)}</span>}</h1>
-          <button class="iconbtn" aria-label={wide ? 'Previous week' : 'Earlier days'} onClick={() => go(wide ? -7 : -3)}><Icon name="back" /></button>
-          <button class="iconbtn" aria-label={wide ? 'Next week' : 'Later days'} onClick={() => go(wide ? 7 : 3)}><Icon name="chevron" /></button>
-          {!shown.includes(t) && <button class="cal-btn" onClick={() => setQuery({ week: null, day: null })}>Today</button>}
+          <button class="iconbtn" aria-label={step ? `Previous ${step}` : wide ? 'Previous week' : 'Earlier days'} onClick={() => go(-1)}><Icon name="back" /></button>
+          <button class="iconbtn" aria-label={step ? `Next ${step}` : wide ? 'Next week' : 'Later days'} onClick={() => go(1)}><Icon name="chevron" /></button>
+          {!(inMonth ? day.slice(0, 7) === t.slice(0, 7) : shown.includes(t)) && <button class="cal-btn" onClick={() => setQuery({ week: null, day: null })}>Today</button>}
           <span class="grow" />
-          <button class={'cal-btn cal-todo' + (list && !tool ? ' on' : '')} aria-pressed={list} aria-label={`To-do list, ${left} left this week`} onClick={() => { if (tool) { setTool(null); setList(true); } else setList(!list); }}><Icon name="list" /><span>To-do</span><i>{left}</i></button>
+          <div class="cal-views" role="group" aria-label="View">
+            {([['day', 'Day'], ['week', wide ? 'Week' : '3 days'], ['two', '2 weeks'], ['month', 'Month']] as const).map(([v, label]) => <button key={v} aria-pressed={view === v} onClick={() => { if (tool && (v === 'month' || v === 'two')) setToolState(null); setView(v); }}>{label}</button>)}
+          </div>
+          <button class={'cal-btn cal-todo' + (list && !tool ? ' on' : '')} aria-pressed={list} aria-label={`To-do list, ${left} left ${during}`} onClick={() => { if (tool) { setTool(null); setList(true); } else setList(!list); }}><Icon name="list" /><span>To-do</span><i>{left}</i></button>
           <button class="cal-btn cal-plan" aria-label="Plan" onClick={plan}><Icon name="sparkle" /><span>Plan</span></button>
           <button class="cal-btn cal-new" aria-label="New" onClick={add}><Icon name="plus" /></button>
         </div>
         <div class="cal-days">
-          <div class="cal-dh" />
-          {shown.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : d < t ? ' past' : '')} aria-label={dayLabel(d, t, { long: true })}><span>{weekdayShort(d)}</span><b>{+d.slice(8)}</b>{cycle[d] && <small class="cal-day-n">Day {cycle[d]}</small>}</div>)}
+          {grid ? shown.slice(0, 7).map(d => <div key={d} class="cal-dh"><span>{weekdayShort(d)}</span></div>) : <>
+            <div class="cal-dh" />
+            {(view === 'day' ? days : shown).map(d => <button key={d} class={'cal-dh' + (d === t ? ' today' : d < t ? ' past' : '')} aria-label={dayLabel(d, t, { long: true })} aria-pressed={view === 'day' ? d === day : undefined} onClick={() => openDay(d)}><span>{weekdayShort(d)}</span><b>{+d.slice(8)}</b>{cycle[d] && <small class="cal-day-n">Day {cycle[d]}</small>}</button>)}
+          </>}
         </div>
       </header>
       {(!cal || cal.status === 'disconnected') && <div class="cal-connect"><Callout>See your other plans here too. <button class="link" onClick={() => connectGoogle('calendar', '/calendar')}>Connect Google Calendar</button></Callout></div>}
       <div class="cal-body">
-        <WeekGrid hour={wide ? 52 : 56} days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />
+        {grid ? <MonthGrid days={shown} month={inMonth ? day.slice(0, 7) : null} wide={wide} blocks={blocksFor} onDay={openDay} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} onGoogle={googleMenu} />
+          : <WeekGrid hour={wide ? 52 : 56} days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />}
         {!wide && list && <div class="cal-away" onClick={() => setList(false)} />}
         <aside class="cal-side" aria-label={tool && wide ? toolTitle : 'To-do list'} {...{ inert: !railOpen }}>
           <div class="cal-list">
@@ -120,10 +156,10 @@ export function CalendarView() {
             </> : <>
               <header><h2>To-do</h2><button class="iconbtn" aria-label="Hide the list" onClick={() => setList(false)}><Icon name="close" /></button></header>
               {week.length ? <><div class="cal-prog"><i style={{ width: `${(finished.length / week.length) * 100}%` }} /></div>
-                <p class="cal-sub">{finished.length} of {week.length} done this week</p></> : <p class="cal-sub">Nothing is due this week.</p>}
-              {days.map(d => {
+                <p class="cal-sub">{finished.length} of {week.length} done {during}</p></> : <p class="cal-sub">Nothing is due {during}.</p>}
+              {span.map(d => {
                 const due = week.filter(a => dueDayOf(a) === d && a.status !== 'done');
-                return due.length > 0 && <section key={d}><h3>{d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d)}</h3>{due.map(a => <DueChip key={a.id} a={a} />)}</section>;
+                return due.length > 0 && <section key={d}><h3>{d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : grid ? dayLabel(d, t) : weekdayLong(d)}</h3>{due.map(a => <DueChip key={a.id} a={a} />)}</section>;
               })}
               {finished.length > 0 && <section>
                 <button class="cal-done-n" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}><Icon name="check" />{finished.length} done<Icon name={doneOpen ? 'up' : 'down'} /></button>
@@ -140,6 +176,8 @@ export function CalendarView() {
 
 const LIST_KEY = 'inklein.calList';
 const readList = () => { try { return localStorage.getItem(LIST_KEY) === '1'; } catch { return false; } };
+
+const googleMenu = (e: MouseEvent, ev: CalEvent) => openMenu(e, [{ heading: true, label: 'From Google Calendar' }, ...(ev.html_link ? [{ label: 'Edit in Google Calendar', icon: 'external', href: ev.html_link, external: true }] : [])]);
 
 function blocksFor(day: string): Block[] {
   const z = tz.value, bs: Block[] = [];
@@ -266,7 +304,6 @@ function WeekGrid({ hour: HOUR, days, onNew, onEdit }: { hour: number; days: str
   }, [days[0]]);
   const [showDone, setShowDone] = useState<string | null>(null);
   const nowTop = days.includes(t) ? top(now.value, t) : null;
-  const googleMenu = (e: MouseEvent, ev: CalEvent) => openMenu(e, [{ heading: true, label: 'From Google Calendar' }, ...(ev.html_link ? [{ label: 'Edit in Google Calendar', icon: 'external', href: ev.html_link, external: true }] : [])]);
   return (
     <div class="cal" style={{ '--hour': HOUR + 'px' }}>
       <div class="cal-allday">
