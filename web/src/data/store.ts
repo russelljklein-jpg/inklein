@@ -5,7 +5,33 @@ import type { AuthUser, Backend } from './backend';
 import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting, Course, ClassDoc, Folder, Note, UserPhoto, SkillScoreRow, Grade, GradeHistory, Integration, Notification, Period, Policy, Profile, Session, Snapshot, SyncRun } from './types';
 
 export let backend: Backend;
-export function setBackend(b: Backend) { backend = b; }
+export function setBackend(b: Backend) { backend = counting(b); }
+
+// Changes on their way to the server, and how many there have been. A load that overlaps one may not have seen it.
+let writing = 0, writes = 0, settled: (() => void)[] = [];
+const WRITES = ['insert', 'insertMany', 'update', 'updateMany', 'remove', 'removeMany', 'removeWhere'] as const;
+function counting(b: Backend): Backend {
+  const out = Object.create(b) as Backend;
+  for (const k of WRITES) {
+    const run = (b[k] as (...a: unknown[]) => Promise<unknown>).bind(b);
+    (out as unknown as Record<string, unknown>)[k] = async (...a: unknown[]) => {
+      writing++; writes++;
+      try { return await run(...a); }
+      finally { if (!--writing) { settled.forEach(f => f()); settled = []; } }
+    };
+  }
+  return out;
+}
+const quiet = () => (writing ? new Promise<void>(ok => settled.push(ok)) : Promise.resolve());
+
+/** Everything from the server, read again if the student changed something meanwhile, so an old copy never hides it. */
+async function loadCurrent(): Promise<Snapshot> {
+  for (let tries = 0; ; tries++) {
+    await quiet();
+    const before = writes, s = await backend.load();
+    if (writes === before || tries === 3) return s;
+  }
+}
 
 export const user = signal<AuthUser | null | undefined>(undefined);
 export const loaded = signal(false);
@@ -58,7 +84,7 @@ export function applySnapshot(s: Snapshot) {
 export let loadedAt = 0;
 export async function reload() {
   try {
-    const s = await backend.load();
+    const s = await loadCurrent();
     applySnapshot(s);
     offlineSince.value = null; loadedAt = Date.now();
     if (backend.kind !== 'mock' && user.value) keep(user.value, s);
