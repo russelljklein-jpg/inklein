@@ -22,7 +22,7 @@ export function Insights() {
   const [span, setSpan] = useState<'term' | '30'>('term');
   return (
     <div class="ins-page">
-      <Hero page="insights" title="Insights" />
+      <Hero page="insights" title="Insights"><a class="recap-link" href={href('/recap')}>Weekly recap<Icon name="chevron" /></a></Hero>
       <div class="page stagger ins">
       <section class="section ins-chart">
         <div class="section-head"><h2>Grades over time</h2><Seg label="Range" value={span} onChange={setSpan} options={[['term', 'All'], ['30', '30 days']]} /></div>

@@ -14,7 +14,7 @@ import { route } from '../ui/router';
 
 /** sel: where to point (a CSS list; the first one on screen wins). */
 interface Step { sel: string; title: string; text: string }
-type TourKey = Page | 'class' | 'dashboard';
+type TourKey = Page | 'class' | 'dashboard' | 'recap';
 
 /** Five steps at most, and the first one is the page's main thing: a tutorial waits to open until that is on screen. */
 const TOURS: Record<TourKey, Step[]> = {
@@ -54,6 +54,10 @@ const TOURS: Record<TourKey, Step[]> = {
     { sel: '.helps', title: 'What would help most', text: 'Open one to try a score on it, add study time, or deal with missing work.' },
     { sel: '.dc-bars', title: 'Your workload', text: 'Tap a day to see its work. Drag work onto a lighter day; the due date never changes.' },
   ],
+  recap: [
+    { sel: '.recap-ahead', title: 'Coming up', text: 'What\'s due next and what\'s worth knowing about it. Tap anything to open it.' },
+    { sel: '.recap-back', title: 'Looking back', text: 'How a past week, month or school year went. The arrows go further back.' },
+  ],
   settings: [
     { sel: '.settings nav a[href$="/settings/look"]', title: 'Make it yours', text: 'Themes, colors and photos.' },
     { sel: '.settings nav a[href$="/settings/connections"]', title: 'Google', text: 'What Inklein is connected to. If something stops syncing, reconnect it here.' },
@@ -70,7 +74,7 @@ export const toursOff = () => !!tips().off || !!tips().tutorial;
 export const tourKey = (): TourKey | null => {
   const [top, sub] = route.value.parts;
   if (top === 'admin') return null;
-  if (top === 'dashboard') return 'dashboard';
+  if (top === 'dashboard' || top === 'recap') return top;
   return top === 'grades' && sub ? 'class' : page.value;
 };
 const findSel = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].find(n => n.offsetParent !== null || getComputedStyle(n).position === 'fixed') ?? null;

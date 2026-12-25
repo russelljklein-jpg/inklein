@@ -29,6 +29,7 @@ import { folderMenu, newFolder, selected, selecting, startSelect, toggleSelect }
 import { newNote } from './notes';
 import { viewInApp } from './classroomwin';
 import { Spread } from './planning';
+import { RecapLine } from './recap';
 
 // ---------- small remembered UI state ----------
 const lsGet = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } };
@@ -149,6 +150,7 @@ export function Today() {
       </Hero>
       <div class={'page' + (wide.value ? '' : ' narrow')} ref={root}>
         {banner}
+        <RecapLine />
         <Filters />
         {missing}
         {wide.value

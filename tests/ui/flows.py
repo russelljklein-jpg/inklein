@@ -929,6 +929,23 @@ async def main():
         await c.close()
     await step('page tutorials: one per page, first open only, replay, skip one, turn all off', page_tutorials())
 
+    async def recap():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.locator('.recap-line a').click()
+      await expect(pg.locator('.recap-ahead')).to_contain_text('things due')
+      n = await pg.locator('.recap-ahead .help').count(); await pg.locator('.recap-ahead .more-row').click()
+      assert await pg.locator('.recap-ahead .help').count() > n
+      when = pg.locator('.recap-when')
+      await expect(when).to_contain_text('Last week'); await expect(pg.locator('.rm').first).to_be_visible()
+      await when.locator('button').last.click(); await expect(when).to_contain_text('This week'); await expect(when.locator('button').last).to_be_disabled()
+      await pg.locator('.recap-back .seg button', has_text='Month').click(); await expect(when).to_contain_text('November')
+      await pg.locator('.recap-back .seg button', has_text='Year').click(); await expect(when).to_contain_text('This school year')
+      await pg.locator('.rm:not(:disabled)').first.click(); await expect(pg.locator('.panel')).to_be_visible(); await pg.keyboard.press('Escape')
+      await pg.evaluate("location.hash = '#/'"); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.recap-line')).to_have_count(0)   # opened once: gone until next week
+      await pg.evaluate("location.hash = '#/insights'"); await pg.locator('.recap-link').click(); await expect(pg.locator('.recap-back')).to_be_visible()
+    await step('weekly recap: from Today, look back, then gone for the week', recap())
+
     async def phone():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)

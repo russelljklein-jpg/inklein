@@ -1,0 +1,74 @@
+/* ===== Weekly recap: its line on Today, what's coming up, and the look back ===== */
+.recap-line { display: flex; align-items: center; margin-top: 16px; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.recap-line a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0 10px 16px; color: var(--ink); }
+.recap-line .grow { display: grid; }
+.recap-line b { font-size: var(--t-md); font-weight: 650; }
+.recap-line small { font-size: var(--t-sm); color: var(--ink-2); }
+.recap-line svg { color: var(--ink-3); }
+.recap-line .iconbtn { margin: 0 4px; }
+.recap-line .iconbtn svg { width: 17px; height: 17px; }
+.recap-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: 650; font-size: var(--t-sm); color: inherit; }
+.recap-link svg { width: 15px; height: 15px; }
+
+.recap .section-head { min-height: 50px; align-items: center; }
+.recap-lead { font-size: var(--t-lg); margin-bottom: 14px; }
+.recap-lead .link { font-size: inherit; text-align: left; }
+.recap-sub { margin: 22px 0 8px; }
+.recap .helps { grid-template-columns: minmax(0, 1fr); }
+.recap .help { width: 100%; text-align: left; }
+.recap .more-row svg { width: 15px; height: 15px; transition: transform .2s var(--ease); }
+.recap .flip { transform: rotate(180deg); }
+.recap .flip-x { transform: scaleX(-1); }
+.recap-day { flex: none; width: 42px; padding: 5px 0 6px; display: grid; justify-items: center; line-height: 1.1; border-radius: var(--r-sm); background: color-mix(in oklab, var(--c) 15%, var(--surface-solid, var(--surface))); }
+.recap .recap-day small { font-size: 11px; font-weight: 650; }
+.recap .recap-day b { font-size: 17px; font-weight: 750; }
+.recap-tips { list-style: none; margin: 0; padding: 4px 16px; }
+.recap-tips li { display: flex; align-items: center; gap: 12px; padding: 11px 0; font-size: 14px; overflow-wrap: anywhere; }
+.recap-tips li + li { border-top: 1px solid var(--line); }
+.recap-tips li > svg { color: var(--ink-3); }
+.recap-tips .link { flex: none; }
+.recap-when { display: flex; align-items: center; justify-content: space-between; margin: -4px -8px 10px; }
+.recap-when span { display: grid; text-align: center; }
+.recap-when small { font-size: var(--t-sm); color: var(--ink-2); }
+.recap-when .iconbtn:disabled { opacity: .25; pointer-events: none; }
+.recap-classes { padding: 8px 14px; }
+.recap-classes .w-row { min-height: 42px; }
+.recap-ch { min-width: 76px; text-align: right; font-size: var(--t-sm); font-weight: 650; color: var(--ink-2); }
+.recap-ch.up { color: var(--good); }
+.recap-ch.down { color: var(--bad); }
+
+/* Sideways bars from a middle line; upright ones where there's room (below). */
+.recap-back { container-type: inline-size; }
+.recap-moves { list-style: none; margin: 0; padding: 6px 14px; }
+.rm { width: 100%; min-height: 50px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; border-radius: var(--r-sm); }
+.rm:disabled { cursor: default; }
+.rm-name { display: grid; min-width: 0; }
+.rm-name b { font-size: 14px; font-weight: 650; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.rm-name small { font-size: 12px; color: var(--ink-2); }
+.rm:not(:disabled):hover b { text-decoration: underline; }
+.rm-bar { position: relative; align-self: stretch; }
+.rm-bar::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.rm-bar i { position: absolute; top: calc(50% - 10px); height: 20px; width: calc(var(--v) * (50% - 40px)); background: var(--c); border-radius: 5px; }
+.rm-bar em { position: absolute; top: calc(50% - 11px); font: 750 14px/22px var(--font); font-variant-numeric: tabular-nums; }
+.up .rm-bar i { left: 50%; } .up .rm-bar em { left: calc(50% + 6px + var(--v) * (50% - 40px)); }
+.down .rm-bar i { right: 50%; } .down .rm-bar em { right: calc(50% + 6px + var(--v) * (50% - 40px)); }
+@container (min-width: 560px) {
+  .recap-moves { display: flex; padding: 16px 12px; }
+  .recap-moves li { flex: 1 1 0; min-width: 0; }
+  .rm { position: relative; height: 260px; display: block; text-align: center; border-radius: 0; }
+  .rm::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line-2); }
+  .rm-name { position: absolute; left: 5px; right: 5px; }
+  .up .rm-name { top: calc(50% + 10px); } .down .rm-name { bottom: calc(50% + 10px); }
+  .rm-bar { position: static; height: auto; }
+  .rm-bar::before { display: none; }
+  .rm .rm-bar i { left: 50%; right: auto; width: min(44px, 60%); translate: -50%; height: calc(var(--v) * 92px); }
+  .rm .rm-bar em { left: 0; right: 0; }
+  .up .rm-bar i { top: auto; bottom: 50%; border-radius: 7px 7px 0 0; } .down .rm-bar i { top: 50%; border-radius: 0 0 7px 7px; }
+  .up .rm-bar em { top: auto; bottom: calc(50% + 4px + var(--v) * 92px); } .down .rm-bar em { top: calc(50% + 4px + var(--v) * 92px); }
+}
+
+@media (min-width: 1100px) {
+  .recap-page .page, .recap-page .hero-in { max-width: none; }
+  .shell:has(.recap-page) .fab { right: var(--page-x); }
+  .recap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(26px, 2.4vw, 44px); align-items: start; }
+}

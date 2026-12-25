@@ -31,6 +31,8 @@ export interface Prefs {
   dashboard?: { on?: boolean; widgets?: string[] };
   tips?: Record<string, boolean>;
   dismissed?: Record<string, boolean>;
+  /** The Monday of the last week whose recap was opened or closed. */
+  recapSeen?: string;
   look?: Partial<import('../lib/look').LookPrefs>;
   /** Looks the student saved by name, to switch between. */
   themes?: { id: string; name: string; look: import('../lib/look').LookPrefs }[];
