@@ -24,7 +24,7 @@ import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './view
 import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, Terms, needsTerms } from './views/onboarding';
 import { Landing } from './views/landing';
-import { ReportHost, SupportLink, openReport, supportMail } from './views/report';
+import { HELP, ReportHost, SupportLink, openReport, supportMail } from './views/report';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
 import { Admin } from './views/admin';
@@ -155,6 +155,7 @@ function Shell() {
     { label: tipsOff() ? 'Turn tips back on' : 'Stop showing tips', icon: tipsOff() ? 'check' : 'close', run: () => setTipsOff(!tipsOff()) },
     { label: 'Search', icon: 'search', run: () => (searchOpen.value = true) },
     { sep: true, label: '' },
+    { label: 'Help and guides', icon: 'doc', href: HELP, external: true },
     { label: 'Report a problem', icon: 'flag', run: () => openReport() },
     { label: 'Email support', icon: 'mail', href: supportMail() },
   ]);
