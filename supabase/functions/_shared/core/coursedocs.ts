@@ -220,6 +220,11 @@ export function normalizeGrading(raw: unknown): Grading | null {
   return { method, categories, scale, missing, periods, notes: notes.slice(0, 6), confidence: Math.max(0.05, Math.min(1, Math.round(confidence * 100) / 100)), evidence };
 }
 
+/** "Semester I", "Quarter IV": the same periods with plain numbers. */
+const plainNumbers = (t: string) => t.replace(/\b(semester|quarter|trimester|sem|marking period)\s+(IV|I{1,3})\b/gi, (m, p: string, n: string) => (n === n.toUpperCase() ? `${p} ${n === 'IV' ? 4 : n.length}` : m));
+/** A grading period on its own, not a kind of work: "Semester I", "and Fall Semester", "Second Quarter". */
+const PERIOD_ONLY = /^(?:and\s+)?(?:the\s+)?(?:(?:first|second|third|fourth|fall|spring|winter)\s+)?(?:semester|quarter|trimester|marking period)s?(?:\s+(?:i{1,3}|iv|one|two|three|four))?$/i;
+
 /**
  * Grading periods as the document describes them, turned into a period tree: "Semester grade = Q1 40% + Q2 40%
  * + final exam 20%" becomes two semesters with two quarters and an exam each. Quarters borrow the school's dates
@@ -229,7 +234,7 @@ export function normalizePeriods(raw: unknown): PeriodNode[] | null {
   if (!Array.isArray(raw) || !raw.length) return null;
   const rows = raw.slice(0, 16).map(x => {
     const o = (x ?? {}) as Record<string, unknown>;
-    return { name: str(o.name, 40), weight: num(o.weight), partOf: str(o.partOf, 40) || null };
+    return { name: plainNumbers(str(o.name, 40)), weight: num(o.weight), partOf: plainNumbers(str(o.partOf, 40)) || null };
   }).filter(x => x.name);
   const part = (n: string) => {
     const t = n.toLowerCase();
@@ -347,7 +352,7 @@ const isSemesterPart = (name: string) => /semester\s*[12]|sem\s*[12]|^s[12]$|(?:
  * Semester / 55% 2nd Semester"), each semester with its own rule. Null unless the parts add up (normalizePeriods checks).
  */
 export function localPeriods(text: string): PeriodNode[] | null {
-  const lines = text.replace(/\r/g, '').split('\n');
+  const lines = plainNumbers(text.replace(/\r/g, '')).split('\n');
   const rows: { name: string; weight: number; partOf: string | null }[] = [];
   type Ctx = { kind: 'sem' | 'year'; n: 1 | 2 | null } | null;
   let ctx: Ctx = null, run: { name: string; weight: number }[] = [], runCtx: Ctx = null;
@@ -493,7 +498,7 @@ export function localGrading(text: string): Grading | null {
           if (validName(name)) break;
         }
       }
-      if (validName(name)) hits.push({ line: i, name, weight: w, src: line.slice(0, 140) });
+      if (validName(name) && !PERIOD_ONLY.test(name)) hits.push({ line: i, name, weight: w, src: line.slice(0, 140) });
     }
   }
   for (let a = 0; a < hits.length; a++) {
