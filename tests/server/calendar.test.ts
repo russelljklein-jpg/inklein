@@ -125,6 +125,18 @@ describe('inviting people', () => {
     expect(await syncInvites(sql, U, g.deps())).toEqual({ ...none, cancelled: 1 });
     expect(invites()).toHaveLength(0);
   });
+  it('makes a new calendar when the one from an earlier connection is off limits, and keeps using it', async () => {
+    const old = g.calendars.find(c => c.summary === APP_CALENDAR)!;
+    g.locked.add(old.id);
+    await q`insert into study_sessions (user_id, title, starts_at, ends_at, source, guests) values (${U}, 'Film night', '2026-12-18T21:00:00Z', '2026-12-18T22:00:00Z', 'event', ${['a@x.edu']})`;
+    expect(await syncInvites(sql, U, g.deps())).toEqual({ ...none, sent: 1 });
+    const made = () => g.calendars.filter(c => c.summary === APP_CALENDAR);
+    expect(made()).toHaveLength(2);
+    await refreshCalendar(sql, U, g.deps(), new Date('2026-11-30T00:00:00Z'), new Date('2026-12-31T00:00:00Z'));
+    expect(await syncInvites(sql, U, g.deps())).toEqual(none);
+    expect(made()).toHaveLength(2);
+    g.locked.clear();
+  });
   it('takes at most 20 people', async () => {
     const many = Array.from({ length: 21 }, (_, i) => `g${i}@x.edu`);
     await expect(q`insert into study_sessions (user_id, title, starts_at, ends_at, guests) values (${U}, 'x', '2026-12-02T21:00:00Z', '2026-12-02T22:00:00Z', ${many})`).rejects.toThrow(/check constraint/);

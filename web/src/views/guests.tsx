@@ -7,7 +7,8 @@ import { Icon } from '../ui/icons';
 
 export function Guests({ list, onChange, text, onText }: { list: string[]; onChange: (g: string[]) => void; text: string; onText: (t: string) => void }) {
   const [bad, setBad] = useState(false);
-  if (calendarConn.value?.status !== 'connected') return <p class="xs faint">To invite people by email, <button type="button" class="link" onClick={() => connectGoogle('calendar', '/calendar')}>connect Google Calendar</button>.</p>;
+  // 'failing' is one failed call to Google, not a lost connection: the next one may work.
+  if (!['connected', 'failing'].includes(calendarConn.value?.status ?? '')) return <p class="xs faint">To invite people by email, <button type="button" class="link" onClick={() => connectGoogle('calendar', '/calendar')}>connect Google Calendar</button>.</p>;
   const take = () => {
     const { emails, rest } = readEmails(text);
     if (emails.length) onChange([...new Set([...list, ...emails])].slice(0, MAX_GUESTS));
