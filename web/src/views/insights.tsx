@@ -1,10 +1,10 @@
-/** Insights: what would help most, how grades moved, and where the workload bunches up. Recorded data only. */
+/** Insights: what would help most, how grades moved, and where the workload bunches up. Real grades only. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { now } from '../data/store';
-import { courseColor, courseGrades, courseShort, courseTimeline, today, visibleCourses } from '../lib/derive';
+import { now, tz } from '../data/store';
+import { courseColor, courseGrades, courseShort, courseTimeline, type GradePoint, today, visibleCourses } from '../lib/derive';
 import { dayLoad, daysLoad, rows } from '../lib/work';
 import { Hero, Meter } from '../ui/bits';
-import { addDays, dayLabel, mins, monthDay, pct, weekdayShort } from '../lib/format';
+import { addDays, dayLabel, localDate, mins, monthDay, pct, weekdayShort } from '../lib/format';
 import { weekStart } from '@core/dates';
 import { DEFAULT_SCALE, fmt } from '@core/grades';
 import { gradeScale } from '../lib/gradescale';
@@ -92,7 +92,10 @@ function Helps() {
   );
 }
 
-/** Grade over time. Lines hold their value until the next grade (a step), start at the left edge, and sit on the letter cutoffs. Drag anywhere to read a date. */
+/** How a grade's place on the chart was known, when it isn't the day it was given. */
+const placed = (p: GradePoint) => (p.how === 'due' ? ', by due date' : p.how === 'added' ? ', on the day it was added' : '');
+
+/** Grade over time. Dashed parts were worked out afterwards from dates, solid parts recorded as they happened. Lines hold their value until the next grade (a step), start at the class's first grade, and sit on the letter cutoffs. Drag anywhere to read a date. */
 function Chart({ courseIds, since }: { courseIds: string[]; since: number | null }) {
   const svg = useRef<SVGSVGElement>(null), box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
@@ -122,13 +125,26 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
   const x = (ms: number) => L + ((ms - t0) / (t1 - t0)) * (W - L - R);
   // Every moment a grade changed, for snapping.
   const events = [...new Set(all.map(p => +new Date(p.at)))].sort((a, b) => a - b);
-  const valueAt = (s: typeof series[number], ms: number) => { let v = s.before ?? null; for (const p of s.pts) { if (+new Date(p.at) <= ms) v = p; else break; } return v ?? (s.pts[0] ? { ...s.pts[0], change: null, why: '' } : null); };
-  const path = (s: typeof series[number]) => {
-    const start = s.before?.percent ?? s.pts[0].percent!;
-    let d = `M${x(t0)},${y(start)}`, lastY = y(start);
-    for (const p of s.pts) { const px = x(+new Date(p.at)); d += ` H${px} V${(lastY = y(p.percent!))}`; }
-    return d + ` H${x(t1)}`;
+  const valueAt = (s: typeof series[number], ms: number) => { let v = s.before ?? null; for (const p of s.pts) { if (+new Date(p.at) <= ms) v = p; else break; } return v; };
+  // Each line in runs: dashed up to when Inklein had the grades it stands on, solid from there.
+  const runs = (s: typeof series[number]) => {
+    const steps = [...(s.before ? [{ ms: t0, p: s.before }] : []), ...s.pts.map(p => ({ ms: +new Date(p.at), p }))];
+    const out: { dashed: boolean; d: string }[] = [];
+    let known = -Infinity, lastY = y(steps[0].p.percent!);
+    const go = (dashed: boolean, from: number, to: number, rise: string) => {
+      const run = out[out.length - 1];
+      if (run?.dashed === dashed) run.d += `${rise} H${x(to)}`; else out.push({ dashed, d: `M${x(from)},${lastY}${rise} H${x(to)}` });
+    };
+    steps.forEach(({ ms, p }, i) => {
+      if (p.until) known = Math.max(known, +new Date(p.until));
+      const end = i + 1 < steps.length ? steps[i + 1].ms : t1, mid = Math.max(ms, Math.min(end, known)), ny = y(p.percent!);
+      const rise = ny === lastY ? '' : ` V${ny}`;
+      if (mid > ms) { go(true, ms, mid, rise); lastY = ny; if (end > mid) go(false, mid, end, ''); }
+      else { go(false, ms, end, rise); lastY = ny; }
+    });
+    return out;
   };
+  const lines = series.map(s => ({ s, runs: runs(s) })), dashed = lines.some(l => l.runs.some(r => r.dashed));
   const cur = at ?? events[events.length - 1] ?? t1;
   const pick = (clientX: number) => {
     const r = svg.current!.getBoundingClientRect(), vx = ((clientX - r.left) / r.width) * W;
@@ -137,8 +153,8 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
     setAt(Math.abs(x(best) - vx) < 24 ? best : Math.max(t0, Math.min(t1, ms)));
   };
   const step = (dir: number) => { const i = events.findIndex(e => e >= cur - 1); setAt(events[Math.max(0, Math.min(events.length - 1, (i < 0 ? events.length - 1 : i) + dir))]); };
-  const curDay = new Date(cur).toISOString().slice(0, 10);
-  const rowsAt = series.map(s => ({ s, p: valueAt(s, cur), hit: s.pts.find(p => Math.abs(+new Date(p.at) - cur) < 1000) }));
+  const curDay = localDate(cur, tz.value);
+  const rowsAt = series.map(s => ({ s, p: valueAt(s, cur), hits: s.pts.filter(p => Math.abs(+new Date(p.at) - cur) < 1000) }));
   return (
     <div class="card pad gchart">
       <div ref={box}><svg ref={svg} class="chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={`${dayLabel(curDay, today.value)}: ${rowsAt.map(r => `${courseShort(r.s.c)} ${pct(r.p?.percent ?? null)}`).join(', ')}`}
@@ -147,19 +163,20 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
         onKeyDown={e => { if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } }}>
         {bend != null && <rect class="low" x={L} y={y(bend)} width={W - L - R} height={H - B - y(bend)} />}
         {ticks.map(k => <g key={k.v} class={'cut' + (k.major ? ' major' : '')}><line x1={L} x2={W - R} y1={k.y} y2={k.y} /><text x={L - 8} y={k.y + 4} text-anchor="end">{k.letter && <tspan class="cl">{k.letter}</tspan>} {fmt(k.v)}</text></g>)}
-        <text class="axis" x={L} y={H - 6}>{monthDay(new Date(t0).toISOString().slice(0, 10))}</text>
+        <text class="axis" x={L} y={H - 6}>{monthDay(localDate(t0, tz.value))}</text>
         <text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
-        {series.map(s => <path key={s.id} class="line" pathLength={1} stroke={courseColor(s.id)} d={path(s)} />)}
+        {lines.map(({ s, runs }) => runs.map((r, i) => <path key={s.id + i} class={'line' + (r.dashed ? ' past' : '')} pathLength={r.dashed ? undefined : 1} stroke={courseColor(s.id)} d={r.d} />))}
         <line class="scrub" x1={x(cur)} x2={x(cur)} y1={T} y2={H - B} />
         {rowsAt.map(({ s, p }) => p && <circle key={s.id} class="pt" cx={x(cur)} cy={y(p.percent!)} r={5} fill={courseColor(s.id)} />)}
       </svg></div>
       {series.length > 1 && <div class="legend">{series.map(s => <span key={s.id}><span class="dot" style={{ '--c': courseColor(s.id) }} />{courseShort(s.c)}</span>)}</div>}
+      {dashed && <p class="chart-key"><svg width="26" height="4" aria-hidden="true"><line x1="0" x2="26" y1="2" y2="2" /></svg>Worked out later from dates</p>}
       <div class="readout">
         <b>{dayLabel(curDay, today.value, { long: true })}</b>
-        {rowsAt.filter(r => r.p).sort((a, b) => Number(!!b.hit) - Number(!!a.hit)).map(({ s, p, hit }) => (
-          <div key={s.id} class={'ro' + (hit ? ' hit' : '')}>
+        {rowsAt.filter(r => r.p).sort((a, b) => b.hits.length - a.hits.length).map(({ s, p, hits }) => (
+          <div key={s.id} class={'ro' + (hits.length ? ' hit' : '')}>
             <span class="dot" style={{ '--c': courseColor(s.id) }} />
-            <span class="grow">{courseShort(s.c)}{hit && <small>{hit.title}{hit.change != null && <> ({hit.change >= 0 ? '+' : ''}{hit.change.toFixed(1)})</>}</small>}</span>
+            <span class="grow">{courseShort(s.c)}{hits.map(h => <small key={h.itemId}>{h.title}{h.change != null && Math.abs(h.change) >= 0.05 && <> ({h.change >= 0 ? '+' : ''}{h.change.toFixed(1)})</>}{placed(h)}</small>)}</span>
             <b class="num">{p!.letter ?? ''} {pct(p!.percent)}</b>
           </div>
         ))}

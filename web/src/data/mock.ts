@@ -151,7 +151,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const s: Snapshot = { profile, courses: [], policies: [], categories: [], periods: [], assignments: [], grades: [], history: [], sessions: [], calendars: [], events: [], integrations: [], runs: [], changes: [], notifications: [], folders: [], settings: { features: { insights: true, syllabus_ai: true, calendar_push: true }, sync: { interval_minutes: 60, paused: false }, maintenance: { on: false, message: '' } } };
     if (empty) return s;
     const course = (name: string, color: string, extra: Partial<Course> = {}): Course => {
-      const c: Course = { id: id(), user_id: uid, source: 'classroom', source_id: id(), name, nickname: null, section: null, teacher: null, link: 'https://classroom.google.com/', gradebook_url: null, color, term: null, hidden: false, archived: false, created_at: iso(now - 90 * D), updated_at: iso(now), last_seen_at: iso(now), ...extra };
+      const c: Course = { id: id(), user_id: uid, source: 'classroom', source_id: id(), name, nickname: null, section: null, teacher: null, link: 'https://classroom.google.com/', gradebook_url: null, color, term: null, hidden: false, archived: false, created_at: iso(now - 9 * D), updated_at: iso(now), last_seen_at: iso(now), ...extra };
       s.courses.push(c); return c;
     };
     const policy = (c: Course, p: Partial<Policy>) => s.policies.push({ course_id: c.id, user_id: uid, method: 'unset', category_average: 'points', missing_policy: 'unknown', scale: DEFAULT_SCALE, round_to: null, manual_percent: null, manual_letter: null, source: 'manual', confidence: null, document_url: null, notes: null, updated_at: iso(now), ...p });
@@ -159,7 +159,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const work = (c: Course, title: string, due: { at?: string; date?: string } | null, more: Partial<Assignment> = {}, grade?: Partial<Grade>) => {
       const a: Assignment = { id: id(), user_id: uid, course_id: c.id, source: 'classroom', source_id: id(), title, description: null, link: 'https://classroom.google.com/', materials: [], work_type: 'ASSIGNMENT', kind: 'assignment', due_at: due?.at ?? null, due_date: due?.date ?? null, max_points: grade?.points_possible ?? null, category_id: null, category_source: 'auto', difficulty: 'moderate', difficulty_source: 'estimated', importance: 'normal', importance_source: 'estimated', est_minutes: 40, est_source: 'estimated', actual_minutes: null, planned_on: null, plan_order: null, folder_id: null, status: 'todo', completed_at: null, submission_state: 'CREATED', late: null, counts_for_grade: true, hidden: false, source_removed: false, created_at: iso(now - 20 * D), updated_at: iso(now), last_synced_at: iso(now - 25 * 6e4), source_updated_at: iso(now - 10 * D), ...more };
       s.assignments.push(a);
-      if (grade) s.grades.push({ id: id(), user_id: uid, course_id: c.id, assignment_id: a.id, state: 'graded', points_earned: null, points_possible: null, letter: null, weight: 1, extra_credit: false, source: 'classroom', classroom_earned: grade.points_earned ?? null, classroom_possible: grade.points_possible ?? null, graded_at: due?.at ?? iso(now - 5 * D), note: null, created_at: iso(now), updated_at: iso(now), ...grade });
+      if (grade) s.grades.push({ id: id(), user_id: uid, course_id: c.id, assignment_id: a.id, state: 'graded', points_earned: null, points_possible: null, letter: null, weight: 1, extra_credit: false, source: 'classroom', classroom_earned: grade.points_earned ?? null, classroom_possible: grade.points_possible ?? null, graded_at: due?.at ?? iso(now - 5 * D), note: null, created_at: grade.graded_at ?? due?.at ?? iso(now), updated_at: iso(now), ...grade });
       return a;
     };
     const bio = course('Biology', '#2f7d4f', { term: 'Semester 1', teacher: 'Ms. Okafor' });
@@ -246,7 +246,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     const sc: NonNullable<Snapshot['skillScores']> = [];
     const scored = (title: string, days: number, levels: Record<string, string>, more: Partial<Assignment> = {}) => {
       const w = work(chem, title, { at: at(days) }, { kind: 'lab', status: 'done', counts_for_grade: false, ...more });
-      for (const [standard, level] of Object.entries(levels)) sc.push({ id: id(), user_id: uid, course_id: chem.id, assignment_id: w.id, title, standard, level, scored_on: dateOnly(days), created_at: iso(now) });
+      for (const [standard, level] of Object.entries(levels)) sc.push({ id: id(), user_id: uid, course_id: chem.id, assignment_id: w.id, title, standard, level, scored_on: dateOnly(days), created_at: at(days, 15) });
     };
     scored('Lab: density of metals', -26, { Collaboration: '4', Investigation: '3', 'Data Analysis': '3' });
     scored('Problem set: moles', -19, { 'Problem Solving': '3' }, { kind: 'assignment' });
@@ -262,7 +262,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     s.skillScores = sc;
     s.assignments.push({ ...s.assignments[0], id: id(), course_id: null, source: 'manual', source_id: null, title: 'College visit form', due_at: null, due_date: null, kind: 'other', category_id: null, status: 'todo', completed_at: null, link: null, est_minutes: 15, max_points: null, importance: 'normal', counts_for_grade: false, planned_on: null });
     s.integrations = [
-      { service: 'classroom', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 40 * D), last_success_at: iso(now - 25 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },
+      { service: 'classroom', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 9 * D), last_success_at: iso(now - 25 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },
       { service: 'calendar', status: 'connected', scopes: [], google_email: 'alex@example.com', connected_at: iso(now - 40 * D), last_success_at: iso(now - 30 * 6e4), last_error_at: null, last_error: null, error_kind: null, updated_at: iso(now) },
     ];
     s.calendars = [{ calendar_id: 'primary', summary: 'Alex', color: '#64748b', is_primary: true, is_app: false, included: true, kind: 'personal' }];
