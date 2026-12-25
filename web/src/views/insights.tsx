@@ -160,7 +160,7 @@ function Chart({ courseIds, since }: { courseIds: string[]; since: number | null
   const rowsAt = series.map(s => ({ s, p: valueAt(s, cur), hits: s.pts.filter(p => Math.abs(+new Date(p.at) - cur) < 1000) }));
   return (
     <div class="card pad gchart">
-      <div ref={box}><svg ref={svg} class="chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={`${dayLabel(curDay, today.value)}: ${rowsAt.map(r => `${courseShort(r.s.c)} ${pct(r.p?.percent ?? null)}`).join(', ')}`}
+      <div ref={box}><svg ref={svg} class="chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={`${dayLabel(curDay, today.value)}: ${rowsAt.map(r => `${courseShort(r.s.c)} ${pct(r.p?.percent ?? null)}`).join(', ')}`}
         onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); pick(e.clientX); }}
         onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') pick(e.clientX); }}
         onKeyDown={e => { if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } }}>

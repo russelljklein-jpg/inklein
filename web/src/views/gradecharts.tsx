@@ -78,7 +78,7 @@ function Plot({ s, since, kind, sel, pick }: { s: Series; since: number | null; 
   const key = (e: KeyboardEvent) => { const i = s.pts.indexOf(sel!), d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (d && s.pts[i + d]) { e.preventDefault(); pick(s.pts[i + d]); } };
   const wrap = (xs: number[], inner: preact.ComponentChildren) => {
     const near = (e: PointerEvent) => { const r = (e.currentTarget as Element).getBoundingClientRect(), vx = e.clientX - r.left; let b = 0; xs.forEach((v, i) => { if (Math.abs(v - vx) < Math.abs(xs[b] - vx)) b = i; }); if (s.pts[b]) pick(s.pts[b]); };
-    return <div ref={box} style={{ height: H }}><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={sel ? `${sel.title}: ${sel.letter ?? ''} ${pct(sel.percent)}` : ''}
+    return <div ref={box} style={{ height: H }}><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={sel ? `${sel.title}: ${sel.letter ?? ''} ${pct(sel.percent)}` : ''}
       onPointerDown={near} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>{inner}</svg></div>;
   };
 
