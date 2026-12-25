@@ -137,6 +137,13 @@ describe('System B: dated work', () => {
     expect(w.map(x => [x.title, x.due])).toEqual(expect.arrayContaining([['Source Paper #1', '2026-10-13'], ['Source Paper #2', '2026-11-04'], ['Source Paper #3', '2026-12-17']]));
     expect(w.some(x => /Tenement|Schomburg|walking tour/i.test(x.title))).toBe(false);
   });
+  it('leaves out sources and history that happen to have dates', () => {
+    const none = ['Writer, Jane. “Court Ruling Fuels a Fight Over Schools.” Some Journal, Feb. 19, 2002, p. A1. Review the chapter.', "Author, Sam Q. A Natural History of Meals. New York: Press, Mar. 13. Chapter 1.",
+      'On June 15, 1917, lawmakers passed the Espionage Act, a response to the war.', 'The paper reported on 6/15/1917 that the test had begun.'];
+    for (const t of none) expect(localWork(t, today, 2026), t).toEqual([]);
+    const real = localWork('Essay on Jane Writer due Feb. 19\nFeb 22: Writer, Jane. “Court Ruling,” read and annotate\nTHE COMPLETED FORMS ARE ALL DUE 1/11\nYou should turn in one paper by 1/7 (D and F bands)\nHistory paper due March 5, 2027', today, 2026);
+    expect(real.map(w => w.title)).toEqual(['Essay on Jane Writer', 'Writer, Jane. “Court Ruling,” read and annotate', 'THE COMPLETED FORMS', 'You should turn in one paper (D and F bands)', 'History paper']);
+  });
   it('tidies the AI\'s list, dropping events and keeping units', () => {
     const w = normalizeWork({ items: [{ title: 'Read pp. 1-10', month: 1, day: 12, kind: 'assignment', unit: 'Unit 2: Gilded Age' }, { title: 'Museum trip', month: 1, day: 13, kind: 'event' }] }, today, 2026);
     expect(w).toEqual([{ title: 'Read pp. 1-10', due: '2027-01-12', kind: 'assignment', time: null, note: null, unit: 'Unit 2: Gilded Age' }]);
