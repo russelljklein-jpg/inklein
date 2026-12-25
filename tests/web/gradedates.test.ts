@@ -40,6 +40,16 @@ describe('where a grade goes on the chart', () => {
     expect(place(row('t', { source: 'student', due: '2026-10-01', learned: typed }), row('g', { source: 'gradebook', graded: typed, due: '2026-10-02', learned: typed }), row('n', { source: 'student', learned: typed }), row('x', { learned: null })))
       .toEqual({ t: ['2026-10-01', 'due', true], g: ['2026-10-02', 'due', true], n: ['2026-12-24', 'added', false] });
   });
+  it('counts scores with no date from the start when they were copied in together, so the line has no false jump', () => {
+    const typed = '2026-12-24T12:00:00Z', loose = ['x', 'y', 'z'].map(id => row(id, { source: 'gradebook', learned: typed }));
+    const at = gradeDates([row('a', { graded: '2026-10-05T18:00:00Z' }), ...loose], JOINED, NY);
+    expect(['x', 'y', 'z'].map(id => [at.get(id)!.at, at.get(id)!.how, at.get(id)!.until])).toEqual(Array(3).fill(['2026-10-05T17:59:00.000Z', 'undated', '2026-12-24T12:00:00.000Z']));
+    // With nothing dated to go before, they stay on the day they came in.
+    expect(place(...loose)).toEqual({ x: ['2026-12-24', 'undated', false], y: ['2026-12-24', 'undated', false], z: ['2026-12-24', 'undated', false] });
+    // One that came with the class itself counts from the start too; one typed later is that day's news.
+    expect(place(row('a', { graded: '2026-10-05T18:00:00Z' }), row('n', { learned: '2026-12-02T12:00:00Z' }), row('m', { learned: typed })).n[1]).toBe('undated');
+    expect(place(row('a', { graded: '2026-10-05T18:00:00Z' }), row('m', { learned: typed })).m).toEqual(['2026-12-24', 'added', false]);
+  });
   it('never puts a grade after the day it was in', () => {
     expect(place(row('t', { source: 'student', due: '2027-01-15', learned: '2026-12-24T12:00:00Z' }))).toEqual({ t: ['2026-12-24', 'due', false] });
   });

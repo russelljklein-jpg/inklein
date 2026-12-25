@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { grades, now, skillScores, tz } from '../data/store';
 import { courseColor, courseGrades, courseShort, courseTimeline, type GradePoint, today, visibleCourses } from '../lib/derive';
 import { dayLabel, localDate, monthDay, pct } from '../lib/format';
-import { DEFAULT_SCALE } from '@core/grades';
+import { DEFAULT_SCALE, itemWorth } from '@core/grades';
 import { gradeScale } from '../lib/gradescale';
 import { levelOf, SKILL_SYSTEMS } from '@core/skills';
 import { Icon } from '../ui/icons';
@@ -12,7 +12,9 @@ import { Icon } from '../ui/icons';
 const ms = (p: GradePoint) => +new Date(p.at);
 
 function seriesOf(id: string, since: number | null) {
-  const full = courseTimeline(id).filter(p => p.percent != null);
+  const all = courseTimeline(id).filter(p => p.percent != null), loose = all.filter(p => p.how === 'undated');
+  // Scores with no date all sit in one place, so they're one point.
+  const full = loose.length > 1 ? all.filter(p => p.how !== 'undated' || p === loose[loose.length - 1]).map(p => (p.how === 'undated' ? { ...p, itemId: 'undated', title: `${loose.length} scores with no date`, change: null } : p)) : all;
   const before = since ? full.filter(p => ms(p) < since).pop() : undefined;
   const pts = full.filter(p => !since || ms(p) >= since);
   const first = before ?? pts[0], last = pts[pts.length - 1] ?? before;
@@ -32,6 +34,24 @@ function scoreOf(p: GradePoint, courseId: string): number | null {
     if (own.length) return own.reduce((a, b) => a + b, 0) / own.length;
   }
   return g?.points_earned != null && Number(g.points_possible) > 0 ? (Number(g.points_earned) / Number(g.points_possible)) * 100 : null;
+}
+
+/** The work that counts for a lot: at least 5% of the grade and clearly more than the class's usual assignment. At most eight, biggest first. */
+export function bigOnes(worth: Map<string, number>): Set<string> {
+  const all = [...worth.values()], total = all.reduce((a, b) => a + b, 0), usual = total / all.length;
+  return new Set([...worth].filter(([, w]) => w / total >= 0.05 && w >= usual * 1.25).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => id));
+}
+/** How much each graded assignment counts. In a skills class, that's how many skills it was scored on. */
+function worthOf(s: Series): Map<string, number> {
+  const g = courseGrades.value.get(s.id), out = new Map<string, number>();
+  if (!g) return out;
+  const done = new Set(courseTimeline(s.id).map(p => p.itemId)), items = g.items.filter(i => done.has(i.id));
+  const policy = g.engine.method === 'unset' ? { ...g.engine, method: 'points' as const } : g.engine;
+  for (const id of done) {
+    const w = g.skills ? skillScores.value.filter(x => x.assignment_id === id || x.id === id).length : itemWorth(policy, items, id);
+    if (w) out.set(id, w);
+  }
+  return out;
 }
 
 /** How steep the curve is at each point: flat at every peak and dip, so it never swings past the grades it joins. */
@@ -119,6 +139,7 @@ function Together({ list, since, open }: { list: Series[]; since: number | null;
   const gap = 36, names = list.map(s => ({ s, y: y(s.last.percent!) }));
   names.forEach((n, i) => { n.y = Math.max(n.y, i ? names[i - 1].y + gap : T + gap / 2); });
   for (let i = names.length - 1, end = bottom - gap / 2; i >= 0; i--, end -= gap) names[i].y = Math.min(names[i].y, end);
+  const from = (p: [number, number][]) => p[0]?.[0] > L + 1 && `M${L},${p[0][1]}H${p[0][0]}`;
   const day = at ?? t1, then = (s: Series) => (at == null ? s.last : [...(s.before ? [s.before] : []), ...s.pts].filter(p => p === s.before || ms(p) <= at + 1000).pop());
   const near = (e: PointerEvent) => {
     const vx = e.clientX - (e.currentTarget as Element).getBoundingClientRect().left;
@@ -141,7 +162,7 @@ function Together({ list, since, open }: { list: Series[]; since: number | null;
   const sum = ([['up', 'rising'], ['flat', 'steady'], ['down', 'falling']] as const).filter(([w]) => n(w));
   return (
     <div class="card pad gchart">
-      <div class="gc-sum">{sum.map(([w, word]) => <span key={w} class={'gc-move ' + w}><b>{n(w)}</b> {word}</span>)}<span class="grow" /><small>{at == null ? 'Today' : dayLabel(localDate(day, tz.value), today.value)}</small></div>
+      <div class="gc-sum">{sum.map(([w, word]) => <span key={w} class={'gc-move ' + w}><b>{n(w)}</b> {word}</span>)}<span class="grow" />{at == null ? <small>Today</small> : <b class="gc-on">{dayLabel(localDate(day, tz.value), today.value)}</b>}</div>
       <div ref={box} class="gc-all" style={room ? { minHeight: own } : { height: H }} onPointerLeave={() => setAt(null)}>
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Every class's grade over time. Use arrow keys to move between days." aria-valuetext={`${dayLabel(localDate(day, tz.value), today.value)}: ${list.map(s => `${courseShort(s.c)} ${then(s)?.letter ?? 'none'}`).join(', ')}`}
           onPointerDown={near} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>
@@ -150,16 +171,17 @@ function Together({ list, since, open }: { list: Series[]; since: number | null;
           {at != null && <line class="gc-day" x1={x(at)} x2={x(at)} y1={T} y2={bottom} />}
           {[...lines].sort((a, b) => Number(a.s.id === hot) - Number(b.s.id === hot)).map(({ s, pts, d }) => { const cy = curveAt(pts, x(day)); return (
             <g key={s.id} class={'gc-one' + (hot && hot !== s.id ? ' off' : hot ? ' on' : '')} style={{ '--c': courseColor(s.id) }}>
+              {from(pts) && <path class="gc-lead-in" d={from(pts) as string} />}
               <path class="gc-line past" d={d} clip-path={`url(#gc-p-${s.id})`} /><path class="gc-line" d={d} clip-path={`url(#gc-n-${s.id})`} />
               {cy != null && <circle class="gc-pt" cx={x(day)} cy={cy} r={5} />}
             </g>); })}
-          {!phone && names.map(({ s, y: ny }) => <path key={s.id} class={'gc-lead' + (hot === s.id ? ' on' : '')} style={{ '--c': courseColor(s.id) }} d={`M${W - R + 5},${y(s.last.percent!)}L${W - R + 20},${ny}`} />)}
+          {!phone && at == null && names.map(({ s, y: ny }) => <path key={s.id} class={'gc-lead' + (hot === s.id ? ' on' : '')} style={{ '--c': courseColor(s.id) }} d={`M${W - R + 5},${y(s.last.percent!)}L${W - R + 20},${ny}`} />)}
           <text class="axis" x={L} y={H - 6}>{monthDay(localDate(t0, tz.value))}</text><text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
         </svg>
         {!phone && names.map(m => name(m.s, { position: 'absolute', top: m.y - 16, left: W - R + 22, width: R - 22 }))}
       </div>
       {phone && <div class="gc-names">{list.map(s => name(s, {}))}</div>}
-      {list.some(s => s.past.size > 0) && <p class="chart-key"><i class="gc-key past" />Worked out later from dates</p>}
+      {(list.some(s => s.past.size > 0) || lines.some(l => from(l.pts))) && <p class="chart-key gc-keys">{list.some(s => s.past.size > 0) && <span><i class="gc-key past" />Worked out later from dates</span>}{lines.some(l => from(l.pts)) && <span><i class="gc-key none" />No grades yet</span>}</p>}
     </div>
   );
 }
@@ -169,15 +191,15 @@ function Way({ s }: { s: Series }) {
 }
 
 function OneClass({ s, since }: { s: Series; since: number | null }) {
-  const [tap, setTap] = useState<string | null>(null);
+  const [tap, setTap] = useState<string | null>(null), big = bigOnes(worthOf(s));
   const sel = s.pts.find(p => p.itemId === tap) ?? s.pts[s.pts.length - 1], score = sel ? scoreOf(sel, s.id) : null;
   return (
     <div class="gc-main">
       <div class="gc-head"><b>{courseShort(s.c)}</b><span class="gc-letter">{s.last.letter}</span><span class="num">{pct(s.last.percent)}</span><Move v={s.move} /></div>
-      <Plot s={s} since={since} sel={sel} pick={p => setTap(p.itemId)} />
-      {sel && <div class="gc-read"><span class="grow"><b>{sel.title}</b><small>{dayLabel(localDate(ms(sel), tz.value), today.value)}{sel.how === 'due' ? ', by due date' : sel.how === 'added' ? ', the day it was added' : ''}{score != null && `. You got ${pct(Math.round(score * 10) / 10)}`}</small></span>
+      <Plot s={s} since={since} sel={sel} big={big} pick={p => setTap(p.itemId)} />
+      {sel && <div class="gc-read"><span class="grow"><b>{sel.title}</b><small>{dayLabel(localDate(ms(sel), tz.value), today.value)}{sel.how === 'due' ? ', by due date' : sel.how === 'added' ? ', the day it was added' : sel.how === 'undated' ? '. No date, so counted from the start' : ''}{score != null && `. You got ${pct(Math.round(score * 10) / 10)}`}</small></span>
         <span class="gc-after"><b>{sel.letter} {pct(sel.percent)}</b>{sel.change != null && <Move v={sel.change} />}</span></div>}
-      <p class="chart-key gc-keys"><span><i class="gc-key" />Class grade</span><span><i class="gc-key score" />What you got</span>{s.past.size > 0 && <span><i class="gc-key past" />Worked out later from dates</span>}</p>
+      <p class="chart-key gc-keys"><span><i class="gc-key" />Class grade</span>{s.pts.some(p => big.has(p.itemId) && scoreOf(p, s.id) != null) && <span><i class="gc-key score" />What you got on big assignments</span>}{s.past.size > 0 && <span><i class="gc-key past" />Worked out later from dates</span>}</p>
     </div>
   );
 }
@@ -185,10 +207,10 @@ function OneClass({ s, since }: { s: Series; since: number | null }) {
 /** Scores much further than this below the grade sit at the bottom edge, so one zero doesn't flatten the curve. */
 const FAR = 18;
 
-function Plot({ s, since, sel, pick }: { s: Series; since: number | null; sel?: GradePoint; pick: (p: GradePoint) => void }) {
+function Plot({ s, since, sel, big, pick }: { s: Series; since: number | null; sel?: GradePoint; big: Set<string>; pick: (p: GradePoint) => void }) {
   const { box, W, room } = useWidth(600), H = room || (W < 480 ? 230 : 290), L = 32, R = 14, T = 14, B = 28, bottom = H - B;
   const t0 = rangeStart([s], since), t1 = Math.max(now.value, t0 + 864e5);
-  const got = s.pts.map(p => scoreOf(p, s.id)), grade = [...(s.before ? [s.before.percent!] : []), ...s.pts.map(p => p.percent!)];
+  const got = s.pts.map(p => (big.has(p.itemId) ? scoreOf(p, s.id) : null)), grade = [...(s.before ? [s.before.percent!] : []), ...s.pts.map(p => p.percent!)];
   const floor = Math.min(...grade) - FAR, seen = got.filter((v): v is number => v != null).map(v => Math.max(v, floor));
   const top = Math.max(...grade, ...seen), low = Math.min(...grade, ...seen), pad = Math.max(1.5, (12 - (top - low)) / 2), hi = top + pad, lo = low - pad;
   const x = (m: number) => L + ((m - t0) / (t1 - t0)) * (W - L - R - 6), y = (v: number) => T + (1 - (Math.max(v, low) - lo) / (hi - lo)) * (bottom - T);
@@ -203,10 +225,10 @@ function Plot({ s, since, sel, pick }: { s: Series; since: number | null; sel?: 
       <defs><Fade id="gc-fade" /><clipPath id="gc-then"><rect x="0" y="0" width={split} height={H} /></clipPath><clipPath id="gc-now"><rect x={split} y="0" width={Math.max(0, W - split)} height={H} /></clipPath></defs>
       {cuts.map(c => <g key={c.letter} class="cut"><line x1={L} x2={W - R} y1={y(c.min)} y2={y(c.min)} /><text x={L - 10} y={y(c.min) + 4} text-anchor="end">{c.letter}</text></g>)}
       <path d={`${d}V${bottom}H${pts[0][0]}Z`} fill="url(#gc-fade)" />
-      {/* Each assignment: a short bar at what you got, tied to the grade it pulled up or down. */}
+      {/* Work that counts for a lot: a short bar at what you got, tied to the grade it pulled up or down. */}
       {s.pts.map((p, i) => got[i] != null && <g key={p.itemId} class={'gc-got' + (p === sel ? ' on' : '')}><line x1={xs[i]} x2={xs[i]} y1={y(p.percent!)} y2={y(got[i]!)} /><rect x={xs[i] - 8} y={y(got[i]!) - 2} width={16} height={4} rx={2} /></g>)}
       <path class="gc-line past" d={d} clip-path="url(#gc-then)" /><path class="gc-line" d={d} clip-path="url(#gc-now)" />
-      {s.pts.map((p, i) => <circle key={p.itemId} class="gc-pt" cx={xs[i]} cy={y(p.percent!)} r={p === sel ? 7 : 4} />)}
+      {s.pts.map((p, i) => <circle key={p.itemId} class={'gc-pt' + (p === sel || big.has(p.itemId) ? '' : ' small')} cx={xs[i]} cy={y(p.percent!)} r={p === sel ? 7 : big.has(p.itemId) ? 5 : 3} />)}
       <text class="axis" x={L} y={H - 6}>{monthDay(localDate(t0, tz.value))}</text><text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
     </svg></div>
   );
