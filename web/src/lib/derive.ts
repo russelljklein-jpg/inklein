@@ -1,7 +1,7 @@
 /** Views of the data shared across screens. Grades always go through the one engine in @core/grades. */
 import { computed } from '@preact/signals';
 import { calculate, letterFor, timeline, range, type Item, type Policy as EnginePolicy, type Result, type TimelinePoint, DEFAULT_SCALE } from '@core/grades';
-import { buildTree, calculateTree, calculateTreeWith, cleanTree, findNode, foldTogether, leaves, refKey, schoolDefault, undated, withTogether, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
+import { buildTree, calculateTree, calculateTreeWith, cleanTree, findNode, foldTogether, leaves, nodesUpFrom, pathTo, refKey, schoolDefault, shownLevel, undated, withTogether, type NodeResult, type PeriodTree, type SchoolPeriod, type TreeResult } from '@core/periods';
 import { levelFromPoints, SKILL_SYSTEMS, skillGrade, standardsFor, type SkillResult, type SkillScore, type SkillSystem } from '@core/skills';
 import { dueDay, dueMs, gradeDay } from '@core/dates';
 import { policySig } from '@core/coursedocs';
@@ -95,8 +95,6 @@ export interface CourseGrade {
   tree?: { def: PeriodTree; res: TreeResult; focus: string | null };
   /** The grade to show for the class: the tree's primary level when there is one, else `result`. label names it ("Semester 1"). */
   shown: { percent: number | null; letter: string | null; gpa: number | null; label: string | null };
-  /** The shown grade with some items swapped in (what-if). Same levels as `shown`. */
-  simulate: (items: Item[]) => { percent: number | null; letter: string | null };
 }
 
 /** The school's grading periods, as the period engine reads them. */
@@ -247,11 +245,11 @@ export function standardsOf(system: SkillSystem, a: Assignment, category: string
 }
 
 /** A standards class with grading periods: each period graded on the standards scored in it, then weighted. */
-function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePolicy, tree: PeriodTree, school: SchoolPeriod[], day: string, chosen: Map<string, string | null>) {
+function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePolicy, tree: PeriodTree, school: SchoolPeriod[], day: string, chosen: Map<string, string | null>, tried?: Map<string, string>) {
   const entries = scores.map(x => ({ ...x, title: x.title ?? '' }));
   // An assignment's pick covers all its scores; a score with no assignment has its own.
   const own = new Map(skillScores.value.filter(x => x.period_key).map(x => [x.id, x.period_key ?? null]));
-  const pick = new Map(entries.map(e => [e.id, (e.assignmentId ? chosen.get(e.assignmentId) : null) ?? own.get(e.id) ?? null]));
+  const pick = new Map(entries.map(e => [e.id, tried?.get(e.id) ?? (e.assignmentId ? chosen.get(e.assignmentId) : null) ?? own.get(e.id) ?? null]));
   const res = calculateTreeWith(entries, () => true, es => {
     const r = skillGrade(system, es, engine.scale);
     return { percent: r.percent, letter: r.letter, result: null, explanation: r.explanation, graded: es.length, hasHypothetical: es.some(e => e.id.startsWith('wi-')) };
@@ -262,19 +260,73 @@ function skillsTree(system: SkillSystem, scores: SkillScore[], engine: EnginePol
   return { res, byLeaf, focus };
 }
 
+// What-if: which grading period a score counts in, and the grades it would give there.
+
+/** School periods a class with no tree of its own is graded by, one at a time: the current one and those beside it. */
+const datedPeriods = (g: CourseGrade): Period[] => {
+  const cur = currentPeriod.value;
+  if (g.tree || g.skills || !g.shown.label || !cur) return [];
+  return periods.value.filter(p => p.id === cur.id || p.ends_on < cur.starts_on || p.starts_on > cur.ends_on).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+};
+const within = (p: Period, items: Item[]) => items.filter(i => !i.date || (i.date.slice(0, 10) >= p.starts_on && i.date.slice(0, 10) <= p.ends_on));
+
+/** The grading periods a what-if score can count in, by how the class is graded. Null when it's graded over the whole year. */
+export function whatIfPeriods(g: CourseGrade): { options: { key: string; name: string }[]; current: string } | null {
+  if (g.tree) {
+    const def = g.tree.def, ls = leaves(def);
+    // Two parts can share a name ("Semester exam"): those say which semester they're in.
+    const options = ls.map(l => ({ key: l.key, name: ls.some(x => x !== l && x.name === l.name) ? pathTo(def, l.key).join(' · ') : l.name }));
+    return options.length > 1 ? { options, current: g.tree.focus ?? options[0].key } : null;
+  }
+  const ps = datedPeriods(g);
+  return ps.length > 1 ? { options: ps.map(p => ({ key: p.id, name: p.name })), current: currentPeriod.value!.id } : null;
+}
+
+/** The class's work in one grading period, or all of it with no period. `loose`: also work no period could take. */
+export function itemsInPeriod(g: CourseGrade, key: string | null, loose = false): Item[] {
+  if (!key) return g.scope;
+  if (g.tree) return g.items.filter(i => { const k = g.tree!.res.placements.get(i.id)?.key ?? null; return k === key || (loose && k === null); });
+  const p = datedPeriods(g).find(x => x.id === key);
+  return p ? within(p, g.items) : g.scope;
+}
+
+export interface WhatIfLevel { name: string | null; percent: number | null; letter: string | null; before: { percent: number | null; letter: string | null } }
+/** main: the grade at the level the class shows (its semester, say). also: the levels under and over it, when they differ. */
+export interface WhatIfGrade { main: WhatIfLevel; also: WhatIfLevel[] }
+
+function levelsOf(was: TreeResult, is: TreeResult, key: string, primary: PeriodTree['primary']): WhatIfGrade {
+  const up = nodesUpFrom(is.year, key), top = shownLevel(up, primary);
+  const level = (n: NodeResult): WhatIfLevel => {
+    const b = findNode(was.year, n.key);
+    return { name: n.name, percent: n.percent, letter: n.letter, before: { percent: b?.percent ?? null, letter: b?.letter ?? null } };
+  };
+  return { main: level(top), also: up.filter(n => n !== top && n.percent != null && n.percent !== top.percent).map(level) };
+}
+
+/** The grades with `items` in place of the class's own, the ones in `tried` counting in the grading period `key`. */
+export function simulateGrade(g: CourseGrade, items: Item[], tried: string[], key: string | null): WhatIfGrade {
+  if (g.tree && key) {
+    const placed = new Map<string, string | null>([...chosenPeriods.value, ...tried.map(id => [id, key] as const)]);
+    return levelsOf(g.tree.res, calculateTree(g.engine, items, g.tree.def, schoolPeriods.value, today.value, placed), key, g.tree.def.primary);
+  }
+  const p = key ? datedPeriods(g).find(x => x.id === key) : g.shown.label ? currentPeriod.value : null;
+  const opts = p ? { period: { start: p.starts_on, end: p.ends_on } } : {};
+  const r = calculate(g.engine, p ? items.map(i => (tried.includes(i.id) ? { ...i, date: p.starts_on } : i)) : items, opts), b = calculate(g.engine, g.items, opts);
+  return { main: { name: p?.name ?? null, percent: r.percent, letter: r.letter, before: { percent: b.percent, letter: b.letter } }, also: [] };
+}
+
 /**
- * A standards class's grade with made-up scores added (what-if), dated today so they land in the current grading
- * period. The shown grade at the same level the class shows (its semester, say), and the standards it would leave.
+ * A standards class's grades with made-up scores added, counting in the grading period `key` (when the class has
+ * them), and the standards they would leave there.
  */
-export function simulateSkills(courseId: string, extra: SkillScore[]): { percent: number | null; letter: string | null; standards: SkillResult } | null {
+export function simulateSkills(courseId: string, extra: SkillScore[], key: string | null): (WhatIfGrade & { standards: SkillResult }) | null {
   const g = courseGrades.value.get(courseId);
   if (!g?.skills) return null;
   const all = [...skillsOf(courseId, g.skills.system).scores, ...extra];
   const sk = skillGrade(g.skills.system, all, g.engine.scale);
-  if (!g.tree) return { percent: sk.percent, letter: sk.letter, standards: sk };
-  const t = skillsTree(g.skills.system, all, g.engine, g.tree.def, schoolPeriods.value, today.value, chosenPeriods.value);
-  const node = findNode(t.res.year, t.res.primary.key) ?? t.res.primary;
-  return { percent: node.percent, letter: node.letter, standards: (t.focus && t.byLeaf.get(t.focus)) || sk };
+  if (!g.tree || !key) return { main: { name: null, percent: sk.percent, letter: sk.letter, before: g.shown }, also: [], standards: sk };
+  const t = skillsTree(g.skills.system, all, g.engine, g.tree.def, schoolPeriods.value, today.value, chosenPeriods.value, new Map(extra.map(x => [x.id, key])));
+  return { ...levelsOf(g.tree.res, t.res, key, g.tree.def.primary), standards: t.byLeaf.get(key) ?? sk };
 }
 
 export const courseGrades = computed<Map<string, CourseGrade>>(() => {
@@ -298,12 +350,11 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
         const pr = t.res.primary, row = letterFor(pr.percent, engine.scale, engine.roundTo);
         out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, byLeaf: t.byLeaf, unsorted, upcoming, unplaced },
           tree: { def: tree, res: t.res, focus: t.focus },
-          shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
-          simulate: () => ({ percent: pr.percent, letter: pr.letter }) });
+          shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name } });
         continue;
       }
       out.set(c.id, { course: c, policy: p, engine: eng, items, scope: items, result, flat: result, hasGrades, skills: { system, result: sk, unsorted, upcoming, unplaced },
-        shown: plain(result), simulate: () => ({ percent: result.percent, letter: result.letter }) });
+        shown: plain(result) });
       continue;
     }
     const flat = calculate(engine, items);
@@ -317,15 +368,13 @@ export const courseGrades = computed<Map<string, CourseGrade>>(() => {
       const scope = focusNode ? items.filter(i => res.placements.get(i.id)?.key === focusNode.key) : items;
       out.set(c.id, { course: c, policy: p, engine, items, scope, result, flat, hasGrades: items.some(i => i.state === 'graded'),
         tree: { def: tree, res, focus: focusNode?.key ?? null },
-        shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name },
-        simulate: its => { const r = calculateTree(engine, its, tree, school, day, chosen); const n = findNode(r.year, pr.key) ?? r.primary; return { percent: n.percent, letter: n.letter }; } });
+        shown: { percent: pr.percent, letter: pr.letter, gpa: row?.gpa ?? null, label: pr.key === 'year' ? 'Year' : pr.name } });
       continue;
     }
     const per = wholeYear(p) ? null : currentPeriod.value;
     const result = per ? calculate(engine, items, { period: { start: per.starts_on, end: per.ends_on } }) : flat;
     out.set(c.id, { course: c, policy: p, engine, items, scope: items, result, flat, hasGrades: items.some(i => i.state === 'graded'),
-      shown: { ...plain(result), label: per ? per.name : null },
-      simulate: its => { const r = calculate(engine, its, per ? { period: { start: per.starts_on, end: per.ends_on } } : {}); return { percent: r.percent, letter: r.letter }; } });
+      shown: { ...plain(result), label: per ? per.name : null } });
   }
   return out;
 });
