@@ -2,7 +2,7 @@
  * Today: the to-do list, first thing you see. Today on top, then every day of this week and next with
  * how much work it holds, then later work. Tap a task to edit it; hold (or right-click) for quick
  * actions; drag ≡ to move it to another day. Its deadline never changes.
- * A wide window shows today beside the days ahead, one line each, so the page is full but there's only one list to read.
+ * A wide window shows today beside the rest of the week.
  */
 import { offlineSince } from '../data/offline';
 import { haptic } from '../lib/haptics';
@@ -10,7 +10,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
 import { pctText } from '@core/priority';
-import { okAfterDue, setDone, setManyDone, syncNow, syncing, updateAssignment } from '../data/actions';
+import { okAfterDue, planFor, setDone, setManyDone, syncNow, syncing, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
 import { courseById, courseColor, courseGrades, courseShort, lastSync, skillInfo, syncProblem, today, visibleCourses } from '../lib/derive';
@@ -103,6 +103,13 @@ export function Today() {
   const [spread, setSpread] = useState<string[] | null>(null);
 
   useLayoutEffect(() => { play(root.current); });
+  // Beside each other, the week's heading takes the height of Today's, so the lines under them meet (list.css, --today-head).
+  useLayoutEffect(() => {
+    const head = wide.value && root.current!.querySelector<HTMLElement>('.day.today > .day-head');
+    if (!head) return;
+    const ro = new ResizeObserver(() => root.current?.style.setProperty('--today-head', `${head.getBoundingClientRect().height}px`));
+    ro.observe(head, { box: 'border-box' }); return () => ro.disconnect();
+  }, [wide.value]);
   useEffect(() => attachSortable(root.current!, {
     check: (id, day) => {
       const r = rows.value.find(x => x.a.id === id);
@@ -123,6 +130,14 @@ export function Today() {
 
   const banner = backend.kind === 'mock' && <div class="banner"><div><b>This is a preview</b><span>Made-up classes. Nothing is saved.</span></div></div>;
   const missing = <MissingAll list={all.filter(r => r.a.status !== 'done' && TYPES.missing(r) && passes(r))} />;
+  const todayPart = <TodayBlock plan={plan} t={t} />;
+  const weekPart = <>
+    {plan.thisWeek.length > 0 && <WeekBlock k="w:this" title="Rest of this week" days={plan.thisWeek} plan={plan} t={t} onSpread={() => setSpread([t, ...plan.thisWeek])} />}
+    <WeekBlock k="w:next" title="Next week" days={plan.nextWeek} plan={plan} t={t} onSpread={() => setSpread(plan.nextWeek)} />
+    {plan.later.length > 0 && <ListBlock k="later" title="Later" list={plan.later} t={t} />}
+    {plan.noDate.length > 0 && <ListBlock k="nodate" title="No due date" list={plan.noDate} t={t} />}
+    {plan.done.length > 0 && <ListBlock k="done" title="Completed" list={plan.done} t={t} />}
+  </>;
   return (
     <div class={wide.value ? 'today-wide' : undefined}>
       <Hero page="today" narrow={!wide.value} title={weekdayLong(t)} sub={new Date(now.value).toLocaleDateString('en-US', { timeZone: tz.value, month: 'long', day: 'numeric' })}>
@@ -136,24 +151,11 @@ export function Today() {
       <div class={'page' + (wide.value ? '' : ' narrow')} ref={root}>
         {banner}
         <RecapLine />
-        {wide.value ? <>
-          {missing}
-          <div class="today-cols">
-            <TodayBlock plan={plan} t={t} />
-            <Ahead plan={plan} t={t} onSpread={setSpread} />
-          </div>
-        </> : <>
-          <Filters />
-          {missing}
-          <div class="stagger">
-            <TodayBlock plan={plan} t={t} />
-            {plan.thisWeek.length > 0 && <WeekBlock k="w:this" title="Rest of this week" days={plan.thisWeek} plan={plan} t={t} onSpread={() => setSpread([t, ...plan.thisWeek])} />}
-            <WeekBlock k="w:next" title="Next week" days={plan.nextWeek} plan={plan} t={t} onSpread={() => setSpread(plan.nextWeek)} />
-            {plan.later.length > 0 && <ListBlock k="later" title="Later" list={plan.later} t={t} />}
-            {plan.noDate.length > 0 && <ListBlock k="nodate" title="No due date" list={plan.noDate} t={t} />}
-            {plan.done.length > 0 && <ListBlock k="done" title="Completed" list={plan.done} t={t} />}
-          </div>
-        </>}
+        <Filters />
+        {missing}
+        {wide.value
+          ? <div class="today-cols stagger"><div class="now">{todayPart}<GetAhead plan={plan} t={t} /></div><div class="next">{weekPart}</div></div>
+          : <div class="stagger">{todayPart}{weekPart}</div>}
       </div>
       {spread && <Panel title="Spread out my work" sub="Moves which day you'll work on things. Deadlines stay put." onClose={() => setSpread(null)}><Spread days={spread} /></Panel>}
     </div>
@@ -217,24 +219,6 @@ function MissingAll({ list }: { list: Row[] }) {
   );
 }
 
-/** The same filters in one menu: a wide window opens with one button instead of six. */
-function FilterButton() {
-  const f = filters.value;
-  const flip = (k: string) => setFilters(f.includes(k) ? f.filter(x => x !== k) : [...f, k]);
-  const pick = (label: string, k: string): MenuItem => ({ label, on: f.includes(k), run: () => flip(k) });
-  const NAMES: Record<string, string> = { tests: 'Tests', missing: 'Missing', mine: 'Added by me' };
-  const name = f.length === 1 ? NAMES[f[0]] ?? courseShort(courseById.value.get(f[0].slice(2))) : f.length ? `${f.length} filters` : 'Filter';
-  const open = (e: MouseEvent) => openMenu(e, [
-    ...(f.length ? [{ label: 'Show everything', icon: 'close', run: () => setFilters([]) }, { sep: true, label: '' }] as MenuItem[] : []),
-    ...Object.keys(NAMES).map(k => pick(NAMES[k], k)),
-    { sep: true, label: '' },
-    ...visibleCourses.value.map(c => pick(courseShort(c), 'c:' + c.id)),
-    { sep: true, label: '' },
-    { label: 'Select several', icon: 'check', run: () => startSelect() },
-  ]);
-  return <button class="chip filter-btn" aria-haspopup="menu" aria-pressed={f.length > 0} onClick={open}>{name}<Icon name="down" /></button>;
-}
-
 function Items({ list, t }: { list: Row[]; t: string }) {
   return <>{group(list).map((it, i) => it.kind === 'task' ? <TaskRow key={it.r.a.id} r={it.r} t={t} i={i} /> : <FolderRow key={'f:' + it.f.id} f={it.f} parts={it.parts} t={t} i={i} />)}</>;
 }
@@ -282,40 +266,20 @@ function uneven(plan: Plan, days: string[]): boolean {
   return most > 90 && most > 2 * (loads.reduce((a, b) => a + b, 0) / days.length);
 }
 
-/** Beside today in a wide window: the next six days, one line each. Open a line to see its work; everything further off is in the last ones. */
-const AHEAD = 6;
-function Ahead({ plan, t, onSpread }: { plan: Plan; t: string; onSpread: (days: string[]) => void }) {
-  const days = [...plan.thisWeek, ...plan.nextWeek], near = days.slice(0, AHEAD), far = days.slice(AHEAD);
-  const count = (ds: string[]) => ds.reduce((n, d) => n + (plan.byDay.get(d)?.length ?? 0), 0);
-  const week = count(near), rest = count(far) + plan.later.length + plan.noDate.length;
-  const isShut = !shut.value['after:open'];
-  const spread = uneven(plan, plan.thisWeek) ? { label: 'Spread out this week', days: [t, ...plan.thisWeek] } : uneven(plan, plan.nextWeek) ? { label: 'Spread out next week', days: plan.nextWeek } : null;
+/** Nearly nothing today: the next few things due, one tap from being today's work. Only beside a wide window's week, where there's room. */
+const QUIET = 2, AHEAD = 3;
+function GetAhead({ plan, t }: { plan: Plan; t: string }) {
+  if (plan.today.length > QUIET || selecting.value) return null;
+  const next = [...plan.byDay].filter(([d]) => d > t).flatMap(([, l]) => l).concat(plan.later).filter(r => r.due).sort((x, y) => (x.dueMs ?? 9e15) - (y.dueMs ?? 9e15)).slice(0, AHEAD);
+  if (!next.length) return null;
   return (
-    <div class="ahead">
-      <div class="day today">
-        <div class="day-head">
-          <span class="dinfo">
-            <span class="dline"><span class="d1">Coming up</span><span class="ddate" aria-hidden="true">{'\u00a0'}</span></span>
-            <span class="d2">{week ? `${week} to do by ${weekdayLong(near[near.length - 1])}` : 'Nothing in the next six days'}</span>
-          </span>
-          <span class="ahead-tools">
-            {spread && <button class="spread-btn" onClick={() => onSpread(spread.days)}><Icon name="spread" />{spread.label}</button>}
-            <FilterButton />
-          </span>
-        </div>
-      </div>
-      {near.map(d => <DayBlock key={d} d={d} list={plan.byDay.get(d) ?? []} t={t} line />)}
-      {rest > 0 && (
-        <section class={'week after' + (isShut ? ' shut' : '')} data-flip="after">
-          <div class="week-head"><button class="week-title" onClick={() => toggleShut('after:open')} aria-expanded={!isShut}>After that<span class="n">{rest} to do</span><Icon name="down" class="chev" /></button></div>
-          <div class="collapse"><div>
-            {far.map(d => <DayBlock key={d} d={d} list={plan.byDay.get(d) ?? []} t={t} line />)}
-            {plan.later.length > 0 && <ListBlock k="later" title="Later" list={plan.later} t={t} />}
-            {plan.noDate.length > 0 && <ListBlock k="nodate" title="No due date" list={plan.noDate} t={t} />}
-          </div></div>
-        </section>
-      )}
-      {plan.done.length > 0 && <ListBlock k="done" title="Completed" list={plan.done} t={t} />}
+    <div class="get-ahead" data-flip="ahead">
+      <h3>{plan.today.length ? 'Room to get ahead' : 'Get ahead'}</h3>
+      <ul>{next.map(r => (
+        <li key={r.a.id} style={{ '--c': courseColor(r.a.course_id) }}>
+          <button class="ga-name" onClick={() => (openAssignment.value = r.a.id)}><b>{r.a.title}</b><small>{[r.a.course_id ? courseShort(courseById.value.get(r.a.course_id)) : 'Personal', `due ${when(r.due!, t)}`, mins(r.minutes)].join(', ')}</small></button>
+          <button class="btn small" onClick={() => { capture(document.querySelector('.page')); planFor(r.a, t); }}>Do it today</button>
+        </li>))}</ul>
     </div>
   );
 }
@@ -329,7 +293,7 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
       <div class="week-head">
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{inWeek.length || ''}</span><Icon name="down" class="chev" /></button>
         <span class="week-load"><Meter level={l.level} large /><span><b>{l.label}</b>{l.minutes > 0 && <>, {mins(l.minutes)}</>}</span></span>
-        {uneven(plan, days) && <div class="week-tools"><button class="spread-btn" onClick={onSpread}><Icon name="spread" />Spread out this week</button></div>}
+        {uneven(plan, days) && <div class="week-tools"><button class="spread-btn" onClick={onSpread}><Icon name="spread" />Spread out<span class="so-long"> this week</span></button></div>}
       </div>
       <div class="collapse"><div>
         {days.map(d => <DayBlock key={d} d={d} list={plan.byDay.get(d) ?? []} t={t} />)}
@@ -338,20 +302,19 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
   );
 }
 
-/** line: starts closed, as one line naming its work (wide windows). */
-function DayBlock({ d, list, t, line }: { d: string; list: Row[]; t: string; line?: boolean }) {
-  const k = (line ? 'o:' : 'd:') + d, isShut = !!shut.value[k] !== !!line && list.length > 0;
+function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
+  const k = 'd:' + d, isShut = !!shut.value[k] && list.length > 0;
   const l = dayLoad(list, d);
   const free = !list.length;
   return (
-    <div class={'day' + (line ? ' line' : '') + (free ? ' free' : '') + (isShut ? ' shut' : '') + (l.level === 4 ? ' heavy' : '')} data-drop={d} data-flip={d}>
-      <button class="day-head" onClick={() => !free && toggleShut(k)} aria-expanded={!isShut} disabled={free}>
+    <div class={'day' + (free ? ' free' : '') + (isShut ? ' shut' : '') + (l.level === 4 ? ' heavy' : '')} data-drop={d} data-flip={d}>
+      <button class="day-head" onClick={() => free ? (addOpen.value = { planned_on: d }) : toggleShut(k)} aria-expanded={free ? undefined : !isShut} title={free ? `Add a task for ${dayName(d, t)}` : undefined}>
         <span class="dinfo">
           <span class="dline"><span class="d1">{dayName(d, t)}</span><span class="ddate">{monthDay(d)}</span></span>
           {!free && <span class="d2">{isShut ? list.slice(0, 2).map(r => r.a.title).join(', ') + (list.length > 2 ? ` and ${list.length - 2} more` : '') : `${list.length} to do`}</span>}
         </span>
         <LoadText l={l} showMins={!free} />
-        {!free && <Icon name="down" class="chev" />}
+        <Icon name={free ? 'plus' : 'down'} class="chev" />
       </button>
       <div class="collapse"><div class="day-body"><Items list={list} t={t} /></div></div>
     </div>
@@ -422,7 +385,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
           {c ? <span class="t-cls cls-label">{courseShort(c)}</span> : <span class="t-cls none">Personal</span>}
           {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
             : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
-          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing ? '' : 'Due '}</span>{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span>}
+          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing || r.overdue ? '' : 'Due '}</span>{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span>}
           {test && <span class={'t-flag' + (test.soon ? '' : ' soft')}>{test.text}</span>}
           {!done && a.due_time_source === 'unknown' && <span class="t-flag soft" title="The syllabus gives the date but no time. Open it to set the time or add class times.">Time?</span>}
           {done && a.completed_at && <span class="faint hide-sm">Done {doneWhen(a.completed_at, t)}</span>}
