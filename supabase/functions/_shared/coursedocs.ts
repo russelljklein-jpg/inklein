@@ -34,6 +34,7 @@ import {
   APPLY_AT, combineGrading, combineWork, withListedWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, periodsWith, quarterStyle, pickGrading, planWork, policySig,
   rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
 } from './core/coursedocs.ts';
+import { sheetWork } from './core/sheetwork.ts';
 
 const CLASSROOM = 'https://classroom.googleapis.com/v1';
 /** How often a read document is checked for edits, by what it's used for. */
@@ -244,7 +245,9 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
     return { added: 0, outcome: { ...base, status: w.problem, message: w.problem === 'needs_copy' ? 'Inklein can\'t read this kind of file. Upload a PDF copy to read it.' : (['doc', 'sheet', 'slides'].includes(doc.kind) ? 'Your Google account can\'t open this file. Ask your teacher to share it, or upload a copy.' : 'Choose this file in Google\'s file picker so Inklein can open it.') } };
   }
   const text = w.text?.trim() ?? null;
-  const hash = await sha(text ?? `pdf:${w.pdf?.length ?? 0}`);
+  const isSheet = (w.kind ?? doc.kind) === 'sheet';
+  // The reader's version is part of a sheet's hash, so sheets read as plain lines before are read again by column.
+  const hash = await sha((isSheet ? 'columns:' : '') + (text ?? `pdf:${w.pdf?.length ?? 0}`));
   if (!force && doc.status !== 'new' && doc.status !== 'waiting' && hash === doc.text_hash) {
     const [{ used, graded }] = await sql`select used_for as used, grading is not null as graded from class_docs where id = ${doc.id}`;
     const mins = used.includes('work') ? CHECK_WORK_MIN : used.includes('grading') ? CHECK_GRADING_MIN : CHECK_OTHER_MIN;
@@ -255,8 +258,8 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
 
   // A teacher's gradebook (a sheet of scores): read for the student's grades on every sync, never for work, and
   // never sent to the reading service (it may hold other students' grades).
-  if ((w.kind ?? doc.kind) === 'sheet') {
-    const tabs = w.tabs?.length ? w.tabs : text ? [{ title: '', text }] : [];
+  const tabs = !isSheet ? [] : w.tabs?.length ? w.tabs : text ? [{ title: '', text }] : [];
+  if (isSheet) {
     if (tabs.some(t => looksLikeGradebook(t.text))) return { added: 0, outcome: await asGradebook(sql, doc, { id: c.id, name: c.name }, w.name, w.url, tabs, hash) };
   }
 
@@ -273,11 +276,15 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   const localG = localG0 ? { ...localG0, periods: localP } : null;
   // Quarter and semester weighting the reader couldn't follow is worth a read by the reading service.
   const wantPeriods = !!text && wantGrading && !localP && mentionsPeriodWeights(text);
-  const localW = text && wantWork ? localWork(text, day, yearStart, unit) : [];
+  // A sheet is read by its columns. One that lists several sections side by side is mostly other students' classes,
+  // so only Inklein's reader, which knows whose column is whose, says what this student has to do.
+  const sheet = isSheet && wantWork ? sheetWork(tabs, day, yearStart, unit, { names: (await whoIs(sql, userId)).names, className: c.name }) : null;
+  const localW = sheet ? sheet.work : text && wantWork ? localWork(text, day, yearStart, unit) : [];
+  const bySection = !!sheet?.sections;
 
   // The reading service, when Inklein's own readers can't settle it: grading it couldn't read exactly, or any dated work.
   let aiG: Grading | null = null, aiW: ReturnType<typeof normalizeWork> | null = null, aiOk = false, waiting = false;
-  const needAi = (wantGrading && !localG) || wantPeriods || wantWork || (!text && !!w.pdf);
+  const needAi = (wantGrading && !localG) || wantPeriods || (wantWork && !bySection) || (!text && !!w.pdf);
   if (needAi) {
     const [flags] = await sql`select value from app_settings where key = 'features'`;
     if (flags?.value?.syllabus_ai && !budget.aiDown && budget.ai > 0 && !(await aiCapped(sql, userId))) {
@@ -307,7 +314,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   // Kinds of work the document says don't count ("homework assignments do not count toward your average").
   const uncounted = grading && text ? uncountedKinds(text) : [];
   if (grading && uncounted.length) grading = { ...grading, uncounted };
-  const work = combineWork(aiOk ? aiW : null, localW);
+  const work = combineWork(aiOk && !bySection ? aiW : null, localW);
   const role: DocRole = grading && work.length ? 'both' : grading ? 'grading' : work.length ? 'work' : 'none';
 
   await sql`update class_docs set status = ${waiting ? 'waiting' : 'read'}, role = ${role}, text_hash = ${waiting ? doc.text_hash : hash}, read_at = now(), checked_at = now(),
@@ -319,7 +326,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
 
   // System B for this document, then System A for its class.
   let added = 0;
-  if (work.length || (doc.work_count > 0 && !waiting)) added = await applyWork(sql, userId, { id: c.id, name: c.name }, doc, work, day, !doc.read_at);
+  if (work.length || (doc.work_count > 0 && !waiting)) added = await applyWork(sql, userId, { id: c.id, name: c.name }, doc, work, day, !doc.read_at, bySection);
   const settled = await settleGrading(sql, userId, c.id);
   const usedForGrading = settled.docId === doc.id;
   return { added, outcome: { status: waiting ? 'waiting' : 'read', role, grading: !!grading && grading.confidence >= APPLY_AT, usedForGrading, work: work.length, added, waiting, message: null } };
@@ -352,7 +359,7 @@ async function asGradebook(sql: Sql, doc: DocRow, c: { id: string; name: string 
 // System B: dated work becomes assignments
 // ---------------------------------------------------------------------------
 
-async function applyWork(sql: Sql, userId: string, course: { id: string; name: string }, doc: DocRow, found: ReturnType<typeof localWork>, day: string, first: boolean): Promise<number> {
+async function applyWork(sql: Sql, userId: string, course: { id: string; name: string }, doc: DocRow, found: ReturnType<typeof localWork>, day: string, first: boolean, sure = false): Promise<number> {
   const [{ tz }] = await sql`select timezone as tz from profiles where id = ${userId}`;
   const prefix = doc.file_id + ':';
   const rows = await sql`select id, source_id, title, coalesce(due_date, (due_at at time zone ${tz})::date)::text as due, description, unit, student_edited, source_removed, hidden,
@@ -364,7 +371,7 @@ async function applyWork(sql: Sql, userId: string, course: { id: string; name: s
   }));
   const classroom = (await sql`select title, coalesce(due_date, (due_at at time zone ${tz})::date)::text as due from assignments
     where user_id = ${userId} and course_id = ${course.id} and source = 'classroom'`).map(r => ({ title: r.title as string, due: r.due as string | null }));
-  const plan = planWork(doc.file_id, found, existing, classroom, day, doc.work_count);
+  const plan = planWork(doc.file_id, found, existing, classroom, day, doc.work_count, sure);
   const from = `From "${doc.title ?? 'a course document'}".`;
   const cats = await sql`select id, name, weight, match_terms, is_extra_credit from grading_categories where course_id = ${course.id}`;
   const examples = categoryExamples(await sql`select title, category_id, category_source from assignments where course_id = ${course.id} and user_id = ${userId} and category_id is not null` as never);
