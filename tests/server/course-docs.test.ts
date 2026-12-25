@@ -485,3 +485,25 @@ describe('a class the student has hidden', () => {
     expect((await doc(F)).status).not.toBe('new');
   });
 });
+
+describe('a spreadsheet schedule for every section of a class', () => {
+  const S = 'f-bands-00000000000000000000';
+  it('replaces the raw rows added before with only what this student has to do', async () => {
+    const chem = await cid('chem');
+    files[S] = { name: 'Syllabus (all bands) 2026-27', mimeType: 'application/vnd.google-apps.spreadsheet', modifiedTime: '1',
+      text: 'Cycle Day,Day,Date,All Bands,A,B\n2,Mon,1/4/27,,Work period,First email draft due\n3,Tues,1/5/27,Chapel presentation (Ana),,"Work Period\n(Bea, Cole)"\n4,Wed,1/6/27,"Q2 Ends\nMid-semester reflection due",,\n5,Thurs,1/7/27,,Work period,update presentation 3\n' };
+    // As an earlier version left it: read, unchanged since, with rows of the sheet as work.
+    const [d] = await q`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, rank_grading, rank_work, status, text_hash, read_at, work_count, next_check_at)
+      values (${U}, ${chem}, ${S}, 'sheet', 'Syllabus (all bands) 2026-27', ${`https://docs.google.com/spreadsheets/d/${S}/edit`}, 'material', 0, 100, 'read', 'old', now(), 40, now()) returning id`;
+    await q`insert into assignments (user_id, course_id, source, source_id, doc_id, title, due_date, status) values
+      (${U}, ${chem}, 'syllabus', ${S + ':a'}, ${d.id}, '3,Tues, ,Chapel presentation (Ana),,"Work Period', '2027-01-05', 'todo'),
+      (${U}, ${chem}, 'syllabus', ${S + ':b'}, ${d.id}, '5,Thurs, ,,Work period,update presentation 3', '2027-01-07', 'todo')`;
+    aiCalls.length = 0;
+    await read();
+    expect((await docWork('chem', S)).filter(w => w[2] === 'shown')).toEqual([['Mid-semester reflection', '2027-01-06', 'shown']]);
+    expect((await docWork('chem', S)).filter(w => w[2] === 'removed')).toHaveLength(2);
+    expect(aiCalls).not.toContain('Syllabus (all bands) 2026-27');   // other students' names stay here
+    await recheck();
+    expect((await docWork('chem', S)).filter(w => w[2] === 'shown')).toHaveLength(1);
+  });
+});
