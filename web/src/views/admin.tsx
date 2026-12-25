@@ -34,7 +34,7 @@ export function Admin({ section }: { section?: string }) {
   const load = () => backend.fn<Overview>('admin', '/overview', {}).then(setO).catch(e => setErr((e as Error).message));
   useEffect(() => { load(); }, []);
   if (err) return <div class="page"><Empty title="Can't open admin">{err}</Empty></div>;
-  if (!o) return <div class="page"><p class="small muted" style={{ marginTop: 30 }}>Loading…</p></div>;
+  if (!o) return <div class="page"><div class="sk-group" style={{ marginTop: 30 }} role="status" aria-label="Loading">{[34, 84, 220, 160].map(h => <i key={h} class="sk" style={{ height: h }} />)}</div></div>;
   const reports = o.reports ?? [];
   const c = o.counts, runs24 = (o.sync.ok ?? 0) + (o.sync.partial ?? 0) + (o.sync.error ?? 0);
   const okRate = runs24 ? Math.round(((o.sync.ok ?? 0) / runs24) * 100) : null;

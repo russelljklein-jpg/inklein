@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import preact from '@preact/preset-vite';
 import { fileURLToPath } from 'node:url';
 
@@ -25,10 +26,25 @@ function csp(): Plugin {
   };
 }
 
+/** Puts the signed-in loading screen (src/boot/skeleton.js) in the page itself, so it draws before the app downloads. */
+function skeleton(): Plugin {
+  const file = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  return {
+    name: 'inklein-skeleton',
+    transformIndexHtml: { order: 'pre', handler(html) {
+      const w = /const WORD = \{ vb: '([^']+)', ink: '([^']+)', dots: '([^']+)'/.exec(file('./src/ui/brand.tsx'));
+      if (!w || !html.includes('<!-- skeleton -->')) throw new Error('The loading screen needs WORD in ui/brand.tsx and the skeleton marker in index.html.');
+      const svg = `<svg viewBox="${w[1]}" class="ik-word" aria-hidden="true"><path class="ik-body" d="${w[2]}"/><path class="ik-cap" d="${w[3]}"/></svg>`;
+      const js = file('./src/boot/skeleton.js').replace('WORDMARK', () => JSON.stringify(svg).replaceAll('</', '<\\/'));
+      return html.replace('<!-- skeleton -->', () => `<script>${js}</script>`);
+    } },
+  };
+}
+
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: '/',   // inklein.app serves the site from its root
-  plugins: [preact(), csp()],
+  plugins: [preact(), skeleton(), csp()],
   resolve: { alias: { '@core': fileURLToPath(new URL('../supabase/functions/_shared/core', import.meta.url)) } },
   server: { fs: { allow: ['..'] } },
   build: { outDir: '../dist', emptyOutDir: true, target: 'es2022', sourcemap: true },
