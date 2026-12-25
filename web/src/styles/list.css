@@ -261,3 +261,39 @@ html[data-look="glass"] .selectbar { bottom: calc(var(--tabbar-h) + env(safe-are
   .t-hover.has-link .hbtn:not(a) { display: none; }
   .task.done:not(.done-now) .t-hover, .dragging .t-hover { display: none; }
 }
+
+/* ---------- a wide window: today beside the days ahead (today.tsx, Ahead) ---------- */
+@media (min-width: 1100px) {
+  .today-wide .page, .today-wide .hero-in { max-width: none; }
+  html[data-look="bold"] .today-wide .hero { padding-top: 18px; padding-bottom: 20px; }
+  .shell:has(.today-wide) .fab { right: var(--page-x); }
+  /* The summary and the sync line sit across from the day's name, so the header is no taller than on other pages. */
+  .today-wide .hero-in { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 40px; align-items: end; }
+  .today-wide .hero-in > * { grid-column: 1; }
+  .today-wide .hero-in > :is(.summary, .updated) { grid-column: 2; justify-self: end; margin-top: 0; text-align: right; }
+  .today-wide .hero-in > .summary { grid-row: 1; }
+  .today-wide .hero-in > .updated { grid-row: 2; }
+}
+.today-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(36px, 4vw, 72px); align-items: start; }
+.dragging .today-cols > :has(.lifted) { z-index: 2; }
+.ahead { position: relative; }
+.ahead-tools { display: inline-flex; align-items: center; gap: 8px; align-self: center; }
+.ahead-tools > * { height: 34px; }
+html[data-look="bold"] .ahead .chip, html[data-look="bold"] .ahead .spread-btn { height: 36px; }
+/* A day ahead: its name, what's on it, how full it is. */
+.day.line > .day-head { min-height: 68px; padding: 10px 2px; opacity: 1; }
+.day.line > .day-head .dinfo { grid-template-columns: 176px minmax(0, 1fr); gap: 16px; align-items: center; }
+.day.line > .day-head .dline { flex-wrap: nowrap; white-space: nowrap; }
+.day.line > .day-head .d2 { font-size: var(--t-md); color: var(--ink-2); }
+.day.line.shut .day-load :is(b, .mins) { display: none; }
+.day.line.free > .day-head :is(.dline, .day-load) { opacity: .6; }
+.day.line.free > .day-head { padding-right: 30px; }
+.day.line > .collapse > .day-body { padding-top: 10px; }
+.ahead .week { margin-top: 0; }
+.ahead .week > .week-head { min-height: 68px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.ahead .week-title { flex: 1; font-size: var(--t-lg); min-height: 40px; }
+.ahead .week-title .n { flex: 1; margin-left: 10px; }
+.ahead .after > .collapse > div { padding-left: 24px; }
+html[data-look="bold"] .ahead .week-title { font-size: 26px; }
+html[data-look="data"] .day.line > .day-head, html[data-size="compact"][data-look] .day.line > .day-head, html[data-look="data"] .ahead .week > .week-head, html[data-size="compact"][data-look] .ahead .week > .week-head { min-height: 52px; }
+html[data-size="compact"][data-look] .ahead .week-title { font-size: 16px; }

@@ -32,7 +32,7 @@ def setup(pg):
 def today(pg):
     at(pg, '/')
     pg.add_style_tag(content='.day.today { padding: 18px 18px 12px !important } .day.today .day-head { position: static !important }')
-    return pg.locator('.day.today')
+    return pg.locator('.day.today[data-drop]')
 
 def spread(pg):
     at(pg, '/calendar')
@@ -83,7 +83,7 @@ if __name__ == '__main__':
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path='/usr/bin/google-chrome')
         for name in sys.argv[1:] or SHOTS:
-            pg = b.new_context(viewport={'width': {'klass': 820, 'whatif': 820, 'looks': 640, 'week': 1040}.get(name, 1200), 'height': 820}, device_scale_factor=2, color_scheme='light', timezone_id='America/New_York').new_page()
+            pg = b.new_context(viewport={'width': {'klass': 820, 'whatif': 820, 'looks': 640, 'week': 1040, 'today': 1040}.get(name, 1200), 'height': 820}, device_scale_factor=2, color_scheme='light', timezone_id='America/New_York').new_page()
             pg.set_default_timeout(8000)
             png = SHOTS[name](pg).screenshot()
             im = Image.open(io.BytesIO(png)).convert('RGB')

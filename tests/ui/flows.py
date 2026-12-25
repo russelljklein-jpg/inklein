@@ -75,12 +75,17 @@ async def main():
       await expect(pg.locator('.fly-layer')).to_have_count(0)
     await step('finish style: every one plays in settings, and Today uses the choice', done_styles())
 
+    # A wide window lists the days ahead closed, one line each.
+    async def open_day(d):
+      if 'shut' in (await DAY(d).get_attribute('class')): await DAY(d).locator('.day-head').click(); await pg.wait_for_timeout(400)
+
     async def plan_from_menu():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(400)
       row = pg.locator('.task', has_text='Problem set 9')
       before = await row.locator('.t-meta').inner_text()
       await row.click(button='right')
       await pg.locator('.menu button', has_text='Tomorrow').click(); await pg.wait_for_timeout(300)
+      await open_day('2026-12-02')
       moved = DAY('2026-12-02').locator('.task', has_text='Problem set 9')
       await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
       after = await moved.locator('.t-meta').inner_text()
@@ -103,21 +108,23 @@ async def main():
       await pg.reload(); await pg.wait_for_timeout(500)
     await step('the task menu keeps importance, folder and select one step in', menu_more())
 
-    async def drag(page, handle, target_y):
+    async def drag(page, handle, target_y, target_x=None):
       box = await handle.bounding_box()
       await page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
       await page.mouse.down()
       await page.mouse.move(box['x'] + box['width'] / 2, box['y'] + 20, steps=4)
-      await page.mouse.move(box['x'] + box['width'] / 2, target_y, steps=12)
+      await page.mouse.move(target_x or box['x'] + box['width'] / 2, target_y, steps=12)
       await page.wait_for_timeout(250)
       await page.mouse.up(); await page.wait_for_timeout(500)
 
     async def drag_to_day():
       await pg.set_viewport_size({'width': 1360, 'height': 2400})
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      await open_day('2026-12-04')
       src = pg.locator('.task', has_text='Essay draft')            # due Saturday, sits on Friday
       hb = await DAY('2026-12-02').locator('.day-head').bounding_box()
       await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      await open_day('2026-12-02')
       moved = DAY('2026-12-02').locator('.task', has_text='Essay draft')
       await expect(moved).to_be_visible()
       await expect(moved.locator('.t-meta')).to_contain_text('Sat 11:59')      # deadline unchanged
@@ -143,7 +150,7 @@ async def main():
       await pg.goto(BASE + '#/'); await pg.wait_for_selector('#splash', state='detached'); await pg.wait_for_timeout(300)
       src = pg.locator('.task', has_text='Read Act III')           # due today
       hb = await DAY('2026-12-03').locator('.day-head').bounding_box()
-      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] / 2, hb['x'] + 200)
       # It asks first, and Cancel leaves it where it was.
       modal = pg.locator('.modal', has_text='after it')
       await expect(modal).to_be_visible()
@@ -152,8 +159,9 @@ async def main():
       assert await DAY('2026-12-03').locator('.task', has_text='Read Act III').count() == 0
       # Saying yes plans it late; the deadline stays and the row says so.
       hb = await DAY('2026-12-03').locator('.day-head').bounding_box()
-      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] + 6)
+      await drag(pg, src.locator('[data-handle]'), hb['y'] + hb['height'] / 2, hb['x'] + 200)
       await pg.locator('.modal button', has_text='Plan it anyway').click()
+      await open_day('2026-12-03')
       moved = DAY('2026-12-03').locator('.task', has_text='Read Act III')
       await expect(moved).to_be_visible()
       await expect(moved.locator('.t-flag.late')).to_have_text('After due date')
@@ -162,8 +170,21 @@ async def main():
       await pg.set_viewport_size({'width': 1360, 'height': 900})
     await step("dragging work past its due date asks first and keeps the deadline", drag_blocked())
 
+    async def side_by_side():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      tops = await pg.evaluate("[...document.querySelectorAll('.day.today > .day-head')].map(e => e.getBoundingClientRect().top)")
+      assert len(tops) == 2 and tops[0] == tops[1], tops      # Today and Coming up start level
+      await pg.locator('.filter-btn').click(); await pg.get_by_role('menuitem', name='Tests').or_(pg.locator('.menu button', has_text='Tests')).first.click()
+      await expect(pg.locator('.filter-btn')).to_contain_text('Tests')
+      await pg.locator('.filter-btn').click(); await pg.get_by_text('Show everything').click()
+      await expect(pg.locator('.filter-btn')).to_contain_text('Filter')
+      await pg.locator('.after .week-title').first.click(); await expect(pg.locator('.after .day.line').first).to_be_visible()
+      await pg.locator('.after .week-title').first.click()
+    await step('Today in a wide window: level columns, one filter menu, later work folded', side_by_side())
+
     async def detail_locked_due():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
+      await open_day('2026-12-06')
       row = pg.locator('.task', has_text='Unit 4 Test')
       await row.locator('.t-body').click()
       panel = pg.locator('.panel')
@@ -288,6 +309,7 @@ async def main():
       await pg.locator('.modal input[placeholder="Chapter 7 questions"]').fill('Poem analysis')
       await pg.locator('.modal input[type=date]').fill('2026-12-03')
       await pg.locator('.modal-foot button', has_text='Add').click()
+      await open_day('2026-12-02')
       await expect(DAY('2026-12-02').locator('.task', has_text='Poem analysis')).to_be_visible()   # sits the day before it's due
     await step('add an assignment', add_assignment())
 
