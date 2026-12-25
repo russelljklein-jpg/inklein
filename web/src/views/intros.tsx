@@ -244,6 +244,25 @@ function Puzzle() {
   );
 }
 
+/* Desk: a messy desk seen from above (textbooks, a worksheet, a quiz sticky, a grade, a calendar page, a pencil).
+   A maroon folder slides in, everything glides into it, the cover swings shut, and the wordmark is stamped on it. */
+const DESK = [
+  { it: SORT[0], x: -30, y: -22, r: -18 }, { it: SORT[3], x: 29, y: 20, r: 14 }, { it: SORT[2], x: 24, y: -24, r: 8 },
+  { it: SORT[6], x: -26, y: 22, r: -9 }, { it: SORT[7], x: -6, y: -30, r: 12 }, { it: SORT[1], x: 4, y: 30, r: -7 }, { it: SORT[5], x: 36, y: -2, r: 20 },
+];
+function Desk() {
+  return (
+    <div class="lp-intro dk" aria-hidden="true">
+      <div class="dk-folder"><div class="dk-back" /></div>
+      {DESK.map((d, n) => (
+        <div key={n} class="dk-item" style={{ '--x': d.x + 'vw', '--y': d.y + 'vh', '--r': d.r + 'deg', '--n': n } as any}><SortObj it={d.it} /></div>
+      ))}
+      <i class="dk-pencil" />
+      <div class="dk-cover"><Logo cls="lp-intro-logo dk-logo" /></div>
+    </div>
+  );
+}
+
 export const INTROS = {
   bands: { C: Bands, ms: 2600, shift: 0 },
   paper: { C: PaperStorm, ms: 3500, shift: 1.25 },
@@ -254,5 +273,6 @@ export const INTROS = {
   sort: { C: Sort, ms: 3700, shift: 1.4 },
   merge: { C: Merge, ms: 3500, shift: 1.3 },
   puzzle: { C: Puzzle, ms: 3600, shift: 1.35 },
+  desk: { C: Desk, ms: 3600, shift: 1.35 },
 } as const;
 export type IntroName = keyof typeof INTROS;
