@@ -1252,6 +1252,17 @@
     },
     {
      "op": "click",
+     "name": "^Week$",
+     "role": "button",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
      "name": "^Next week$",
      "role": "button",
      "unless": "Soccer practice",
@@ -1639,6 +1650,17 @@
     {
      "op": "pause",
      "ms": 1200
+    },
+    {
+     "op": "click",
+     "name": "^Week$",
+     "role": "button",
+     "optional": true,
+     "timeout": 4
+    },
+    {
+     "op": "pause",
+     "ms": 700
     },
     {
      "op": "scroll",
