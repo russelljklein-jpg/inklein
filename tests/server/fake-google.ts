@@ -9,6 +9,8 @@ export class FakeGoogle {
   courses: GCourse[] = [];
   works = new Map<string, GWork[]>();
   subs = new Map<string, GSub[]>();
+  /** Calendars this connection may see but not touch. */
+  locked = new Set<string>();
   calendars: { id: string; summary: string; primary?: boolean; backgroundColor?: string; accessRole?: string }[] = [{ id: 'primary@example.com', summary: 'Me', primary: true, accessRole: 'owner' }];
   events = new Map<string, FakeEvent[]>();
   refreshOk = true;
@@ -50,6 +52,7 @@ export class FakeGoogle {
       const body = JSON.parse(String(init.body)); const id = 'app-' + ++this.seq + '@group.calendar.google.com';
       this.calendars.push({ id, summary: body.summary, accessRole: 'owner' }); return json({ id, summary: body.summary });
     }
+    if ((m = /^\/calendar\/v3\/calendars\/([^/]+)/.exec(p)) && this.locked.has(decodeURIComponent(m[1]))) return json({ error: { code: 403, message: 'Forbidden', errors: [{ reason: 'forbidden' }] } }, 403);
     if ((m = /^\/calendar\/v3\/calendars\/([^/]+)$/.exec(p))) {
       const c = this.calendars.find(x => x.id === decodeURIComponent(m![1]));
       return c ? json(c) : json({ error: { message: 'Not Found' } }, 404);

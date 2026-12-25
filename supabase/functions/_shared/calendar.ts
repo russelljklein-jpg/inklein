@@ -93,8 +93,8 @@ async function refreshDayLabels(sql: Sql, userId: string, calendarId: string, to
 }
 
 async function appCalendarId(sql: Sql, userId: string, token: string, d: Deps, tz: string): Promise<string> {
-  const [row] = await sql`select calendar_id from calendars where user_id = ${userId} and is_app`;
-  if (row) {
+  // There can be one from an earlier connection that this one can't touch (Google answers 403), so take the first that works.
+  for (const row of await sql`select calendar_id from calendars where user_id = ${userId} and is_app order by calendar_id`) {
     try {
       const cur = await gfetch<{ summary?: string }>(`${API}/calendars/${encodeURIComponent(row.calendar_id)}`, token, d);
       if (cur.summary && cur.summary !== APP_CALENDAR) {   // made before the rename to Inklein
@@ -103,7 +103,11 @@ async function appCalendarId(sql: Sql, userId: string, token: string, d: Deps, t
       }
       return row.calendar_id;
     }
-    catch (e) { if (!(e instanceof GoogleError && e.status === 404)) throw e; await sql`delete from calendars where user_id = ${userId} and calendar_id = ${row.calendar_id}`; }
+    catch (e) {
+      if (e instanceof GoogleError && e.kind === 'permission') continue;
+      if (!(e instanceof GoogleError && e.status === 404)) throw e;
+      await sql`delete from calendars where user_id = ${userId} and calendar_id = ${row.calendar_id}`;
+    }
   }
   const cal = await gfetch<{ id: string }>(`${API}/calendars`, token, d, { method: 'POST', body: JSON.stringify({ summary: APP_CALENDAR, timeZone: tz, description: CAL_ABOUT }) });
   await sql`insert into calendars (user_id, calendar_id, summary, is_app, included) values (${userId}, ${cal.id}, ${APP_CALENDAR}, true, false)
