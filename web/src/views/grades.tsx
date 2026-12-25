@@ -624,19 +624,19 @@ function SkillCards({ courseId, onAdd }: { courseId: string; onAdd: () => void }
               {s.estimate ? <>Estimated <b>{s.estimate.level}</b>: {s.estimate.why}. A guess, not a grade.</> : 'No clear trend in your last three, so no guess.'}</p>}
             {s.scores.length > 0 && <ul class="std-list">{s.scores.map(x => (
               <li key={x.id}>
-                <span class="grow">{x.code && <span class="std-code" title={`Standard ${x.code}`}>{x.code}</span>}{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : x.title}
-                  {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' ? <small class="faint"> · from its grade</small> : x.from === 'gradebook' ? <small class="faint"> · gradebook</small> : null}</span>
+                <span class="grow std-name">{x.code && <span class="std-code" title={`Standard ${x.code}`}>{x.code}</span>}{x.assignmentId ? <button class="link plain" onClick={() => (openAssignment.value = x.assignmentId)}>{x.title}</button> : <span>{x.title}</span>}
+                  {x.date && <small> {dayLabel(x.date, today.value)}</small>}{x.from === 'grade' ? <small class="faint src"> · from its grade</small> : x.from === 'gradebook' ? <small class="faint src"> · gradebook</small> : null}</span>
                 <span class={'lv ' + levelTone(system, x.level)} title={levelOf(system, x.level)?.name}>{levelOf(system, x.level)?.label ?? x.level}</span>
                 <PeriodSelect small courseId={courseId} title={x.title} date={x.date} chosen={chosenFor(x)} onPick={k => x.assignmentId ? updateAssignment(x.assignmentId, { period_key: k }) : setScorePeriod(x.id, k)} />
                 {/* The teacher's own score stays as the gradebook has it: it changes or goes when the teacher changes it there. */}
-                {x.from === 'gradebook' ? <span class="iconbtn sm" aria-hidden="true" />
+                {x.from === 'gradebook' ? <span class="iconbtn sm gap" aria-hidden="true" />
                   : x.from !== 'grade' ? <button class="iconbtn sm" aria-label={`Delete ${x.title} ${s.name} score`} onClick={() => deleteSkillScore(x.id)}><Icon name="close" /></button>
                   : x.assignmentId && <button class="iconbtn sm" aria-label={`${x.title} doesn't count`} title="Doesn't count" onClick={() => { const a = assignments.value.find(y => y.id === x.assignmentId); if (a) setCounts(a, false); }}><Icon name="close" /></button>}
               </li>
             ))}</ul>}
             {(upcoming.get(s.name)?.length ?? 0) > 0 && <ul class="std-list std-next" aria-label={`${s.name}: not graded yet`}>{upcoming.get(s.name)!.map(a => (
               <li key={a.id}>
-                <span class="grow">{codeFor(s.name, a.title) && <span class="std-code" title={`Standard ${codeFor(s.name, a.title)}`}>{codeFor(s.name, a.title)}</span>}<button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>
+                <span class="grow std-name">{codeFor(s.name, a.title) && <span class="std-code" title={`Standard ${codeFor(s.name, a.title)}`}>{codeFor(s.name, a.title)}</span>}<button class="link plain" onClick={() => (openAssignment.value = a.id)}>{a.title}</button>
                   {due(a) && <small> {due(a)}</small>}{state(a) && <small class="faint"> · {state(a)}</small>}</span>
                 <span class="lv none" title="Not graded yet">–</span>
                 <button class="iconbtn sm" aria-label={`${a.title} doesn't count`} title="Doesn't count" onClick={() => setCounts(a, false)}><Icon name="close" /></button>

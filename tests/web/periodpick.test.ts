@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gradeDay } from '@core/dates';
 import { assignments, courses, grades, periods, policies, profile, skillScores } from '../../web/src/data/store';
+import { shortPeriod } from '../../web/src/views/periodpick';
 import { courseGrades, gradingPeriodsOf, periodDateOf } from '../../web/src/lib/derive';
 
 // The grade views read the page's address and saved look as they load; there is no page here.
@@ -40,6 +41,12 @@ describe('the day a deadline counts for', () => {
     expect(gradeDay(lastNight, 'America/La_Paz')).toBe('2026-11-06');
     expect(gradeDay({ due_at: '2026-11-07T13:00:00Z' }, NY)).toBe('2026-11-07');
     expect(gradeDay({ due_date: '2026-11-07' }, NY)).toBe('2026-11-07');
+  });
+});
+
+describe('the small tag on a score', () => {
+  it('shortens a period\'s name', () => {
+    expect(['Semester 1', 'Quarter 4', '2nd Quarter', 'Trimester 3', 'Exam', 'Semester 1 exam', 'New period'].map(shortPeriod)).toEqual(['S1', 'Q4', 'Q2', 'T3', 'Exam', 'S1E', 'NP']);
   });
 });
 
