@@ -304,7 +304,7 @@ export function Landing() {
     </div>
   );
   return (
-    <div class={'lp' + (intro.kind ? ' entering' : '')} style={intro.kind ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
+    <div class={'lp' + (intro.kind ? ' entering intro-' + intro.kind : '')} style={intro.kind ? { '--ish': INTROS[intro.kind].shift + 's' } as any : undefined}>
       {intro.playing && intro.kind && (() => { const C = INTROS[intro.kind].C; return <C />; })()}
       <header class="lp-top on-hero">
         <a class="lp-brand" href={BASE} aria-label="Inklein home"><Wordmark /></a>
