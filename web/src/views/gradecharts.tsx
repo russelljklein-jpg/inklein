@@ -71,10 +71,11 @@ function curve(s: Series, t0: number, t1: number, x: (m: number) => number, y: (
   at.set(x(t1), y(s.last.percent!));
   return [...at] as [number, number][];
 }
+/** How wide the chart's box is, and how tall when the page stretches it (room; 0 when the chart sets its own height). */
 function useWidth(first: number) {
-  const box = useRef<HTMLDivElement>(null), [W, setW] = useState(first);
-  useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => setW(Math.max(80, Math.round(el.clientWidth)))); ro.observe(el); return () => ro.disconnect(); }, []);
-  return { box, W };
+  const box = useRef<HTMLDivElement>(null), [W, setW] = useState(first), [room, setRoom] = useState(0);
+  useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => { setW(Math.max(80, Math.round(el.clientWidth))); setRoom(el.firstElementChild && getComputedStyle(el.firstElementChild).position === 'absolute' ? el.clientHeight : 0); }); ro.observe(el); return () => ro.disconnect(); }, []);
+  return { box, W, room };
 }
 const Fade = ({ id }: { id: string }) => <linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--c)" stop-opacity=".38" /><stop offset="1" stop-color="var(--c)" stop-opacity="0" /></linearGradient>;
 
@@ -101,14 +102,14 @@ const way = (s: Series) => (s.move >= STEADY ? 'up' : s.move <= -STEADY ? 'down'
 
 /** Every class on one chart, over the letter each grade falls in. Move along it to read a day; a name opens its class. */
 function Together({ list, since, open }: { list: Series[]; since: number | null; open: (id: string) => void }) {
-  const { box, W } = useWidth(800), [at, setAt] = useState<number | null>(null), [hot, setHot] = useState<string | null>(null);
+  const { box, W, room } = useWidth(800), [at, setAt] = useState<number | null>(null), [hot, setHot] = useState<string | null>(null);
   const phone = W < 560, L = 34, R = phone ? 10 : 262, T = 8, B = 28, H0 = phone ? 300 : Math.max(360, list.length * 36 + T + B);
   const t0 = rangeStart(list, since), t1 = Math.max(now.value, t0 + 864e5);
   const vals = list.flatMap(s => [...(s.before ? [s.before] : []), ...s.pts].map(p => p.percent!));
   const same = list.every(s => JSON.stringify(s.scale) === JSON.stringify(list[0].scale)), scale = same ? list[0].scale : DEFAULT_SCALE;
   // One very low grade makes the chart taller rather than squeezing every letter together.
-  const flat = gradeScale(vals, scale, T, H0 - B), H = H0 + (flat.bend != null ? 60 : 0), bottom = H - B;
-  const { y, lo, hi } = flat.bend != null ? gradeScale(vals, scale, T, bottom) : flat;
+  const flat = gradeScale(vals, scale, T, H0 - B), own = H0 + (flat.bend != null ? 60 : 0), H = Math.max(own, room), bottom = H - B;
+  const { y, lo, hi } = H !== H0 ? gradeScale(vals, scale, T, bottom) : flat;
   const x = (m: number) => L + ((m - t0) / (t1 - t0)) * (W - L - R - 5);
   const cuts = [...scale].sort((a, b) => b.min - a.min);
   const bands = cuts.map((c, i) => ({ letter: c.letter, from: Math.max(lo, c.min), to: Math.min(hi, cuts[i - 1]?.min ?? Infinity), i })).filter(b => b.to > b.from);
@@ -141,7 +142,7 @@ function Together({ list, since, open }: { list: Series[]; since: number | null;
   return (
     <div class="card pad gchart">
       <div class="gc-sum">{sum.map(([w, word]) => <span key={w} class={'gc-move ' + w}><b>{n(w)}</b> {word}</span>)}<span class="grow" /><small>{at == null ? 'Today' : dayLabel(localDate(day, tz.value), today.value)}</small></div>
-      <div ref={box} class="gc-all" style={{ height: H }} onPointerLeave={() => setAt(null)}>
+      <div ref={box} class="gc-all" style={room ? { minHeight: own } : { height: H }} onPointerLeave={() => setAt(null)}>
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Every class's grade over time. Use arrow keys to move between days." aria-valuetext={`${dayLabel(localDate(day, tz.value), today.value)}: ${list.map(s => `${courseShort(s.c)} ${then(s)?.letter ?? 'none'}`).join(', ')}`}
           onPointerDown={near} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>
           <defs>{lines.map(l => <Fragment key={l.s.id}><clipPath id={'gc-p-' + l.s.id}><rect x="0" y="0" width={l.split} height={H} /></clipPath><clipPath id={'gc-n-' + l.s.id}><rect x={l.split} y="0" width={Math.max(0, W - l.split)} height={H} /></clipPath></Fragment>)}</defs>
@@ -185,7 +186,7 @@ function OneClass({ s, since }: { s: Series; since: number | null }) {
 const FAR = 18;
 
 function Plot({ s, since, sel, pick }: { s: Series; since: number | null; sel?: GradePoint; pick: (p: GradePoint) => void }) {
-  const { box, W } = useWidth(600), H = W < 480 ? 230 : 290, L = 32, R = 14, T = 14, B = 28, bottom = H - B;
+  const { box, W, room } = useWidth(600), H = room || (W < 480 ? 230 : 290), L = 32, R = 14, T = 14, B = 28, bottom = H - B;
   const t0 = rangeStart([s], since), t1 = Math.max(now.value, t0 + 864e5);
   const got = s.pts.map(p => scoreOf(p, s.id)), grade = [...(s.before ? [s.before.percent!] : []), ...s.pts.map(p => p.percent!)];
   const floor = Math.min(...grade) - FAR, seen = got.filter((v): v is number => v != null).map(v => Math.max(v, floor));
@@ -197,7 +198,7 @@ function Plot({ s, since, sel, pick }: { s: Series; since: number | null; sel?: 
   const near = (e: PointerEvent) => { const vx = e.clientX - (e.currentTarget as Element).getBoundingClientRect().left; let b = 0; xs.forEach((v, i) => { if (Math.abs(v - vx) < Math.abs(xs[b] - vx)) b = i; }); if (s.pts[b]) pick(s.pts[b]); };
   const key = (e: KeyboardEvent) => { const i = s.pts.indexOf(sel!), k = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (k && s.pts[i + k]) { e.preventDefault(); pick(s.pts[i + k]); } };
   return (
-    <div ref={box} style={{ height: H }}><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={sel ? `${sel.title}: ${sel.letter ?? ''} ${pct(sel.percent)}` : ''}
+    <div ref={box} class="gc-plot" style={room ? undefined : { height: H }}><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabindex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={sel ? `${sel.title}: ${sel.letter ?? ''} ${pct(sel.percent)}` : ''}
       onPointerDown={near} onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') near(e); }} onKeyDown={key}>
       <defs><Fade id="gc-fade" /><clipPath id="gc-then"><rect x="0" y="0" width={split} height={H} /></clipPath><clipPath id="gc-now"><rect x={split} y="0" width={Math.max(0, W - split)} height={H} /></clipPath></defs>
       {cuts.map(c => <g key={c.letter} class="cut"><line x1={L} x2={W - R} y1={y(c.min)} y2={y(c.min)} /><text x={L - 10} y={y(c.min) + 4} text-anchor="end">{c.letter}</text></g>)}
