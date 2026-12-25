@@ -193,6 +193,12 @@ html[data-look="bold"] .set-h { font-size: 30px; }
 .swatch:hover { transform: scale(1.1); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .swatch.small { width: 24px; height: 24px; }
+.photo-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.photo-tab { display: grid; gap: 6px; min-width: 0; padding: 5px 5px 8px; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); text-align: center; font-size: 12.5px; }
+.photo-tab[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--accent); }
+.photo-tab > span { display: block; height: 40px; border-radius: max(2px, calc(var(--r-sm) - 4px)); overflow: hidden; background: var(--surface-2) center / cover; }
+.photo-tab > .all { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
+.photo-tab i { background: var(--surface-2) center / cover; }
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 /* header style: two small headers to pick from */
 .head-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

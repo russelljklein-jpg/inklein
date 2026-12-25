@@ -588,6 +588,42 @@ export function termsFor(name: string): string[] {
   return [...out].slice(0, 8);
 }
 
+/** Kinds of work a document may list under a category, and the word that finds them in a title. */
+const LISTED: [RegExp, string][] = [
+  [/\bmemos?\b/i, 'memo'], [/\breflections?\b/i, 'reflection'], [/\bjournals?\b/i, 'journal'], [/\bquiz(zes)?\b/i, 'quiz'], [/\bparagraphs?\b/i, 'paragraph'],
+  [/\blab reports?\b/i, 'lab report'], [/\bessays?\b/i, 'essay'], [/\bprojects?\b/i, 'project'], [/\bpresentations?\b/i, 'presentation'], [/\bdiscussions?\b/i, 'discussion'],
+];
+/**
+ * The work a document lists under each category ("Level 2: Formative Assessments: almost all memos after field
+ * trips"), added to that category's words. A kind listed under two categories, or that is another category's name,
+ * decides nothing. Only when every category is found in the document in order; otherwise nothing changes.
+ */
+export function withListedWork(text: string, categories: GradingCategory[]): GradingCategory[] {
+  if (categories.length < 2) return categories;
+  // A name counts where it heads a line ("Level 2: Formative Assessments", "• 30% Papers"), not where a sentence mentions it.
+  const heads = categories.map(c => [...text.matchAll(new RegExp(`^(?:[^a-z\\n]*(?:level|category|part|tier|section|component)\\s*\\w{1,3}\\s*[:.)–—-])?[^a-z\\n]*?(${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![a-z])`, 'gim'))]
+    .map(m => m.index! + m[0].length - m[1].length));
+  // Where the breakdown is: the tightest run of all the names, one after another.
+  let at: number[] | null = null;
+  for (const i of heads[0]) {
+    const run = [i];
+    for (const h of heads.slice(1)) { const j = h.find(x => x > run[run.length - 1]); if (j == null) break; run.push(j); }
+    if (run.length === categories.length && (!at || run[run.length - 1] - run[0] < at[at.length - 1] - at[0])) at = run;
+  }
+  if (!at) return categories;
+  const found = categories.map((c, i) => {
+    const from = at[i] + c.name.length;
+    const part = text.slice(from, Math.min(at[i + 1] ?? text.length, from + 600)).split(/\n\s*\n/)[0];
+    // "Quizzes are not graded" lists nothing.
+    const said = part.split(/(?<=[.!?])\s+/).filter(x => !/\b(not|never|except|instead)\b|n['’]t\b/i.test(x)).join(' ');
+    return LISTED.filter(([re]) => re.test(said)).map(([, w]) => w);
+  });
+  return categories.map((c, i) => {
+    const mine = found[i].filter(w => !c.terms.includes(w) && !c.name.toLowerCase().includes(w) && !categories.some((o, k) => k !== i && (found[k].includes(w) || o.name.toLowerCase().includes(w))));
+    return mine.length ? { ...c, terms: [...new Set([...(c.terms.length ? c.terms : termsFor(c.name)), ...mine])].slice(0, 14) } : c;
+  });
+}
+
 /** A fingerprint of a grading setup's shape (method and weights), to tell whether the student has changed it. */
 export function policySig(method: string, cats: { weight: number | null; multiplier?: number | null; isExtraCredit?: boolean }[]): string {
   return method + ':' + cats.map(c => `${c.weight == null ? '-' : Math.round(Number(c.weight) * 100) / 100}x${c.multiplier ?? 1}${c.isExtraCredit ? 'e' : ''}`).sort().join(',');

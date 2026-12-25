@@ -6,6 +6,7 @@
 import { ACCENTS } from '../views/colors';
 import { tileSvg } from '../ui/brand';
 import { computed, effect, signal } from '@preact/signals';
+import { keepPhoto, keptPhoto } from '../data/offline';
 import { backend, photos, profile } from '../data/store';
 import { route } from '../ui/router';
 
@@ -18,10 +19,12 @@ export interface LookPrefs {
   size?: 'look' | 'small';
   /** 'pages' = a different photo per page; a built-in photo id; 'user:<id>' = one the student added (synced); 'mine' = an older device-only photo; 'none'. */
   photo: string;
+  /** Tabs with a photo of their own, over `photo`: a built-in photo id, 'user:<id>' or 'none'. */
+  photos?: Partial<Record<PhotoPage, string>> | null;
   /** 'deep' = the photo runs up behind the top bar in a dark shade of the accent; 'bright' = the look's own header. null = bright, the default. */
   header?: 'deep' | 'bright' | null;
 }
-export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages', header: null };
+export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages', photos: null, header: null };
 export const headerOf = (p: LookPrefs): 'deep' | 'bright' => p.header ?? 'bright';
 
 export const THEMES: Record<LookName, { name: string; blurb: string; accent: string }> = {
@@ -45,7 +48,9 @@ export const PHOTOS: Photo[] = [
   { id: 'tree', label: 'Lone tree', pos: 'center 35%' },
 ];
 export type Page = 'today' | 'calendar' | 'grades' | 'insights' | 'notes' | 'settings';
-const PAGE_PHOTO: Record<Page, string> = { today: 'building-exterior', calendar: 'hotel-facade', grades: 'art-gallery', insights: 'meadow', notes: 'tree', settings: 'angular-roof' };
+/** Pages that can have their own header photo. Home (the dashboard) counts as Today everywhere else. */
+export type PhotoPage = Page | 'home';
+const PAGE_PHOTO: Record<PhotoPage, string> = { home: 'building-exterior', today: 'building-exterior', calendar: 'hotel-facade', grades: 'art-gallery', insights: 'meadow', notes: 'tree', settings: 'angular-roof' };
 
 const LS_KEY = 'inklein.look', MINE_KEY = 'inklein.photo';
 // Settings saved before the rename to Inklein move over once.
@@ -74,26 +79,28 @@ export const page = computed<Page>(() => {
   return p === 'calendar' || p === 'grades' || p === 'insights' || p === 'notes' || p === 'settings' ? p : 'today';
 });
 
+const photoPage = computed<PhotoPage>(() => route.value.parts[0] === 'dashboard' ? 'home' : page.value);
+
 /** Full-size copies of the student's own photos, fetched once and kept on this device. */
 export const photoData = signal<Record<string, string>>({});
 const fetching = new Set<string>();
 export function loadPhoto(id: string) {
   if (photoData.value[id] || fetching.has(id)) return;
-  const cached = (() => { try { return localStorage.getItem('inklein.photo.' + id); } catch { return null; } })();
-  if (cached) { photoData.value = { ...photoData.value, [id]: cached }; return; }
   fetching.add(id);
-  backend.getOne<{ data: string }>('user_photos', id, 'data').then(r => {
-    if (!r?.data) return;
-    photoData.value = { ...photoData.value, [id]: r.data };
-    try { localStorage.setItem('inklein.photo.' + id, r.data); } catch { /* the preview still shows until storage frees up */ }
-  }).catch(() => { /* keep showing the preview */ }).finally(() => fetching.delete(id));
+  (async () => {
+    const kept = await keptPhoto(id);
+    const full = kept ?? (await backend.getOne<{ data: string }>('user_photos', id, 'data'))?.data;
+    if (!full) return;
+    photoData.value = { ...photoData.value, [id]: full };
+    if (!kept) void keepPhoto(id, full);
+  })().catch(() => { /* keep showing the preview */ }).finally(() => fetching.delete(id));
 }
 
 /** Decoded header photos, kept so switching pages paints the photo in the same frame (no blank band, no pop-in). */
 const decoded = new Map<string, HTMLImageElement>();
 export const isDecoded = (src: string) => decoded.has(src);
 export function preloadPhotos() {
-  const pages: Page[] = ['today', 'calendar', 'grades', 'insights', 'notes', 'settings'];
+  const pages: PhotoPage[] = ['home', 'today', 'calendar', 'grades', 'insights', 'notes', 'settings'];
   const srcs = [...new Set(pages.map(pg => photoFor(pg)?.src).filter((x): x is string => !!x))];
   const run = () => srcs.forEach(src => {
     if (decoded.has(src)) return;
@@ -105,10 +112,15 @@ export function preloadPhotos() {
   ric ? ric(run, { timeout: 1500 }) : setTimeout(run, 300);
 }
 
+/** What a tab shows: its own pick, or the one for all tabs. A pick whose photo was since removed doesn't count. */
+export function photoChoice(p: LookPrefs, pg: PhotoPage): string {
+  const own = p.photos?.[pg];
+  return own && !(own.startsWith('user:') && !photos.value.some(x => 'user:' + x.id === own)) ? own : p.photo;
+}
+
 /** The header photo for a page, or null for none. */
-export function photoFor(pg: Page): { src: string; small: string; pos: string } | null {
-  const p = look.value.photo;
-  if (p === 'none') return null;
+export function photoFor(pg: PhotoPage): { src: string; small: string; pos: string } | null {
+  const p = photoChoice(look.value, pg);
   if (p.startsWith('user:')) {
     const id = p.slice(5), row = photos.value.find(x => x.id === id);
     if (!row) return null;
@@ -116,6 +128,12 @@ export function photoFor(pg: Page): { src: string; small: string; pos: string } 
     if (!full) queueMicrotask(() => loadPhoto(id));
     return { src: full ?? row.thumb, small: row.thumb, pos: 'center' };
   }
+  return photoPreview(p, pg);
+}
+/** A choice's picture on a page, without fetching a full-size copy. */
+export function photoPreview(p: string, pg: PhotoPage): { src: string; small: string; pos: string } | null {
+  if (p === 'none') return null;
+  if (p.startsWith('user:')) { const t = photos.value.find(x => 'user:' + x.id === p)?.thumb; return t ? { src: t, small: t, pos: 'center' } : null; }
   if (p === 'mine') return myPhoto.value ? { src: myPhoto.value, small: myPhoto.value, pos: 'center' } : null;
   const id = p === 'pages' ? PAGE_PHOTO[pg] : p;
   const ph = PHOTOS.find(x => x.id === id) ?? PHOTOS[0];
@@ -160,7 +178,7 @@ effect(() => {
   set('--radius', p.radius == null ? null : p.radius + 'px');
   set('--density', DENSITY[p.density] == null ? null : String(DENSITY[p.density]));
   set('--font-display', FONTS[p.font]);
-  const ph = photoFor(page.value);
+  const ph = photoFor(photoPage.value);
   set('--photo-s', ph ? `url("${ph.small}")` : null);
   write(LS_KEY, p);
   requestAnimationFrame(() => {

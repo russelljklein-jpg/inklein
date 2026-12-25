@@ -31,7 +31,25 @@ export function keep(user: AuthUser, snap: Snapshot) {
   timer = window.setTimeout(() => { tx('readwrite', s => s.put({ user, snap, at: Date.now() } satisfies Kept, KEY)).catch(() => {}); }, 800);
 }
 export const readKept = (): Promise<Kept | null> => tx<Kept | undefined>('readonly', s => s.get(KEY)).then(k => k ?? null).catch(() => null);
-export const forget = () => tx('readwrite', s => s.delete(KEY)).catch(() => {});
+/** Everything kept on this device, photos included. */
+export const forget = () => tx('readwrite', s => s.clear()).catch(() => {});
+
+/**
+ * Full-size copies of the student's own photos. Kept here, not in localStorage: a different photo on every tab would
+ * fill localStorage's few megabytes, which the sign-in also needs. A copy already in localStorage moves over once.
+ */
+const photoKey = (id: string) => 'photo:' + id, oldKey = (id: string) => 'inklein.photo.' + id;
+export const keepPhoto = (id: string, data: string) => tx('readwrite', s => s.put(data, photoKey(id))).then(() => {}, () => { /* fetched again when needed */ });
+export async function keptPhoto(id: string): Promise<string | null> {
+  let old: string | null = null;
+  try { old = localStorage.getItem(oldKey(id)); if (old) localStorage.removeItem(oldKey(id)); } catch { /* storage may be off */ }
+  if (old) { void keepPhoto(id, old); return old; }
+  return tx<string | undefined>('readonly', s => s.get(photoKey(id))).then(d => d ?? null, () => null);
+}
+export function dropPhoto(id: string) {
+  try { localStorage.removeItem(oldKey(id)); } catch { /* fine */ }
+  void tx('readwrite', s => s.delete(photoKey(id))).catch(() => {});
+}
 
 /** True when an error means "no connection" rather than "the server said no". */
 export const isOffline = (e: unknown) => !navigator.onLine || /Failed to fetch|NetworkError|Load failed|reach the server|network/i.test(String((e as Error)?.message ?? e));

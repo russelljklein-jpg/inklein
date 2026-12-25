@@ -527,7 +527,7 @@ export const TEMPLATES: Template[] = [
 // Which category a piece of work belongs to, from its title
 // ---------------------------------------------------------------------------
 
-type WorkKind = 'exam' | 'test' | 'quiz' | 'homework' | 'reading' | 'classwork' | 'lab' | 'project' | 'presentation' | 'essay' | 'discussion' | 'journal' | 'practice';
+type WorkKind = 'exam' | 'test' | 'quiz' | 'homework' | 'reading' | 'classwork' | 'lab' | 'project' | 'presentation' | 'essay' | 'memo' | 'discussion' | 'journal' | 'practice';
 
 /** What a title says the work is. Word-bounded, so "test" never matches "testimony". */
 const WORK_KINDS: [WorkKind, RegExp][] = [
@@ -540,7 +540,9 @@ const WORK_KINDS: [WorkKind, RegExp][] = [
   ['lab', /\b(labs?|lab reports?|experiments?|practicals?)\b/],
   ['project', /\b(projects?|portfolios?|posters?|models?|research|capstone|creative)\b/],
   ['presentation', /\b(presentations?|present|speech|speeches|orals?)\b/],
-  ['essay', /\b(essays?|papers?|dbqs?|thesis|writing|draft|drafts|compositions?|memos?|op eds?|analys[ie]s|source papers?|leq|saq)\b/],
+  ['essay', /\b(essays?|papers?|dbqs?|thesis|writing|draft|drafts|compositions?|op eds?|analys[ie]s|source papers?|leq|saq)\b/],
+  // Short writing done along the way: practice next to a class's papers and essays, not one of them.
+  ['memo', /\b(memos?|paragraphs?|outlines?)\b/],
   ['discussion', /\b(participation|discussions?|discussion posts?|seminars?|socratic|harkness|debates?|forums?|engagement)\b/],
   ['journal', /\b(journals?|responses?|reflections?|blogs?|logs?|reading responses?)\b/],
   ['practice', /\b(practice|review|study guides?|flashcards?|vocab(ulary)?|drills?|corrections?)\b/],
@@ -548,20 +550,20 @@ const WORK_KINDS: [WorkKind, RegExp][] = [
 
 /** How well each kind of category takes each kind of work (1 = exactly what it holds). */
 const FAMILIES: [RegExp, Partial<Record<WorkKind, number>>][] = [
-  [/\b(summative|major|unit assessments?|summative assessments?)\b/, { exam: 1, test: 1, essay: .85, project: .85, presentation: .8, lab: .5, quiz: .3 }],
-  [/\b(formative|minor|daily|practice|checks? for understanding)\b/, { quiz: .9, homework: .9, classwork: .9, practice: .9, reading: .8, journal: .8, discussion: .6, lab: .4 }],
+  [/\b(summative|major|unit assessments?|summative assessments?)\b/, { exam: 1, test: 1, essay: .85, project: .85, presentation: .8, memo: .5, lab: .5, quiz: .3 }],
+  [/\b(formative|minor|daily|practice|checks? for understanding)\b/, { quiz: .9, homework: .9, classwork: .9, practice: .9, memo: .85, reading: .8, journal: .8, discussion: .6, lab: .4 }],
   [/\b(tests? (and|&) quiz(zes)?|quiz(zes)? (and|&) tests?|assessments?)\b/, { exam: 1, test: 1, quiz: 1 }],
   [/\b(tests?|exams?)\b/, { exam: 1, test: 1, quiz: .45 }],
   [/\bquiz(zes)?\b/, { quiz: 1, test: .3 }],
-  [/\b(home ?work|hw|assignments?|problem sets?)\b/, { homework: 1, reading: .85, practice: .8, journal: .5, classwork: .4 }],
+  [/\b(home ?work|hw|assignments?|problem sets?)\b/, { homework: 1, reading: .85, practice: .8, memo: .6, journal: .5, classwork: .4 }],
   [/\b(class ?work|in class|daily work|activities|notebooks?)\b/, { classwork: 1, practice: .6, homework: .45, discussion: .4 }],
   [/\blabs?\b/, { lab: 1 }],
   [/\bprojects?\b/, { project: 1, presentation: .8 }],
   [/\bpresentations?\b/, { presentation: 1, project: .5 }],
-  [/\b(writing|essays?|papers?|compositions?|source papers?)\b/, { essay: 1, journal: .6 }],
+  [/\b(writing|essays?|papers?|compositions?|source papers?)\b/, { essay: 1, memo: .75, journal: .6 }],
   [/\b(participation|engagement|discussions?|seminars?|citizenship|effort)\b/, { discussion: 1, classwork: .45 }],
   [/\breading\b/, { reading: 1, journal: .5 }],
-  [/\b(journals?|responses?|reflections?)\b/, { journal: 1, reading: .4 }],
+  [/\b(journals?|responses?|reflections?)\b/, { journal: 1, memo: .7, reading: .4 }],
 ];
 
 const plainText = (x: string) => ' ' + x.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
@@ -600,12 +602,15 @@ export function guessCategory(title: string, categories: { id: string; matchTerm
     // "Formative Assessments" is a formative category, not an assessments one.
     let fams = FAMILIES.filter(([re]) => re.test(n));
     if (fams.some(f => f === FAMILIES[0] || f === FAMILIES[1])) fams = fams.filter(f => f !== FAMILIES[2]);
+    const formative = fams.includes(FAMILIES[1]);
     let fit = 0;
     for (const [, f] of fams) for (const k of kinds) fit = Math.max(fit, f[k] ?? 0);
     let s = fit;
     // Named outright, or by the document's words; when two categories are named ("Lab quiz"), the kind decides.
     if (namePhrases(c.name).some(p => hasPhrase(t, p))) s = Math.max(s, 3 + fit / 2);
-    for (const m of c.matchTerms ?? []) { const k = plainText(m).trim(); if (k.length >= 2 && hasPhrase(t, k)) s = Math.max(s, 2 + fit / 2); }
+    for (const m of c.matchTerms ?? []) { const k = plainText(m).trim(); if (k.length < 2 || !hasPhrase(t, k)) continue;
+      // "Formative Assessments" used to be given "test" and "exam" as its words: those only count when no other category takes tests.
+      s = Math.max(s, formative && /^(test|exam|assessment)$/.test(k) ? .4 : 2 + fit / 2); }
     if (!kinds.size && s === 0 && hint.maxPoints != null) {
       if (hint.maxPoints >= 50 && /\b(summative|major|tests?|exams?|assessments?)\b/.test(n)) s = .4;
       if (hint.maxPoints <= 15 && /\b(formative|minor|home ?work|class ?work|daily|practice)\b/.test(n)) s = .4;

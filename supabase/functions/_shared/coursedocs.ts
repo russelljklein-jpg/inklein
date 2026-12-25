@@ -31,7 +31,7 @@ import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './
 import { cleanTree, leaves, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
 import {
-  APPLY_AT, combineGrading, combineWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, periodsWith, quarterStyle, pickGrading, planWork, policySig,
+  APPLY_AT, combineGrading, combineWork, withListedWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, periodsWith, quarterStyle, pickGrading, planWork, policySig,
   rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
 } from './core/coursedocs.ts';
 
@@ -295,6 +295,9 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
     } else if (flags?.value?.syllabus_ai) waiting = true;   // capped for today or the service is down: what Inklein's readers found is used now, the rest later
   }
   let grading = combineGrading(aiG, localG);
+  const byAi = !!aiG && grading?.categories === aiG.categories;
+  // The work the document lists under each category ("formative assessments: almost all memos") sorts assignments by title.
+  if (grading && text) grading = { ...grading, categories: withListedWork(text, grading.categories) };
   // How quarters and semesters combine, read by Inklein's own reader, is kept even when it couldn't read the
   // categories itself (a World Language class: "First Semester Grade = 45% 1st Quarter / 55% 2nd Quarter").
   if (grading && !grading.periods && localP) grading = { ...grading, periods: localP };
@@ -310,7 +313,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   await sql`update class_docs set status = ${waiting ? 'waiting' : 'read'}, role = ${role}, text_hash = ${waiting ? doc.text_hash : hash}, read_at = now(), checked_at = now(),
     attempts = ${waiting ? doc.attempts + 1 : 0}, last_error = ${waiting ? 'The reading service is busy; Inklein will try again.' : null},
     title = ${name}, url = coalesce(${w.url}, url), kind = ${doc.kind === 'other' && w.kind ? w.kind : doc.kind},
-    grading = ${grading ? sql.json(grading as never) : null}, grading_how = ${grading ? (aiG && grading.categories === aiG.categories ? 'ai' : 'reader') : null}, work_count = ${waiting && !work.length ? doc.work_count : work.length},
+    grading = ${grading ? sql.json(grading as never) : null}, grading_how = ${grading ? (byAi ? 'ai' : 'reader') : null}, work_count = ${waiting && !work.length ? doc.work_count : work.length},
     next_check_at = now() + make_interval(mins => ${waiting ? backoffMinutes(doc.attempts + 1) : work.length ? CHECK_WORK_MIN : grading ? CHECK_GRADING_MIN : CHECK_OTHER_MIN})
     where id = ${doc.id}`;
 
@@ -466,7 +469,7 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
   const state = await sql.begin(async tx => {
     let [pol] = await tx`select method, source, auto_sig, doc_id, periods, skill_system from grading_policies where course_id = ${courseId} and user_id = ${userId} for update`;
     if (!pol) [pol] = await tx`insert into grading_policies (course_id, user_id) values (${courseId}, ${userId}) on conflict (course_id) do update set user_id = excluded.user_id returning method, source, auto_sig, doc_id, periods, skill_system`;
-    const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id from grading_categories where course_id = ${courseId} order by sort`;
+    const cur = await tx`select id, name, weight, multiplier, is_extra_credit, source_id, match_terms from grading_categories where course_id = ${courseId} order by sort`;
     const now = pol.method === 'skills' ? `skills:${pol.skill_system}` : policySig(pol.method, cur.map(x => ({ weight: x.weight == null ? null : Number(x.weight), multiplier: Number(x.multiplier ?? 1), isExtraCredit: x.is_extra_credit })));
     // Inklein's own setup: its fingerprint still matches (nobody changed it), or it's from before setups were fingerprinted.
     const inkleins = pol.auto_sig ? pol.auto_sig === now : true;
@@ -487,7 +490,15 @@ export async function settleGrading(sql: Sql, userId: string, courseId: string, 
       if (cleanTree(tree)?.nodes.length) periods = tree;
     }
     const newPeriods = !!periods && JSON.stringify(periods.nodes) !== JSON.stringify(had?.nodes ?? null);
-    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want && !newPeriods) return 'same';   // already exactly this
+    if (pol.source === 'document' && pol.doc_id === pick.docId && now === want && !newPeriods) {   // already exactly this
+      // Words the document lists for a category reach a class set up before they were read, unless its words were changed.
+      for (const c of cur) {
+        const cat = g.categories.find(x => x.name.toLowerCase() === c.name.toLowerCase());
+        const had = [...(c.match_terms ?? [])].sort().join('|');
+        if (cat?.terms.length && had === termsFor(c.name).sort().join('|') && had !== [...cat.terms].sort().join('|')) await tx`update grading_categories set match_terms = ${cat.terms} where id = ${c.id}`;
+      }
+      return 'same';
+    }
     if (g.system) {
       // The department's standards: scores per standard, not categories. The categories stay, for sorting work.
       await tx`update grading_policies set method = 'skills', skill_system = ${g.system}, source = 'document', doc_id = ${pick.docId}, confidence = ${g.confidence},

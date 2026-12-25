@@ -8,7 +8,7 @@ import { loaded, loadError, notifications, profile, reload, user, backend, now, 
 import { autoSync, markRead, moveDevicePhoto } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
-import { page, preloadPhotos } from './lib/look';
+import { look, page, photoData, preloadPhotos } from './lib/look';
 import { rows, buildPlan } from './lib/work';
 import { Mark, Wordmark } from './ui/brand';
 import { Icon } from './ui/icons';
@@ -114,7 +114,8 @@ function Shell() {
   useEffect(() => { if (r.parts[0] === 'notes' && !r.parts[1]) { notesOpen.value = true; go('/'); } }, [key]);
   // A new page opens at the top, set before the browser draws it, so it never shows at the old page's scroll and then jumps.
   useLayoutEffect(() => { if (scrollY) scrollTo(0, 0); }, [key]);
-  useEffect(() => { preloadPhotos(); }, []);
+  // Again when a photo is picked or its full-size copy arrives, so every tab's photo is ready before it's opened.
+  useEffect(() => { preloadPhotos(); }, [look.value.photo, look.value.photos, photoData.value]);
   useEffect(() => {
     backend.track('view.' + (r.parts[0] ?? 'today'));
     if (r.parts[0] === 'assignments' && r.parts[1]) openAssignment.value = r.parts[1];
