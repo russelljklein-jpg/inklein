@@ -150,6 +150,12 @@ export function schedule(kindAndSound: string, ctx: Ctx, dest: AudioNode, t0: nu
     for (let k = 0; k < 22; k++) rustle(ctx, o, t0 + .15 + k * .07 + Math.random() * .04, .05 + k * .004);
     snap(ctx, o, t0 + 1.68, .5);
     ending(ctx, o, t0 + 1.7, sound);
+  } else if (kind === 'desk') {
+    for (let k = 0; k < 7; k++) snap(ctx, o, t0 + .1 + k * .04, .12);
+    for (let k = 0; k < 7; k++) rustle(ctx, o, t0 + 1.3 + k * .09, .07);
+    snap(ctx, o, t0 + 2.42, .5);          // the cover shuts
+    snap(ctx, o, t0 + 2.73, .9);          // the stamp
+    ending(ctx, o, t0 + 2.75, sound);
   } else if (kind === 'puzzle') {
     // order values run 0..~11 → a lock click as each tile lands (.15s + order*60ms + ~.45s into its spring)
     const orders = [9, 7, 5, 6, 10, 8, 3, 1, 5, 6, 10, 8, 3, 7, 11];
