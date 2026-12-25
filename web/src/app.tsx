@@ -158,7 +158,7 @@ function Shell() {
     { label: 'Email support', icon: 'mail', href: supportMail() },
   ]);
   return (
-    <div class="shell">
+    <div class={'shell' + (r.parts[0] === 'calendar' ? ' on-cal' + (maint() || offlineSince.value != null ? '' : ' cal-top') : '')}>
       <div class="backdrop" aria-hidden="true" />
       <header class={'appbar' + (scrolled ? ' scrolled' : '')}>
         <a class="mark" href="#/" aria-label="Inklein, go to Today"><Wordmark /><Mark small /></a>
@@ -172,7 +172,7 @@ function Shell() {
       {maint() && <div class="maint" role="status"><Icon name="alert" />{maint()}</div>}
       {offlineSince.value != null && <div class="maint offline" role="status"><Icon name="cloud-off" />You're offline. Nothing has synced since {fmtKept(offlineSince.value)}, so grades and assignments may be out of date.</div>}
       <main class={'main' + (entering ? ' enter' : '')} key={key} id="main">{view}</main>
-      {page.value !== 'settings' && r.parts[0] !== 'admin' && !selecting.value && (page.value === 'notes'
+      {page.value !== 'settings' && r.parts[0] !== 'admin' && r.parts[0] !== 'calendar' && !selecting.value && (page.value === 'notes'
         ? <button class="fab" aria-label="New note" onClick={() => newNote(r.parts[1] ?? null)}><Icon name="plus" /></button>
         : <button class="fab" aria-label="Add a task, note or folder" onClick={addMenu}><Icon name="plus" /></button>)}
       <nav class="tabbar" aria-label="Sections">

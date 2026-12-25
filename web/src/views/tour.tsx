@@ -34,9 +34,9 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
     { sel: '.tabbar', title: 'Four sections', text: 'Today, Calendar, Grades and Insights. Each tab shows one live fact, like how many tasks are left today.' },
   ],
   calendar: [
-    { sel: '.cal-allday', title: 'Due dates', text: 'Everything due that day. Check things off here and Today updates too.' },
+    { sel: '.cal-allday', title: 'Due dates', text: 'Everything due that day. The To-do button lists the whole week to check off, and Today updates too.' },
     { sel: '.cal-col', title: 'Your calendar and study time', text: 'Your Google Calendar and class times, with your study plan on top. Tap an empty time to add study time or an event. Drag a block to move it, or drag its bottom edge to make it longer.' },
-    { sel: '.tools', title: 'Two planning tools', text: 'Spread out my work changes which day you do things. Find study times puts study blocks in the gaps in your calendar, and can add them to Google Calendar.' },
+    { sel: '.cal-plan', title: 'Plan', text: 'Spread out my work changes which day you do things. Find study times puts study blocks in the gaps in your calendar, and can add them to Google Calendar.' },
   ],
   grades: [
     { sel: '.class-row', title: 'Every class\'s grade', text: 'Worked out the way your teacher grades it: weighted categories, points, or a department\'s standards. Inklein sets each class up by itself from Classroom and the course expectations.' },
