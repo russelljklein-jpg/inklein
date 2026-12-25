@@ -507,3 +507,18 @@ describe('a spreadsheet schedule for every section of a class', () => {
     expect((await docWork('chem', S)).filter(w => w[2] === 'shown')).toHaveLength(1);
   });
 });
+
+describe('a style guide', () => {
+  it('never gives work, takes back what it gave before, and isn\'t sent to be read', async () => {
+    const F = 'f-style-0000000000000000000', drv = await cid('drv'), name = 'History Chicago Manual of Style Reference Guide';
+    files[F] = { name, mimeType: DOC, modifiedTime: '1', text: 'Books\nWrite the author first.\nNewspapers\nRead on March 3 and review by April 9 the example paper.\nWriter, Jane. "Court Ruling." Some Journal, February 19, 2002.\n' };
+    const [d] = await q`insert into class_docs (user_id, course_id, file_id, kind, title, url, found_in, rank_grading, rank_work, status, text_hash, read_at, work_count, next_check_at)
+      values (${U}, ${drv}, ${F}, 'doc', ${name}, ${`https://docs.google.com/document/d/${F}/edit`}, 'material', 0, 0, 'waiting', null, now(), 6, now()) returning id`;
+    await q`insert into assignments (user_id, course_id, source, source_id, doc_id, title, due_date, status) values (${U}, ${drv}, 'syllabus', ${F + ':a'}, ${d.id}, 'Writer, Jane. "Court Ruling." Some Journal', '2027-02-19', 'todo')`;
+    aiCalls.length = 0;
+    await read();
+    expect((await docWork('drv', F)).map(w => w[2])).toEqual(['removed']);
+    expect(await doc(F)).toMatchObject({ status: 'read', work_count: 0 });
+    expect(aiCalls).not.toContain(name);
+  });
+});

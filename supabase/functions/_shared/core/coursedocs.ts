@@ -56,6 +56,9 @@ const WEEKDAY = '(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sd
 const DATE = new RegExp(`(?:\\b${WEEKDAY}\\.?,?\\s+)?(?:\\b(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?|\\b(\\d{1,2})\\s*/\\s*(\\d{1,2})(?:\\s*/\\s*(\\d{2,4}))?(?!\\s*/?\\s*\\d))(?:,?\\s*(20\\d\\d))?\\b`, 'gi');
 const MONTH_NUM: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 
+/** A guide to writing and citing ("Chicago Manual of Style Reference Guide"): its dates are examples, never work. */
+export const isStyleGuide = (title: string) => /\b(?:manual of style|style (?:guide|manual|sheet)|citation (?:guide|style|format|examples?)s?|how to cite|(?:mla|apa|chicago)[- ](?:style|format|citation|guide|reference)s?)\b/i.test(title);
+
 /** What a document's words say it's good for. Cheap: decides whether to spend an AI read on it at all. */
 export function signals(text: string): { grading: number; work: number } {
   const pct = (text.match(/\d{1,3}(?:\.\d+)?\s*%/g) ?? []).length;

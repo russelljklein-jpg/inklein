@@ -31,7 +31,7 @@ import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from './
 import { cleanTree, leaves, type PeriodNode, type PeriodTree } from './core/periods.ts';
 import { backoffMinutes } from './core/gemini.ts';
 import {
-  APPLY_AT, combineGrading, combineWork, withListedWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, periodsWith, quarterStyle, pickGrading, planWork, policySig,
+  APPLY_AT, isStyleGuide, combineGrading, combineWork, withListedWork, deptSystemOf, UNCOUNTED_TITLE, uncountedKinds, type UncountedKind, gradingSig, localGrading, localPeriods, localWork, mentionsPeriodWeights, normalizeGrading, normalizeWork, periodsWith, quarterStyle, pickGrading, planWork, policySig,
   rankTitle, schoolYearOf, signals, termsFor, unitOfTitle, type DocRole, type ExistingWork, type Grading,
 } from './core/coursedocs.ts';
 import { sheetWork } from './core/sheetwork.ts';
@@ -266,9 +266,10 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   // What the document is good for, from its words and its title.
   const sig = text ? signals(text) : { grading: 50, work: 50 };   // a scanned PDF: only the reading service can tell
   const wantGrading = sig.grading >= 16 || (doc.rank_grading >= 80 && sig.grading >= 6);
-  const wantWork = sig.work >= 12;
   const day = today(d);
   const name = keepTitle(doc.title, w.name) ?? 'Course document';
+  const styleGuide = isStyleGuide(name);
+  const wantWork = sig.work >= 12 && !styleGuide;
   const yearStart = schoolYearOf(name, text);
   const unit = unitOfTitle(name);
   const localG0 = text && wantGrading ? localGrading(text) : null;
@@ -284,7 +285,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
 
   // The reading service, when Inklein's own readers can't settle it: grading it couldn't read exactly, or any dated work.
   let aiG: Grading | null = null, aiW: ReturnType<typeof normalizeWork> | null = null, aiOk = false, waiting = false;
-  const needAi = (wantGrading && !localG) || wantPeriods || (wantWork && !bySection) || (!text && !!w.pdf);
+  const needAi = (wantGrading && !localG) || wantPeriods || (wantWork && !bySection) || (!text && !!w.pdf && !styleGuide);
   if (needAi) {
     const [flags] = await sql`select value from app_settings where key = 'features'`;
     if (flags?.value?.syllabus_ai && !budget.aiDown && budget.ai > 0 && !(await aiCapped(sql, userId))) {
@@ -314,7 +315,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
   // Kinds of work the document says don't count ("homework assignments do not count toward your average").
   const uncounted = grading && text ? uncountedKinds(text) : [];
   if (grading && uncounted.length) grading = { ...grading, uncounted };
-  const work = combineWork(aiOk && !bySection ? aiW : null, localW);
+  const work = styleGuide ? [] : combineWork(aiOk && !bySection ? aiW : null, localW);
   const role: DocRole = grading && work.length ? 'both' : grading ? 'grading' : work.length ? 'work' : 'none';
 
   await sql`update class_docs set status = ${waiting ? 'waiting' : 'read'}, role = ${role}, text_hash = ${waiting ? doc.text_hash : hash}, read_at = now(), checked_at = now(),
@@ -326,7 +327,7 @@ async function readOne(sql: Sql, doc: DocRow, d: Deps, budget: Budget, force: bo
 
   // System B for this document, then System A for its class.
   let added = 0;
-  if (work.length || (doc.work_count > 0 && !waiting)) added = await applyWork(sql, userId, { id: c.id, name: c.name }, doc, work, day, !doc.read_at, bySection);
+  if (work.length || (doc.work_count > 0 && !waiting) || styleGuide) added = await applyWork(sql, userId, { id: c.id, name: c.name }, doc, work, day, !doc.read_at, bySection || styleGuide);
   const settled = await settleGrading(sql, userId, c.id);
   const usedForGrading = settled.docId === doc.id;
   return { added, outcome: { status: waiting ? 'waiting' : 'read', role, grading: !!grading && grading.confidence >= APPLY_AT, usedForGrading, work: work.length, added, waiting, message: null } };
