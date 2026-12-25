@@ -11,8 +11,8 @@ button.cal-dh:focus-visible { outline: 2px solid var(--on); outline-offset: -3px
 .v-day .cal-days { grid-template-columns: var(--gut) repeat(7, minmax(0, 1fr)); }
 .v-day .cal-dh[aria-pressed="true"] { background: color-mix(in srgb, var(--on) 16%, transparent); color: var(--on); }
 .v-day .cal-dh[aria-pressed="true"] b { color: var(--on); }
-.v-month .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.v-month .cal-dh { padding: 0 12px 10px; }
+:is(.v-month, .v-two) .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+:is(.v-month, .v-two) .cal-dh { padding: 0 12px 10px; }
 
 .mon { min-width: 0; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(var(--weeks), minmax(0, 1fr)); animation: fade .25s; }
 .mon-d { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 4px 5px; border-bottom: 1px solid var(--soft); cursor: pointer; transition: background .2s; }
@@ -40,7 +40,7 @@ button.cal-dh:focus-visible { outline: 2px solid var(--on); outline-offset: -3px
 
 .phone .cal-bar { flex-wrap: wrap; row-gap: 8px; }
 .phone .cal-views { order: 9; width: 100%; margin: 0 8px 4px 0; }
-.phone .cal-views button { flex: 1; height: 32px; }
+.phone .cal-views button { flex: 1; padding: 0 4px; height: 32px; }
 .v-day.phone .cal-days, .v-month.phone .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .v-day.phone .cal-days > .cal-dh:first-child { display: none; }
 .v-day.phone .cal-dh { justify-content: center; text-align: center; padding: 4px 2px 10px; font-size: 12px; }
@@ -56,5 +56,15 @@ button.cal-dh:focus-visible { outline: 2px solid var(--on); outline-offset: -3px
 .phone .mon-n small { font-size: 10.5px; }
 .mon-dots { display: flex; gap: 3px; }
 .mon-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
-@media (max-width: 1180px) { .cal-views button { padding: 0 9px; } .wide .cal-btn.cal-plan span, .wide .cal-btn.cal-todo span { display: none; } }
+@media (max-width: 1240px) { .cal-views button { padding: 0 9px; } .wide .cal-btn.cal-plan span, .wide .cal-btn.cal-todo span { display: none; } }
+/* Two weeks on a phone: one row a day, with everything on it. */
+.v-two.phone .cal-days { display: none; }
+.v-two.phone .cal-bar { padding-bottom: 10px; }
+.phone .mon.list { display: block; }
+.phone .mon.list .mon-d { position: relative; align-items: stretch; justify-content: center; min-height: 58px; padding: 8px 10px 8px 104px; }
+.mon.list .mon-n { position: absolute; left: 12px; top: 8px; flex-flow: row wrap; width: 84px; gap: 0 6px; align-items: center; text-align: left; }
+.mon.list .mon-n span { width: 32px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.mon.list .mon-n small { flex: 0 0 100%; }
+.mon.list .mon-it { height: 30px; font-size: 14px; }
+.mon.list .mini-check { width: 20px; height: 20px; }
 html[data-look="glass"] .calv .mon { padding-bottom: var(--under); }

@@ -550,6 +550,8 @@ async def main():
       await expect(pg.locator('.cal-col')).to_have_count(1)
       await pg.get_by_label('Next day').click(); await pg.wait_for_timeout(200)
       assert await pg.locator('.cal-dh.today[aria-pressed="true"]').count() == 0
+      await views.get_by_text('2 weeks', exact=True).click()
+      await expect(pg.locator('.mon-d')).to_have_count(14)
       await views.get_by_text('Week', exact=True).click()
       await expect(pg.locator('.cal-col')).to_have_count(7)
     await step('calendar: day, week and month views', calendar_views())
@@ -561,6 +563,10 @@ async def main():
       await expect(link).to_be_visible()
       await mp.goto(BASE + '#/calendar'); await mp.wait_for_timeout(1200)
       assert await mp.locator('.cal-col').count() == 3, 'a phone shows three days'
+      await mp.locator('.cal-views').get_by_text('2 weeks').click()
+      assert await mp.locator('.mon.list .mon-d').count() == 14
+      wide = await mp.evaluate('document.documentElement.scrollWidth'); assert wide == 390, wide
+      await mp.locator('.cal-views').get_by_text('3 days').click(); await mp.wait_for_timeout(300)
       inner = await mp.evaluate("getComputedStyle(document.querySelector('.cal-scroll')).overflowY")
       assert inner == 'visible', 'calendar should scroll with the page, got ' + inner
       await m.close()

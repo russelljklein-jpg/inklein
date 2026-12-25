@@ -41,9 +41,9 @@ function lanes(bs: Block[]) {
 type Tool = 'spread' | 'times' | null;
 type NewAt = { start: number; end?: number; aid?: string; edit?: Session; kind?: 'study' | 'event' };
 
-type View = 'day' | 'week' | 'month';
+type View = 'day' | 'week' | 'two' | 'month';
 const VIEW_KEY = 'inklein.calView';
-const readView = (): View => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'day' || v === 'month' ? v : 'week'; } catch { return 'week'; } };
+const readView = (): View => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'day' || v === 'two' || v === 'month' ? v : 'week'; } catch { return 'week'; } };
 
 const looked = new Set<string>();
 /** Syncing keeps the week behind and five weeks ahead. Going past that reads those dates from Google Calendar, once each. */
@@ -72,9 +72,10 @@ export function CalendarView() {
   const [view, setViewState] = useState<View>(readView);
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage may be off */ } };
   const openDay = (d: string) => { setView('day'); setQuery({ week: null, day: d === t ? null : d }); };
+  const inMonth = view === 'month', grid = inMonth || view === 'two';
   const [tool, setToolState] = useState<Tool>(null);
-  // Both tools show what they'd change on the days themselves, which a month has no room for.
-  const setTool = (x: Tool) => { if (x && view === 'month') setView('week'); setToolState(x); };
+  // Both tools show what they'd change on the days themselves, which only the day and week have room for.
+  const setTool = (x: Tool) => { if (x && grid) setView('week'); setToolState(x); };
   const [newAt, setNewAt] = useState<NewAt | null>(null);
   const cal = calendarConn.value;
   const z = tz.value;
@@ -88,17 +89,16 @@ export function CalendarView() {
   const setList = (on: boolean) => { setListState(on); if (wide) try { localStorage.setItem(LIST_KEY, on ? '1' : '0'); } catch { /* storage may be off */ } };
   const [doneOpen, setDoneOpen] = useState(false);
 
-  const inMonth = view === 'month';
-  const shown = inMonth ? monthDays(day) : view === 'day' ? [day] : wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
+  const shown = inMonth ? monthDays(day) : view === 'two' ? Array.from({ length: 14 }, (_, i) => addDays(start, i)) : view === 'day' ? [day] : wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
   useGoogleDates(shown[0], shown[shown.length - 1]);
-  const go = (dir: 1 | -1) => { const to = inMonth ? addMonths(day, dir) : addDays(view === 'week' && wide ? start : day, dir * (view === 'day' ? 1 : wide ? 7 : 3)); setQuery({ week: weekStart(to), day: to }); };
-  const step = view === 'week' ? null : view;
+  const go = (dir: 1 | -1) => { const to = inMonth ? addMonths(day, dir) : addDays(view === 'two' || (view === 'week' && wide) ? start : day, dir * (view === 'day' ? 1 : view === 'two' ? 14 : wide ? 7 : 3)); setQuery({ week: weekStart(to), day: to }); };
+  const step = view === 'week' ? null : view === 'two' ? '2 weeks' : view;
   const month = (d: string, how: 'long' | 'short') => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: how, timeZone: 'UTC' });
   const last = inMonth ? day : shown[shown.length - 1], split = !inMonth && month(shown[0], 'long') !== month(last, 'long');
   const heading = split ? `${month(shown[0], 'short')} – ${month(last, 'short')}` : month(last, wide ? 'long' : 'short');
   const ph = photoFor('calendar');
 
-  const span = inMonth ? shown.filter(d => d.slice(0, 7) === day.slice(0, 7)) : days, during = inMonth ? 'this month' : 'this week';
+  const span = inMonth ? shown.filter(d => d.slice(0, 7) === day.slice(0, 7)) : view === 'two' ? shown : days, during = inMonth ? 'this month' : view === 'two' ? 'in these 2 weeks' : 'this week';
   const week = live.filter(a => span.includes(dueDayOf(a) ?? '')).sort((x, y) => (dueMsOf(x) ?? 0) - (dueMsOf(y) ?? 0));
   const finished = week.filter(a => a.status === 'done'), left = week.length - finished.length;
   const toolBody = tool === 'spread' ? <Spread days={days} /> : tool === 'times' ? <FindTimes /> : null;
@@ -129,14 +129,14 @@ export function CalendarView() {
           {!(inMonth ? day.slice(0, 7) === t.slice(0, 7) : shown.includes(t)) && <button class="cal-btn" onClick={() => setQuery({ week: null, day: null })}>Today</button>}
           <span class="grow" />
           <div class="cal-views" role="group" aria-label="View">
-            {([['day', 'Day'], ['week', wide ? 'Week' : '3 days'], ['month', 'Month']] as const).map(([v, label]) => <button key={v} aria-pressed={view === v} onClick={() => { if (tool && v === 'month') setToolState(null); setView(v); }}>{label}</button>)}
+            {([['day', 'Day'], ['week', wide ? 'Week' : '3 days'], ['two', '2 weeks'], ['month', 'Month']] as const).map(([v, label]) => <button key={v} aria-pressed={view === v} onClick={() => { if (tool && (v === 'month' || v === 'two')) setToolState(null); setView(v); }}>{label}</button>)}
           </div>
           <button class={'cal-btn cal-todo' + (list && !tool ? ' on' : '')} aria-pressed={list} aria-label={`To-do list, ${left} left ${during}`} onClick={() => { if (tool) { setTool(null); setList(true); } else setList(!list); }}><Icon name="list" /><span>To-do</span><i>{left}</i></button>
           <button class="cal-btn cal-plan" aria-label="Plan" onClick={plan}><Icon name="sparkle" /><span>Plan</span></button>
           <button class="cal-btn cal-new" aria-label="New" onClick={add}><Icon name="plus" /></button>
         </div>
         <div class="cal-days">
-          {inMonth ? shown.slice(0, 7).map(d => <div key={d} class="cal-dh"><span>{weekdayShort(d)}</span></div>) : <>
+          {grid ? shown.slice(0, 7).map(d => <div key={d} class="cal-dh"><span>{weekdayShort(d)}</span></div>) : <>
             <div class="cal-dh" />
             {(view === 'day' ? days : shown).map(d => <button key={d} class={'cal-dh' + (d === t ? ' today' : d < t ? ' past' : '')} aria-label={dayLabel(d, t, { long: true })} aria-pressed={view === 'day' ? d === day : undefined} onClick={() => openDay(d)}><span>{weekdayShort(d)}</span><b>{+d.slice(8)}</b>{cycle[d] && <small class="cal-day-n">Day {cycle[d]}</small>}</button>)}
           </>}
@@ -144,7 +144,7 @@ export function CalendarView() {
       </header>
       {(!cal || cal.status === 'disconnected') && <div class="cal-connect"><Callout>See your other plans here too. <button class="link" onClick={() => connectGoogle('calendar', '/calendar')}>Connect Google Calendar</button></Callout></div>}
       <div class="cal-body">
-        {inMonth ? <MonthGrid days={shown} month={day.slice(0, 7)} wide={wide} blocks={blocksFor} onDay={openDay} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} onGoogle={googleMenu} />
+        {grid ? <MonthGrid days={shown} month={inMonth ? day.slice(0, 7) : null} wide={wide} blocks={blocksFor} onDay={openDay} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} onGoogle={googleMenu} />
           : <WeekGrid hour={wide ? 52 : 56} days={shown} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} />}
         {!wide && list && <div class="cal-away" onClick={() => setList(false)} />}
         <aside class="cal-side" aria-label={tool && wide ? toolTitle : 'To-do list'} {...{ inert: !railOpen }}>
@@ -159,7 +159,7 @@ export function CalendarView() {
                 <p class="cal-sub">{finished.length} of {week.length} done {during}</p></> : <p class="cal-sub">Nothing is due {during}.</p>}
               {span.map(d => {
                 const due = week.filter(a => dueDayOf(a) === d && a.status !== 'done');
-                return due.length > 0 && <section key={d}><h3>{d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : inMonth ? dayLabel(d, t) : weekdayLong(d)}</h3>{due.map(a => <DueChip key={a.id} a={a} />)}</section>;
+                return due.length > 0 && <section key={d}><h3>{d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : grid ? dayLabel(d, t) : weekdayLong(d)}</h3>{due.map(a => <DueChip key={a.id} a={a} />)}</section>;
               })}
               {finished.length > 0 && <section>
                 <button class="cal-done-n" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}><Icon name="check" />{finished.length} done<Icon name={doneOpen ? 'up' : 'down'} /></button>
