@@ -56,6 +56,10 @@ def klass(pg):
     pg.locator('.class-row').nth(0).click(); pg.wait_for_timeout(2500)
     return pg.locator('.grade-hero')
 
+def fix(pg):
+    klass(pg); pg.get_by_role('button', name='Fix a grade').click(); pg.wait_for_timeout(700)
+    return pg.locator('.modal').last
+
 def whatif(pg):
     klass(pg); w = pg.locator('.whatif .card')
     r = w.locator('input[type=range]')
@@ -72,7 +76,7 @@ def looks(pg):
     at(pg, '/settings/look')
     return pg.locator('.theme-cards')
 
-SHOTS = {f.__name__: f for f in (setup, today, spread, week, repeat, klass, whatif, gpa, looks)}
+SHOTS = {f.__name__: f for f in (setup, today, spread, week, repeat, klass, fix, whatif, gpa, looks)}
 
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
@@ -83,7 +87,7 @@ if __name__ == '__main__':
             pg.set_default_timeout(8000)
             png = SHOTS[name](pg).screenshot()
             im = Image.open(io.BytesIO(png)).convert('RGB')
-            if name in ('today', 'spread', 'repeat', 'gpa'): im = im.crop((0, 6, im.width, im.height))   # a sliver of what's behind it
+            if name in ('today', 'spread', 'repeat', 'gpa', 'fix'): im = im.crop((0, 6, im.width, im.height))   # a sliver of what's behind it
             if name == 'spread': im = im.crop((0, 0, im.width, 780))   # the chart and the first suggestion
             if im.width > 1400: im = im.resize((1400, round(im.height * 1400 / im.width)), Image.LANCZOS)
             im.save(OUT / f'{name}.webp', quality=82)
