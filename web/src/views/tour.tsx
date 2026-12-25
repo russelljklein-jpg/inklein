@@ -40,7 +40,7 @@ const TOURS: Partial<Record<TourKey, Step[]>> = {
   ],
   grades: [
     { sel: '.class-row', title: 'Every class\'s grade', text: 'Worked out the way your teacher grades it: weighted categories, points, or a department\'s standards. Inklein sets each class up by itself from Classroom and the course expectations.' },
-    { sel: '.gpa', title: 'Your GPA', text: 'From these grades, for this year and all of high school.' },
+    { sel: '.gpa', title: 'Your GPA', text: "This year's, from these grades. Add your past years to see all of high school." },
   ],
   class: [
     { sel: '.grade-hero', title: 'The grade', text: 'Your grade in this class right now, for the current quarter or semester when the class has them.' },
