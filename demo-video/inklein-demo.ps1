@@ -217,7 +217,8 @@ function Reveal($s, $r) {
     $y = $r.Y + [Math]::Min($r.H, 200) / 2
     if ($y -gt ($w.T + 190) -and $y -lt ($w.B - 150)) { break }
     $by = [Math]::Max(-700, [Math]::Min(700, $y - ($w.T + $h * 0.45)))
-    if ($i -eq 0) { [Demo]::Move($w.L + ($w.R - $w.L) * 0.5, $w.T + $h * 0.55) }
+    # Scroll with the pointer over the same column as the thing, so a side panel scrolls instead of the page behind it.
+    if ($i -eq 0) { [Demo]::Move([Math]::Max($w.L + 60, [Math]::Min($w.R - 60, $r.X + $r.W / 2)), $w.T + $h * 0.55) }
     [Demo]::Scroll($by)
     $q = Settle $s $r
     if ([Math]::Abs($q.Y - $r.Y) -lt 3) { $r = $q; break }
@@ -256,7 +257,15 @@ function Run($s) {
     'click' {
       $r = Await $s
       if (-not $r -and $s.else) { $s = $s.else; $r = Pick $s }
-      if ($r) { Go (Reveal $s $r); [Demo]::Click(); [Demo]::Wait(350 / [Demo]::Speed) }
+      if ($r) {
+        $r = Reveal $s $r; $w = [Demo]::Rect($script:win)
+        # Never click outside the Chrome window (the taskbar, another program).
+        if ($r.Y + [Math]::Min($r.H, 200) / 2 -gt $w.B - 4 -or $r.Y -lt $w.T) {
+          if ($Auto) { throw "Off screen: $($s.name)" }
+          [System.Media.SystemSounds]::Exclamation.Play(); Note "Couldn't reach: $($s.name)"; return
+        }
+        Go $r; [Demo]::Click(); [Demo]::Wait(350 / [Demo]::Speed)
+      }
     }
     'scroll' { $w = [Demo]::Rect($script:win); [Demo]::Move($w.L + ($w.R - $w.L) * 0.45, $w.T + ($w.B - $w.T) * 0.55); [Demo]::Scroll([double]$s.amount) }
     'type' { [Demo]::Type($s.text, 45) }
