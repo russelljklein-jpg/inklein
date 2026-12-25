@@ -7,7 +7,7 @@ import type { Assignment, CalEvent, CalendarRow, Category, Change, ClassMeeting,
 export let backend: Backend;
 export function setBackend(b: Backend) { backend = counting(b); }
 
-// Changes on their way to the server, and how many there have been. A load that overlaps one may not have seen it.
+// Changes on their way to the server, and a count of their starts and ends. A load that overlaps one may not have seen it.
 let writing = 0, writes = 0, settled: (() => void)[] = [];
 const WRITES = ['insert', 'insertMany', 'update', 'updateMany', 'remove', 'removeMany', 'removeWhere'] as const;
 function counting(b: Backend): Backend {
@@ -17,7 +17,7 @@ function counting(b: Backend): Backend {
     (out as unknown as Record<string, unknown>)[k] = async (...a: unknown[]) => {
       writing++; writes++;
       try { return await run(...a); }
-      finally { if (!--writing) { settled.forEach(f => f()); settled = []; } }
+      finally { writes++; if (!--writing) { settled.forEach(f => f()); settled = []; } }
     };
   }
   return out;
@@ -29,7 +29,7 @@ async function loadCurrent(): Promise<Snapshot> {
   for (let tries = 0; ; tries++) {
     await quiet();
     const before = writes, s = await backend.load();
-    if (writes === before || tries === 3) return s;
+    if ((writes === before && !writing) || tries === 3) return s;
   }
 }
 
