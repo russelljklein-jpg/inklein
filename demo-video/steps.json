@@ -104,11 +104,12 @@
     },
     {
      "op": "say",
-     "text": "It links to the privacy policy and states that Inklein follows Google's Limited Use rules."
+     "text": "It also links to the privacy policy, which lists every Google permission Inklein uses."
     },
     {
      "op": "point",
-     "name": "Limited Use requirements",
+     "name": "^Privacy Policy$",
+     "role": "link",
      "optional": true,
      "timeout": 4
     },
@@ -727,6 +728,14 @@
     {
      "op": "pause",
      "ms": 900
+    },
+    {
+     "op": "say",
+     "text": "Some teachers write their grading weights only in a document like this one. Without reading it, Inklein can't work out the student's real grade."
+    },
+    {
+     "op": "pause",
+     "ms": 1500
     }
    ]
   },
@@ -807,6 +816,14 @@
     {
      "op": "point",
      "name": "Read chapter 4"
+    },
+    {
+     "op": "pause",
+     "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "Some teachers list homework only in a file like this, so it never shows up as a Classroom assignment. They also change these files during the term, so Inklein checks them again in the background and updates the dates."
     },
     {
      "op": "pause",
@@ -932,7 +949,15 @@
     },
     {
      "op": "pause",
-     "ms": 4000
+     "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "Teachers add scores to a gradebook like this all term, so Inklein keeps checking it for new ones."
+    },
+    {
+     "op": "pause",
+     "ms": 3500
     },
     {
      "op": "scroll",
@@ -986,7 +1011,15 @@
     },
     {
      "op": "pause",
-     "ms": 4500
+     "ms": 3000
+    },
+    {
+     "op": "say",
+     "text": "It does the same for new Docs, Sheets and Slides in every class, all year."
+    },
+    {
+     "op": "pause",
+     "ms": 3500
     },
     {
      "op": "scroll",
@@ -1053,7 +1086,11 @@
     },
     {
      "op": "say",
-     "text": "It stays unread until the student notices it, opens Google's file picker and selects it. A student who doesn't know a homework file was posted can't pick it, so they would miss the assignment."
+     "text": "It stays unread until the student notices it, opens Google's file picker and selects it. A student who doesn't know a homework file was posted can't pick it, so they could miss the assignment."
+    },
+    {
+     "op": "say",
+     "text": "And the student would have to do this for every new file, in every class, all year."
     },
     {
      "op": "click",
@@ -1098,11 +1135,19 @@
     },
     {
      "op": "say",
-     "text": "Inklein still uses the picker for PDF and Word files, so it asks for no wider access than it needs. It never lists or searches the student's Drive, it opens only files attached in their classes, and it never changes a file."
+     "text": "Inklein still uses the picker for PDF and Word files, so it asks for no wider access than it needs. It never lists or searches the student's Drive, it opens only files attached in their classes or chosen by the student, and it never changes a file."
     },
     {
      "op": "pause",
      "ms": 2500
+    },
+    {
+     "op": "say",
+     "text": "That is why Inklein needs the Docs, Sheets and Slides permissions. Each one is read-only and covers one kind of file. Together, they let Inklein read new class files without the student having to find and pick them first."
+    },
+    {
+     "op": "pause",
+     "ms": 3500
     },
     {
      "op": "click",
@@ -2063,7 +2108,7 @@
     },
     {
      "op": "say",
-     "text": "Students can download everything Inklein stores about them, or delete their account. Deleting removes all their data and revokes Inklein's Google access."
+     "text": "Students can download everything Inklein stores about them, or delete their account. Deleting removes their account and everything in it, and revokes Inklein's Google access."
     },
     {
      "op": "scrollto",

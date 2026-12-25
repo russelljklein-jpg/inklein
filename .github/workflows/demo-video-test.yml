@@ -8,8 +8,8 @@ concurrency: { group: demo-video-test, cancel-in-progress: true }
 jobs:
   practice:
     runs-on: windows-latest
-    timeout-minutes: 6
-    strategy: { fail-fast: false, matrix: { part: ['1 6','1 3','2 3'] } }
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { part: ['1 6','13 14','14 16','17 20','21 23'] } }
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
