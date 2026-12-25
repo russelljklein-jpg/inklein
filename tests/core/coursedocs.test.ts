@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineGrading, deptSystemOf, uncountedKinds, gradingSig, localPeriods, mentionsPeriodWeights, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, workKey,
+import { combineGrading, deptSystemOf, uncountedKinds, gradingSig, localPeriods, mentionsPeriodWeights, localGrading, localWork, normalizeGrading, normalizePeriods, normalizeWork, pickGrading, planWork, rankTitle, signals, unitOfTitle, withListedWork, workKey,
   type ExistingWork, type Grading } from '../../supabase/functions/_shared/core/coursedocs';
 
 const fixture = (n: string) => readFileSync(new URL(`../server/fixtures/${n}`, import.meta.url), 'utf8');
@@ -217,4 +217,21 @@ describe('semesters written with roman numerals', () => {
     expect(normalizePeriods([{ name: 'Semester I', weight: 45 }, { name: 'Semester II', weight: 55 }])?.map(n => n.weight)).toEqual([45, 55]);
   });
   it('leaves the word "I" alone', () => { expect(localPeriods('Each semester I expect 50% effort, and next semester i expect 50%.')).toBeNull(); });
+});
+
+describe('the work a document lists under each category', () => {
+  const cat = (name: string, weight: number) => ({ name, weight, multiplier: null, dropLowest: 0, extraCredit: false, terms: [] as string[] });
+  it('goes into that category\'s words (AT NYC: "Formative Assessments: almost all memos after field trips")', () => {
+    const text = readFileSync(new URL('../server/fixtures/at-nyc-course-expectations.txt', import.meta.url), 'utf8');
+    const [e, f, s] = withListedWork(text, localGrading(text)!.categories);
+    expect(f.terms).toEqual(expect.arrayContaining(['formative', 'memo', 'reflection', 'presentation']));
+    expect(e.terms).not.toContain('memo');
+    expect(s.terms).not.toContain('memo');
+    expect(f.terms).not.toContain('discussion');   // listed under two levels: decides nothing
+  });
+  it('a kind that is another category, is ruled out, or can\'t be placed changes nothing', () => {
+    const cs = [cat('Tests', 60), cat('Quizzes', 40)];
+    expect(withListedWork('Tests 60%: like the quizzes, but longer. Essays are not included.\nQuizzes 40%: weekly', cs)).toEqual(cs);
+    expect(withListedWork('Nothing about the breakdown: memos', cs)).toEqual(cs);
+  });
 });
