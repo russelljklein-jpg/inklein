@@ -342,3 +342,14 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 @keyframes hs-final { 0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(calc(var(--s) * 1.08)); }
   12% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(var(--s)); } 35% { transform: translate(var(--dx), var(--dy)) scale(var(--s)); } 100% { opacity: 1; transform: none; } }
 @keyframes hs-handoff { to { opacity: 0; } }
+
+/* Before the opening (views/landing.tsx Gate): the slam's black, so the tap flows straight into it. */
+.lp-gate { position: fixed; inset: 0; z-index: 210; background: #0e0306; display: grid; place-content: center; justify-items: center; gap: clamp(18px, 3vh, 28px); color: #fff; outline: none; }
+.lp-gate.on { cursor: pointer; }
+.lp-gate-word { height: clamp(44px, 9vmin, 84px); width: auto; fill: currentColor; animation: lp-gate-in .8s cubic-bezier(.2, .8, .2, 1) both; }
+.lp-gate-word .ik-cap { fill: currentColor; opacity: 1; }
+.lp-gate-cta { font: 700 13px/1 var(--font-body, system-ui); letter-spacing: .28em; text-transform: uppercase; color: rgba(255, 255, 255, .7);
+  animation: lp-gate-in .8s cubic-bezier(.2, .8, .2, 1) .25s both, lp-gate-breathe 2.4s ease-in-out 1.2s infinite; }
+.lp-gate:focus-visible .lp-gate-cta { color: #fff; text-decoration: underline; text-underline-offset: 6px; }
+@keyframes lp-gate-in { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
+@keyframes lp-gate-breathe { 50% { opacity: .45; } }

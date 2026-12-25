@@ -28,33 +28,70 @@ export function cues(kindAndSound: string): Cue[] {
   ];
 }
 
-/** Plays the opening's sound if the browser allows it, and otherwise stays silent. The files load while the
-    opening starts, so a cue whose moment has already passed by then is skipped rather than played late. */
-export function playIntroSound(kindAndSound: string) {
-  try {
-    const AC = window.AudioContext || (window as any).webkitAudioContext; if (!AC) return;
-    const started = performance.now();
-    const ctx: AudioContext = new AC();
-    const list = cues(kindAndSound);
-    const files = [...new Set(list.map(c => c[0]))];
-    const load = Promise.all(files.map(f => fetch(`/media/sounds/${f}.mp3`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)).then(buf => [f, buf] as const)));
-    const ready = ctx.state === 'running' ? Promise.resolve() : Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 150))]);
-    Promise.all([load, ready]).then(([bufs]) => {
-      if (ctx.state !== 'running') { ctx.close(); return; }
-      const map = new Map(bufs);
-      const out = ctx.createGain(); out.gain.value = 1.6; out.connect(ctx.destination);
-      const now = ctx.currentTime, elapsed = (performance.now() - started) / 1000;
-      for (const [f, at, g] of list) {
-        const start = at - SYNC[f] - elapsed;
-        if (start < -.03) continue;
-        const src = ctx.createBufferSource(); src.buffer = map.get(f)!;
-        const gain = ctx.createGain(); gain.gain.value = g;
-        src.connect(gain).connect(out); src.start(now + Math.max(0, start));
-      }
-      setTimeout(() => ctx.close(), 7000);
-    }, () => ctx.close());
-  } catch { /* no sound is fine */ }
+/**
+ * The opening's sound. Browsers only let a page play sound once the visitor has interacted with it (some sites they
+ * know get a pass), so the home page asks `canAutoplay()`: if yes it plays straight away, and if not it shows a
+ * "tap to enter" screen whose tap calls `unlock()` first. The files start downloading as soon as this is created,
+ * and `ready()` waits (briefly) until they're decoded, so the opening starts in step with its sound.
+ * On iPhone, Safari also mutes web audio when the ring switch is on silent; asking for a "playback" audio session
+ * (Safari 17+) lets it play like a video would.
+ */
+export function createIntroSound(kindAndSound: string) {
+  const list = cues(kindAndSound);
+  const files = [...new Set(list.map(c => c[0]))];
+  const raw = Promise.all(files.map(f => fetch(`/media/sounds/${f}.mp3`).then(r => r.arrayBuffer()).then(b => [f, b] as const)));
+  const AC: typeof AudioContext | undefined = typeof window !== 'undefined' ? (window.AudioContext || (window as any).webkitAudioContext) : undefined;
+  let ctx: AudioContext | null = null, bufs: Map<string, AudioBuffer> | null = null, decoding: Promise<void> | null = null;
+  const context = () => {
+    if (!ctx && AC) {
+      try { const as = (navigator as any).audioSession; if (as) as.type = 'playback'; } catch { /* older browsers */ }
+      ctx = new AC();
+    }
+    return ctx;
+  };
+  const decode = () => decoding ??= raw.then(async list2 => {
+    const c = context(); if (!c) return;
+    // decodeAudioData detaches its buffer, so decode copies (raw may be decoded again by a later context)
+    bufs = new Map(await Promise.all(list2.map(async ([f, b]) => [f, await c.decodeAudioData(b.slice(0))] as const)));
+  }).catch(() => { /* no sound is fine */ });
+  return {
+    /** True when the browser will play sound now, without a tap. */
+    canAutoplay(): boolean {
+      try {
+        const policy = (navigator as any).getAutoplayPolicy?.('audiocontext');
+        if (policy) return policy === 'allowed';
+        return context()?.state === 'running';
+      } catch { return false; }
+    },
+    /** Call inside a tap or key handler: unlocks audio for this page. */
+    unlock() {
+      const c = context(); if (!c) return;
+      c.resume().catch(() => {});
+      try { const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, 22050); s.connect(c.destination); s.start(0); } catch { /* fine */ }
+    },
+    /** Resolves when the sounds are decoded, or after `maxMs`, whichever is first. */
+    ready(maxMs = 900): Promise<void> {
+      return Promise.race([decode(), new Promise<void>(r => setTimeout(r, maxMs))]);
+    },
+    /** Plays every cue from now. Anything not loaded yet is left out rather than played late. */
+    play() {
+      const c = ctx; if (!c || c.state === 'closed') return;
+      const go = () => {
+        if (c.state !== 'running' || !bufs) return;
+        const out = c.createGain(); out.gain.value = 1.6; out.connect(c.destination);
+        const now = c.currentTime + .03;
+        for (const [f, at, g] of list) {
+          const buf = bufs.get(f); if (!buf) continue;
+          const src = c.createBufferSource(); src.buffer = buf;
+          const gain = c.createGain(); gain.gain.value = g;
+          src.connect(gain).connect(out); src.start(now + Math.max(0, at - SYNC[f]));
+        }
+      };
+      if (c.state === 'running') go(); else c.resume().then(go, () => {});
+    },
+  };
 }
+export type IntroSound = ReturnType<typeof createIntroSound>;
 
 /** For rendering previews offline: each cue's file and start time in seconds. */
 export function timeline(kindAndSound: string) {
