@@ -18,11 +18,11 @@ export interface LookPrefs {
   size?: 'look' | 'small';
   /** 'pages' = a different photo per page; a built-in photo id; 'user:<id>' = one the student added (synced); 'mine' = an older device-only photo; 'none'. */
   photo: string;
-  /** 'deep' = the photo runs up behind the top bar in a dark shade of the accent; 'bright' = the look's own header. null = the look's usual one. */
+  /** 'deep' = the photo runs up behind the top bar in a dark shade of the accent; 'bright' = the look's own header. null = bright, the default. */
   header?: 'deep' | 'bright' | null;
 }
 export const DEFAULT_LOOK: LookPrefs = { theme: 'bold', mode: 'auto', accent: null, font: 'theme', density: 'regular', radius: null, photo: 'pages', header: null };
-export const headerOf = (p: LookPrefs): 'deep' | 'bright' => p.header ?? (p.theme === 'bold' ? 'deep' : 'bright');
+export const headerOf = (p: LookPrefs): 'deep' | 'bright' => p.header ?? 'bright';
 
 export const THEMES: Record<LookName, { name: string; blurb: string; accent: string }> = {
   bold: { name: 'Bold', blurb: 'Big condensed type and solid color blocks.', accent: '#9e1631' },
