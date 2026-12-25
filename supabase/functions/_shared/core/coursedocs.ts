@@ -663,7 +663,7 @@ export function schoolYearOf(title: string, text: string | null): number | null 
   return null;
 }
 
-export const cleanTitle = (t: string) => t.replace(/\s+(?:is\s+)?due\b.*$/i, '').replace(/^\s*(?:due|hw|homework)\s*[:\-–—]\s*/i, '').replace(/\s+/g, ' ').replace(/^[\s\-–—:;,.|•*]+|[\s\-–—:;,|•*]+$/g, '').trim();
+export const cleanTitle = (t: string) => t.replace(/\s+(?:(?:is|are|will be)\s+(?:all\s+)?)?due\b.*$/i, '').replace(/\s+(?:by|on|before)\s*(?=\()/i, ' ').replace(/^\s*(?:due|hw|homework)\s*[:\-–—]\s*/i, '').replace(/\s+/g, ' ').replace(/^[\s\-–—:;,.|•*]+|[\s\-–—:;,|•*]+$/g, '').trim();
 
 /** Check and tidy the work half of an AI answer. Events (trips, speakers) are left out. */
 export function normalizeWork(raw: unknown, today: string, yearStart?: number | null): DocWork[] {
@@ -693,6 +693,14 @@ export const HW_HEAD = /home ?work|\bhw\b|assignment|due|to do|to-do|task|tonigh
 export const NEXT_CLASS_HEAD = /next class|due next|for next|assigned/;
 export const NOTHING = /^(?:-+|—|none|n\/a|no (?:homework|hw|class|school)|tbd|tba|x)$/i;
 const UNIT_LINE = /^\s*((?:unit|module|chapter|topic|part)\s+(?:\d{1,2}|[ivx]{1,4}|[a-z])\b[^\n]{0,70})$/i;
+
+/** "Pollan, Michael. The Omnivore's Dilemma…": a line that starts as a citation. */
+const CITATION = /^\s*[A-Z][\p{L}'’-]+,\s+(?:[A-Z][\p{L}.'’-]*\s?){1,3}(?:,? (?:and|&) [^.]{3,40})?\.\s*[“"‘'A-Z]/u;
+/** A date written with a year from well before now ("June 15, 1917", "Feb. 19, 2002"). */
+function isLongAgo(line: string, x: { at: number; len: number; y: number | null }, today: string): boolean {
+  const year = x.y ?? Number((/\/(1\d{3})$/.exec(line.slice(x.at, x.at + x.len)) ?? /^,\s*(1\d{3})\b/.exec(line.slice(x.at + x.len)))?.[1] ?? NaN);
+  return year < Number(today.slice(0, 4)) - 3;
+}
 
 /** Every date in a piece of text, as month/day/year numbers. */
 export function datesIn(s: string): { m: number; d: number; y: number | null; at: number; len: number }[] {
@@ -797,13 +805,15 @@ export function localWork(text: string, today: string, yearStart?: number | null
     const words = line.match(WORK_WORDS) ?? [];
     if (!words.length) continue;   // "Tuesday, 9/22 Tenement Museum": an event, nothing to do
     if (ds.length > 2) continue;   // a date range or a list of class days, not one piece of work
+    if (CITATION.test(line)) continue;   // a source in a reading list, dated when it was published
+    if (ds.some(x => isLongAgo(line, x, today))) continue;   // "On June 15, 1917, …": history, not a deadline
     // With two dates, the one after "due" is the due date ("Assigned 10/1, due 10/8").
     const dueAt = /\bdue\b/i.exec(line)?.index ?? -1;
     const pick = ds.length === 2 && dueAt >= 0 ? (ds.find(x => x.at > dueAt) ?? ds[1]) : ds[0];
     if (ds.length === 2 && dueAt < 0) continue;
     let rest = line;
     for (const x of [...ds].sort((a, b) => b.at - a.at)) rest = rest.slice(0, x.at) + ' ' + rest.slice(x.at + x.len);
-    rest = rest.replace(/\b(?:assigned|due|by|on|before)\b\s*$/i, '').replace(/^\s*(?:assigned|due)\b/i, '')
+    rest = rest.replace(/\b(?:(?:(?:is|are|will be)\s+(?:all\s+)?)?due|assigned|by|on|before)\b\s*$/i, '').replace(/^\s*(?:assigned|due)\b/i, '')
       .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, '').replace(/\(\s*\)/g, '').replace(/\t/g, ' ');
     const { title, note } = titleAndNote(rest);
     push(title, note, pick.m, pick.d, pick.y, line);
@@ -867,6 +877,8 @@ export const workKey = (fileId: string, w: Pick<DocWork, 'title'>) => `${fileId}
 
 /** A title that is really a whole spreadsheet row ('2,Tues, ,Chapel presentation,,"Work Period'), from before sheets were read by column. */
 export const isRawRow = (title: string) => /,\s*,|,"\S|^\d{1,3},(?:\d,)?[A-Za-z]/.test(title);
+/** Titles earlier readers made that never were work: raw rows, citations, and history with its date cut out ("On , 1917, lawmakers…"). */
+const neverWork = (title: string) => isRawRow(title) || CITATION.test(title) || /\s,\s*1[4-9]\d\d\b/.test(title);
 
 export interface ExistingWork {
   id: string; sourceId: string; title: string; due: string | null; time: string | null; note: string | null; unit: string | null;
@@ -885,7 +897,7 @@ export interface WorkPlan {
  * to Classroom, work another document already added is left alone, past work isn't added, and a student's own
  * edits are kept. Upcoming work that vanished from the document is retired (kept, marked), unless this read
  * found far fewer items than the last one, which is likelier a misread than a teacher deleting half the list
- * (`sure`: the document was read by its columns, so a short list is a real one). Raw spreadsheet rows always go.
+ * (`sure`: the document was read by its columns, so a short list is a real one). Titles that never were work always go.
  */
 export function planWork(fileId: string, found: DocWork[], existing: ExistingWork[], classroom: { title: string; due: string | null }[], today: string, lastCount: number, sure = false): WorkPlan {
   const plan: WorkPlan = { create: [], update: [], retire: [], skipped: [] };
@@ -922,7 +934,7 @@ export function planWork(fileId: string, found: DocWork[], existing: ExistingWor
   const whole = sure || found.length >= Math.ceil(lastCount / 2);
   for (const m of mine) {
     if (used.has(m.id) || m.removed) continue;
-    if ((!m.edited && isRawRow(m.title)) || (whole && m.due && m.due >= today)) plan.retire.push({ id: m.id, title: m.title });
+    if ((!m.edited && neverWork(m.title)) || (whole && m.due && m.due >= today)) plan.retire.push({ id: m.id, title: m.title });
   }
   return plan;
 }

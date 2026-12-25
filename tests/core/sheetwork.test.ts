@@ -51,6 +51,10 @@ describe('rows added as work before', () => {
     expect(planWork('f', [], had, [], today, 40).retire.map(r => r.id)).toEqual(['a', 'b']);
     expect(planWork('f', [], had, [], today, 40, true).retire.map(r => r.id)).toEqual(['a', 'b', 'c', 'd']);
   });
+  it('so do citations and history sentences', () => {
+    const had = [ex('a', 'Author, Sam. A Natural History of Meals. New York', '2027-03-13'), ex('b', 'On , 1917, lawmakers passed the Espionage Act', '2027-06-15'), ex('c', 'Essay: Treaty of Paris, 1783', '2027-01-20')];
+    expect(planWork('f', [], had, [], today, 9).retire.map(r => r.id)).toEqual(['a', 'b']);
+  });
   it('are told apart from ordinary titles', () => {
     for (const t of ['Read pp. 1, 2, and 3', '1,000 word essay', 'Essay: "Beloved," part 2']) expect(isRawRow(t), t).toBe(false);
   });
