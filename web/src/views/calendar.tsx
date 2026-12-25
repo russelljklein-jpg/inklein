@@ -5,17 +5,19 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addSession, connectGoogle, moveSession, planFor, pushPlanToCalendar, removeSession, setDone, updateSession } from '../data/actions';
-import { assignments, backend, events, now, sessions, tz } from '../data/store';
+import { assignments, events, now, sessions, toast, tz } from '../data/store';
 import type { Assignment, CalEvent, RecurrenceRule, Session } from '../data/types';
 import { calendarConn, courseColor, courseShort, courseById, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
 import { addDays, clock, dayLabel, localDate, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
 import { weekDays, weekStart, zonedTime, localMinutes } from '@core/dates';
 import type { Suggestion } from '@core/plan';
+import { dayLabelOf, schoolYearEnd } from '@core/schooldays';
 import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
 import { Callout, Modal, Panel, Seg, openMenu } from '../ui/kit';
 import { route, setQuery } from '../ui/router';
 import { openAssignment } from './assignment';
+import { CycleDays, addSeries, followSchoolDays, removeSeries, ruleDates, schoolDays, type Repeat } from './repeat';
 import { FindTimes, Spread, acceptSuggestion, skipSuggestion, spreadPreview, suggestions } from './planning';
 
 const H0 = 6, H1 = 24;
@@ -49,6 +51,8 @@ export function CalendarView() {
   const z = tz.value;
   const defaultStart = () => +zonedTime(day, Math.max(16 * 60, day === t ? Math.ceil(localMinutes(now.value, z) / 30) * 30 : 16 * 60), z);
   const live = liveAssignments.value;
+  const cycle = schoolDays.value?.days ?? {};
+  useEffect(() => { followSchoolDays(); }, [schoolDays.value]);
 
   const nav = (
     <div class="cal-nav">
@@ -95,7 +99,7 @@ export function CalendarView() {
                   <span class="wd">{weekdayShort(d)[0]}</span><span class="dn">{+d.slice(8)}</span><span class="dots">{cols.map(c => <i key={c} style={{ '--c': c }} />)}</span></button>;
               })}
             </div>
-            <div class="dayhead" style={{ '--i': 1 }}><h2>{day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : weekdayLong(day)}</h2><p>{new Date(zonedTime(day, 720, z)).toLocaleDateString('en-US', { timeZone: z, weekday: 'long', month: 'short', day: 'numeric' })}</p></div>
+            <div class="dayhead" style={{ '--i': 1 }}><h2>{day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : weekdayLong(day)}</h2><p>{new Date(zonedTime(day, 720, z)).toLocaleDateString('en-US', { timeZone: z, weekday: 'long', month: 'short', day: 'numeric' })}{cycle[day] ? ` · Day ${cycle[day]}` : ''}</p></div>
             <div style={{ '--i': 2, marginBottom: 14 }}>{tools}</div>
             <div style={{ '--i': 3 }}><WeekGrid days={[day]} onNew={(st, en) => setNewAt({ start: st, end: en })} onEdit={s => setNewAt({ start: +new Date(s.starts_at), edit: s })} /></div>
           </div>
@@ -192,6 +196,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
     onNew(a, b > a ? b : undefined);
   };
   const live = liveAssignments.value;
+  const cycle = schoolDays.value?.days ?? {};
   const moves = spreadPreview.value;
   const onDown = (e: PointerEvent, b: Block, mode: 'move' | 'size') => {
     e.stopPropagation();
@@ -228,7 +233,7 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
   return (
     <div class={'cal' + (days.length === 1 ? ' one' : '')} style={{ '--hour': HOUR + 'px', '--days': days.length }}>
       <div class="cal-dh" style={{ borderLeft: 0 }} />
-      {days.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : '')}>{weekdayShort(d)}<b>{+d.slice(8)}</b></div>)}
+      {days.map(d => <div key={d} class={'cal-dh' + (d === t ? ' today' : '')}>{weekdayShort(d)}<b>{+d.slice(8)}</b>{cycle[d] && <small class="cal-day-n">Day {cycle[d]}</small>}</div>)}
       <div class="cal-ad-label">Due</div>
       <div class="cal-allday">
         {days.map(d => {
@@ -238,7 +243,9 @@ function WeekGrid({ days, onNew, onEdit }: { days: string[]; onNew: (start: numb
               {due.map(a => <DueChip key={a.id} a={a} />)}
               {moves.filter(m => m.to === d).map(m => <span key={'to' + m.itemId} class="ad-chip ghost" style={{ '--c': courseColor(assignments.value.find(a => a.id === m.itemId)?.course_id ?? null) }}>Work on: {m.title} <small>from {weekdayShort(m.from)}</small></span>)}
               {moves.filter(m => m.from === d).map(m => <span key={'from' + m.itemId} class="ad-chip leaving" style={{ '--c': courseColor(assignments.value.find(a => a.id === m.itemId)?.course_id ?? null) }}>{m.title} <small>→ {weekdayShort(m.to)}</small></span>)}
-              {events.value.filter(e => e.all_day && e.starts_on && e.starts_on <= d && (e.ends_on ?? e.starts_on) > d).map(e => <span key={e.event_id} class="ad-chip event" title={e.title ?? ''}>{e.title}</span>)}
+              {events.value.filter(e => e.all_day && e.starts_on && e.starts_on <= d && (e.ends_on ?? e.starts_on) > d)
+                // A plain "Day 3" label is already under the date.
+                .filter(e => !(cycle[d] && dayLabelOf(e.title)?.extra === false)).map(e => <span key={e.event_id} class="ad-chip event" title={e.title ?? ''}>{e.title}</span>)}
             </div>
           );
         })}
@@ -295,33 +302,37 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
   const [len, setLen] = useState(String(ed ? Math.round((+new Date(ed.ends_at) - +new Date(ed.starts_at)) / 6e4)
     : at.end ? Math.max(15, Math.round((at.end - at.start) / 6e4)) : Math.min(90, a?.est_minutes ?? 45)));
   // Repeat (new events/study times only; editing a series occurrence asks "apply to" instead, below).
-  const [repeat, setRepeat] = useState(false);
+  const [repeat, setRepeat] = useState<Repeat>('off');
+  const [cycleDays, setCycleDays] = useState<number[]>(() => [schoolDays.value?.days[localDate(st0, z)] ?? 1]);
   const [weekdays, setWeekdays] = useState<number[]>(() => [new Date(day + 'T00:00:00Z').getUTCDay()]);
   const [everyN, setEveryN] = useState('1');
   const [endMode, setEndMode] = useState<'never' | 'on'>('never');
   const [endDate, setEndDate] = useState(() => localDate(+zonedTime(day, 0, z) + 84 * 864e5, z));
   // Editing one occurrence of an existing series: which occurrences the change applies to.
   const [applyTo, setApplyTo] = useState<'this' | 'following' | 'all'>('this');
+  const cycleEnd = endMode === 'on' ? endDate : schoolYearEnd(day);
+  const rule: RecurrenceRule | null = repeat === 'week' ? { weekdays, interval_weeks: Number(everyN) || 1, start_date: day, end_date: endMode === 'on' ? endDate : null }
+    : repeat === 'cycle' ? { weekdays: [], interval_weeks: 1, cycle_days: cycleDays, start_date: day, end_date: cycleEnd } : null;
+  const ready = !rule || ruleDates(rule).length > 0;
   const save = async () => {
     const startMin = +time.slice(0, 2) * 60 + +time.slice(3, 5);
     const st = zonedTime(day, startMin, z);
     const row = { assignment_id: kind === 'study' ? (aid || null) : null, title: kind === 'event' ? (title.trim() || 'Event') : (aid ? null : (title.trim() || 'Study')), starts_at: st.toISOString(), ends_at: new Date(+st + Number(len) * 6e4).toISOString(), source: kind === 'event' ? 'event' as const : 'student' as const };
     if (ed) {
       if (ed.recurrence_id && applyTo !== 'this') {
-        await backend.removeWhere('study_sessions', { recurrence_id: ed.recurrence_id }, applyTo === 'following' ? { gte: ['starts_at', ed.starts_at] } : undefined);
-        const rows = recurrenceRows({ ...row, recurrence_id: null, recurrence_rule: null }, weekdaysOf(ed.recurrence_rule), ed.recurrence_rule?.interval_weeks ?? 1,
-          applyTo === 'following' ? day : ed.recurrence_rule?.start_date ?? day, ed.recurrence_rule?.end_date ?? null, startMin, Number(len), z, crypto.randomUUID());
-        await backend.insertMany('study_sessions', rows);
+        // The new occurrences go in before the old ones come out, so a lost connection can't lose the series.
+        const was = ed.recurrence_rule, from = applyTo === 'following' ? day : was?.start_date ?? day;
+        const rule: RecurrenceRule = { ...(was ?? { weekdays: [0], interval_weeks: 1, end_date: null }), start_date: from };
+        if (!ruleDates(rule).length) { toast('No days match before this series ends.'); return; }
+        if (await addSeries(row, rule, startMin, Number(len))) await removeSeries(ed.recurrence_id, applyTo === 'following' ? ed.starts_at : undefined);
       } else if (ed.recurrence_id) {
         // Just this one occurrence: detach it from the series so the series itself is untouched.
         await updateSession(ed.id, { ...row, recurrence_id: null, recurrence_rule: null });
       } else {
         await updateSession(ed.id, row);
       }
-    } else if (repeat && weekdays.length) {
-      const rid = crypto.randomUUID();
-      const rows = recurrenceRows(row, weekdays, Number(everyN) || 1, day, endMode === 'on' ? endDate : null, startMin, Number(len), z, rid);
-      await backend.insertMany('study_sessions', rows);
+    } else if (rule) {
+      if (!await addSeries(row, rule, startMin, Number(len))) return;
     } else {
       await addSession(row);
       const as = open.find(x => x.id === aid);
@@ -331,12 +342,12 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
   };
   const del = async () => {
     if (!ed) return;
-    if (ed.recurrence_id && applyTo !== 'this') await backend.removeWhere('study_sessions', { recurrence_id: ed.recurrence_id }, applyTo === 'following' ? { gte: ['starts_at', ed.starts_at] } : undefined);
+    if (ed.recurrence_id && applyTo !== 'this') await removeSeries(ed.recurrence_id, applyTo === 'following' ? ed.starts_at : undefined);
     else await removeSession(ed.id);
     onClose();
   };
   return (
-    <Modal title={ed ? 'Edit' : 'New'} onClose={onClose} foot={<>{ed && <button class="btn ghost danger" onClick={del}>Delete</button>}<span class="grow" /><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" onClick={save}>{ed ? 'Save' : 'Add'}</button></>}>
+    <Modal title={ed ? 'Edit' : 'New'} onClose={onClose} foot={<>{ed && <button class="btn ghost danger" onClick={del}>Delete</button>}<span class="grow" /><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn primary" disabled={!ready} onClick={save}>{ed ? 'Save' : 'Add'}</button></>}>
       <Seg label="Kind" value={kind} onChange={v => setKind(v)} options={[['study', 'Study time'], ['event', 'Event']]} />
       {kind === 'study' ? <label class="field"><span>Work on</span>
         <select class="input" value={aid} onChange={e => { const v = (e.target as HTMLSelectElement).value; setAid(v); const x = open.find(o => o.id === v); if (x?.est_minutes && !ed) setLen(String(Math.min(90, x.est_minutes))); }}>
@@ -345,33 +356,33 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
         </select></label> : null}
       {(kind === 'event' || !aid) && <label class="field"><span>Title</span><input class="input" value={title} onInput={e => setTitle((e.target as HTMLInputElement).value)} placeholder={kind === 'event' ? 'Soccer practice' : 'Review notes'} /></label>}
       <div class="row" style={{ flexWrap: 'wrap' }}>
-        <label class="field grow" style={{ minWidth: 140 }}><span>Day</span><input class="input" type="date" value={day} onInput={e => setDay((e.target as HTMLInputElement).value)} /></label>
-        <label class="field" style={{ width: 118 }}><span>Start</span><input class="input" type="time" value={time} onInput={e => setTime((e.target as HTMLInputElement).value)} /></label>
+        <label class="field grow" style={{ minWidth: 130 }}><span>Day</span><input class="input" type="date" value={day} onInput={e => setDay((e.target as HTMLInputElement).value)} /></label>
+        <label class="field" style={{ width: 142 }}><span>Start</span><input class="input" type="time" value={time} onInput={e => setTime((e.target as HTMLInputElement).value)} /></label>
         <label class="field" style={{ width: 96 }}><span>Minutes</span><input class="input num" type="number" min={15} max={720} step={15} value={len} onInput={e => setLen((e.target as HTMLInputElement).value)} /></label>
       </div>
       {kind === 'study' && a?.due_at && <p class="xs faint">Due {dayLabel(dueDayOf(a)!, today.value)} at {clock(a.due_at, z)}. {mins(a.est_minutes ?? 30)} estimated.</p>}
-      {!ed && (
-        <label class="row" style={{ alignItems: 'center', gap: 8 }}><input type="checkbox" checked={repeat} onChange={e => setRepeat((e.target as HTMLInputElement).checked)} /><span>Repeat weekly</span></label>
-      )}
-      {!ed && repeat && (
-        <div class="stack" style={{ gap: 10, padding: '2px 0 0 24px' }}>
-          <div class="row" role="group" aria-label="Days of the week">
+      {!ed && <div class="field"><span>Repeat</span>
+        <Seg label="Repeat" value={repeat} onChange={v => setRepeat(v)} options={[['off', 'Off'], ['week', 'Weekly'], ['cycle', `${schoolDays.value?.length ?? 7}-day schedule`]]} /></div>}
+      {!ed && repeat !== 'off' && (
+        <div class="stack repeat-opts" style={{ gap: 10 }}>
+          {repeat === 'cycle' && <CycleDays days={cycleDays} onChange={setCycleDays} start={day} end={cycleEnd} />}
+          {repeat === 'week' && <div class="row" role="group" aria-label="Days of the week">
             {WEEKDAY_LETTERS.map((w, i) => <button type="button" key={i} class={'daybtn' + (weekdays.includes(i) ? ' on' : '')} aria-pressed={weekdays.includes(i)}
               onClick={() => setWeekdays(weekdays.includes(i) ? weekdays.filter(d => d !== i) : [...weekdays, i].sort())}>{w}</button>)}
-          </div>
-          <div class="row" style={{ flexWrap: 'wrap' }}>
-            <label class="field" style={{ width: 150 }}><span>Every</span>
+          </div>}
+          {(repeat === 'week' || schoolDays.value) && <div class="row" style={{ flexWrap: 'wrap' }}>
+            {repeat === 'week' && <label class="field" style={{ width: 150 }}><span>Every</span>
               <select class="input" value={everyN} onChange={e => setEveryN((e.target as HTMLSelectElement).value)}>
                 <option value="1">Week</option><option value="2">2 weeks</option><option value="3">3 weeks</option>
                 <option value="4">4 weeks</option>
-              </select></label>
+              </select></label>}
             <label class="field grow" style={{ minWidth: 140 }}><span>Ends</span>
               <select class="input" value={endMode} onChange={e => setEndMode((e.target as HTMLSelectElement).value as never)}>
-                <option value="never">Never</option><option value="on">On a date</option>
+                <option value="never">{repeat === 'cycle' ? 'With the school year' : 'Never'}</option><option value="on">On a date</option>
               </select></label>
             {endMode === 'on' && <label class="field" style={{ width: 150 }}><span>End date</span><input class="input" type="date" value={endDate} onInput={e => setEndDate((e.target as HTMLInputElement).value)} /></label>}
-          </div>
-          <p class="xs faint">{weekdays.length ? recurrencePreview(weekdays, Number(everyN) || 1) : 'Pick at least one day.'}</p>
+          </div>}
+          {repeat === 'week' && <p class="xs faint">{weekdays.length ? recurrencePreview(weekdays, Number(everyN) || 1) : 'Pick at least one day.'}</p>}
         </div>
       )}
       {ed?.recurrence_id && (
@@ -392,35 +403,4 @@ const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
 function recurrencePreview(weekdays: number[], everyN: number): string {
   const days = weekdays.map(d => WEEKDAY_NAMES[d]).join(', ');
   return `Every ${everyN > 1 ? `${everyN} weeks` : 'week'} on ${days}.`;
-}
-
-function weekdaysOf(rule: RecurrenceRule | null | undefined): number[] {
-  return rule?.weekdays?.length ? rule.weekdays : [0];
-}
-
-/**
- * One row per occurrence from `startDay` through `endDate` (or a two-year cap if there's no end), for the given
- * weekdays every `everyN` weeks. Every occurrence keeps the same time of day and length as the base row and
- * shares `recurrenceId`, so editing or deleting "the series" later just means finding rows with that id.
- */
-function recurrenceRows<T extends Record<string, unknown>>(
-  base: T, weekdays: number[], everyN: number, startDay: string, endDate: string | null,
-  startMin: number, lenMin: number, z: string, recurrenceId: string,
-): (T & { recurrence_id: string; recurrence_rule: RecurrenceRule })[] {
-  const rule: RecurrenceRule = { weekdays: [...weekdays].sort(), interval_weeks: everyN, start_date: startDay, end_date: endDate };
-  const cap = endDate ? new Date(endDate + 'T23:59:59').getTime() : Date.now() + 2 * 365 * 864e5;
-  const startWd = new Date(startDay + 'T00:00:00Z').getUTCDay();
-  const weekStartMs = +zonedTime(startDay, 0, z) - startWd * 864e5;
-  const out: (T & { recurrence_id: string; recurrence_rule: RecurrenceRule })[] = [];
-  for (let week = 0; out.length < 500; week += everyN) {
-    const weekMs = weekStartMs + week * 7 * 864e5;
-    if (weekMs > cap) break;
-    for (const wd of [...weekdays].sort()) {
-      const dayMs = weekMs + wd * 864e5;
-      if (dayMs < +zonedTime(startDay, 0, z) || dayMs > cap) continue;
-      const st = dayMs + startMin * 6e4;
-      out.push({ ...base, starts_at: new Date(st).toISOString(), ends_at: new Date(st + lenMin * 6e4).toISOString(), recurrence_id: recurrenceId, recurrence_rule: rule });
-    }
-  }
-  return out;
 }

@@ -6,6 +6,7 @@
 import { logError, type Sql } from './db.ts';
 import { accessToken, allPages, gfetch, GoogleError, type Deps } from './google.ts';
 import { env } from './env.ts';
+import { dayLabelOf, schoolDaysFrom } from './core/schooldays.ts';
 
 const API = 'https://www.googleapis.com/calendar/v3';
 export const APP_CALENDAR = 'Inklein study plan';
@@ -58,6 +59,8 @@ export async function refreshCalendar(sql: Sql, userId: string, d: Deps, from: D
         }
       });
       events += list.length;
+      // Not worth failing the whole refresh over: the next one tries again.
+      await refreshDayLabels(sql, userId, calendar_id, token, d, to).catch(e => logError(sql, { category: 'sync', service: 'calendar', userId, message: 'school days: ' + (e as Error).message }));
     }
     await sql`update integrations set last_success_at = now(), status = 'connected', last_error = null, updated_at = now() where user_id = ${userId} and service = 'calendar'`;
     return { calendars: cals.length, events };
@@ -65,6 +68,27 @@ export async function refreshCalendar(sql: Sql, userId: string, d: Deps, from: D
     if (e instanceof GoogleError) await markFailure(sql, userId, e);
     throw e;
   }
+}
+
+/**
+ * A school calendar that labels its days ("Day 3" of a rotating schedule) is read through the whole school year, labels
+ * only, so events can repeat on those days past the usual range. At most every 6 hours: the labels rarely change.
+ */
+async function refreshDayLabels(sql: Sql, userId: string, calendarId: string, token: string, d: Deps, to: Date) {
+  const near = await sql`select calendar_id, title, all_day, starts_on::text, updated_at from calendar_events
+    where user_id = ${userId} and calendar_id = ${calendarId} and all_day and title ~* '^\\s*day\\s*[0-9]'`;
+  if (!schoolDaysFrom(near as never)) return;
+  const edge = to.toISOString().slice(0, 10);
+  if (near.some(e => e.starts_on > edge && d.now() - +new Date(e.updated_at) < 6 * 36e5)) return;
+  const u = new URL(`${API}/calendars/${encodeURIComponent(calendarId)}/events`);
+  u.searchParams.set('q', 'Day'); u.searchParams.set('timeMin', to.toISOString()); u.searchParams.set('timeMax', new Date(+to + 300 * 864e5).toISOString());
+  u.searchParams.set('singleEvents', 'true'); u.searchParams.set('orderBy', 'startTime'); u.searchParams.set('maxResults', '250');
+  const labels = (await allPages<GEvent>(u.toString(), 'items', token, d)).filter(e => e.status !== 'cancelled' && (e.start?.date ?? '') > edge && dayLabelOf(e.summary));
+  const rows = labels.map(e => ({ user_id: userId, calendar_id: calendarId, event_id: e.id, title: e.summary!, all_day: true, starts_on: e.start!.date!, ends_on: e.end?.date ?? null, html_link: e.htmlLink ?? null, updated_at: new Date(d.now()) }));
+  await sql.begin(async t => {
+    await t`delete from calendar_events where user_id = ${userId} and calendar_id = ${calendarId} and all_day and starts_on > ${edge}::date and title ~* '^\\s*day\\s*[0-9]'`;
+    if (rows.length) await t`insert into calendar_events ${t(rows)} on conflict (user_id, calendar_id, event_id) do update set title = excluded.title, starts_on = excluded.starts_on, ends_on = excluded.ends_on, updated_at = excluded.updated_at`;
+  });
 }
 
 async function appCalendarId(sql: Sql, userId: string, token: string, d: Deps, tz: string): Promise<string> {

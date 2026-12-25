@@ -272,6 +272,14 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       { calendar_id: 'primary', event_id: 'e2', title: 'Dentist', starts_at: at(3, 15, 30), ends_at: at(3, 16, 30), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
       { calendar_id: 'primary', event_id: 'e3', title: 'Soccer practice', starts_at: at(3, 16, 45), ends_at: at(3, 18, 30), all_day: false, starts_on: null, ends_on: null, location: null, html_link: null },
     ];
+    // The school's 7-day schedule, labeled on weekdays the way school calendars do it. ?nodays leaves it out.
+    if (!new URLSearchParams(location.search).has('nodays'))
+      for (let i = -14, n = 1; i < 180; i++) {
+        const wd = new Date(+day0 + i * D).getDay();
+        if (wd === 0 || wd === 6) continue;
+        s.events.push({ calendar_id: 'primary', event_id: 'day' + i, title: `Day ${n}`, starts_at: null, ends_at: null, all_day: true, starts_on: dateOnly(i), ends_on: dateOnly(i + 1), location: null, html_link: null });
+        n = (n % 7) + 1;
+      }
     const essay = s.assignments.find(a => a.title.startsWith('Essay'))!;
     s.sessions = [{ id: id(), user_id: uid, assignment_id: essay.id, title: null, starts_at: at(2, 19, 0), ends_at: at(2, 20, 30), source: 'student', gcal_event_id: null, gcal_synced_at: null, created_at: iso(now), updated_at: iso(now), recurrence_id: null, recurrence_rule: null }];
     s.runs = [{ id: id(), service: 'classroom', trigger: 'scheduled', status: 'ok', started_at: iso(now - 26 * 6e4), finished_at: iso(now - 25 * 6e4), stats: { created: 1 }, error: null }];

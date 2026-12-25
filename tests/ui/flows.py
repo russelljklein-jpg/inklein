@@ -475,6 +475,22 @@ async def main():
       await expect(pg.locator('tr', has_text='Quiz 9: polynomials')).to_contain_text('19/20')
     await step('a grade you added: rename it, change its date and score', edit_added_grade())
 
+    async def seven_day_repeat():
+      await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
+      assert await pg.locator('.cal-day-n').count() == 5   # the school's day numbers sit under the dates
+      await pg.locator('.cal-nav .btn.primary').click()
+      await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Lab block')
+      await pg.get_by_text('7-day schedule').click(); await pg.locator('.daybtn.on').click()
+      for n in (2, 5): await pg.get_by_label(f'Day {n}', exact=True).click()
+      await pg.locator('.btn.primary', has_text='Add').last.click(); await pg.wait_for_timeout(400)
+      await pg.get_by_label('Next week').click(); await pg.wait_for_timeout(300)
+      heads = await pg.locator('.cal-dh:not(:first-child)').all_inner_texts()
+      cols = pg.locator('.cal-col')
+      for i, h in enumerate(heads):
+        want = 1 if re.search(r'Day (2|5)$', h) else 0
+        await expect(cols.nth(i).locator('.ev.own', has_text='Lab block')).to_have_count(want)
+    await step('an event repeats on days of the 7-day schedule', seven_day_repeat())
+
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)

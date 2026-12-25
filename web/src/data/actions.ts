@@ -16,7 +16,7 @@ import { dueDayOf, today } from '../lib/derive';
 import { askConfirm } from '../ui/kit';
 import { pickerIntro } from '../ui/pickintro';
 
-const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
+export const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 
 export async function updateAssignment(id: string, patch: Partial<Assignment>, opts: { undo?: string; choices?: NonNullable<Parameters<typeof toast>[1]>['choices'] } = {}) {
   const prev = assignments.value.find(a => a.id === id);
