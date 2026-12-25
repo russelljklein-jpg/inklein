@@ -3,7 +3,7 @@ import { openBeside } from '../lib/side';
 import { ClassTimesRow } from './classtimes';
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, updateAssignment, useDeptSystem } from '../data/actions';
+import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, suggestCategory, updateAssignment, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, skillScores, toast } from '../data/store';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, simulateSkills, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
@@ -421,7 +421,7 @@ function PasteGrades({ courseId, onClose }: { courseId: string; onClose: () => v
     for (const [i, r] of rows.entries()) {
       if (skip.has(i)) continue;
       if (r.match) await saveGrade(r.match, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible });
-      else await addGradeEntry(courseId, r.p.title, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible }, null, today.value);
+      else await addGradeEntry(courseId, r.p.title, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible }, undefined, today.value);
       n++;
     }
     toast(`Saved ${n} grade${n === 1 ? '' : 's'}`);
@@ -897,14 +897,16 @@ function ScaleEditor({ courseId }: { courseId: string }) {
 
 function AddGrade({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const cats = categories.value.filter(c => c.course_id === courseId);
-  const [title, setTitle] = useState(''), [earned, setEarned] = useState(''), [possible, setPossible] = useState(String(outOfFor(courseId) ?? '')), [cat, setCat] = useState(cats[0]?.id ?? '');
+  const [title, setTitle] = useState(''), [earned, setEarned] = useState(''), [possible, setPossible] = useState(String(outOfFor(courseId) ?? '')), [picked, setPicked] = useState<string | null>(null);
+  // Follows the title ("Memo 2" into Formative) until the student picks one.
+  const cat = picked ?? (title.trim() ? suggestCategory(courseId, title, possible === '' ? null : Number(possible)) : null) ?? '';
   const [state, setState] = useState<'graded' | 'missing' | 'exempt'>('graded');
   const [date, setDate] = useState(today.value);
   const [period, setPeriod] = useState<string | null>(null);
   const ok = title.trim() && (state !== 'graded' || (earned !== '' && possible !== ''));
   const submit = async () => {
     if (!ok) return;
-    await addGradeEntry(courseId, title.trim(), { state, points_earned: state === 'graded' ? Number(earned) : null, points_possible: possible === '' ? null : Number(possible) }, cat || null, date || null, period);
+    await addGradeEntry(courseId, title.trim(), { state, points_earned: state === 'graded' ? Number(earned) : null, points_possible: possible === '' ? null : Number(possible) }, picked == null ? undefined : picked || null, date || null, period);
     onClose();
   };
   return (
@@ -914,7 +916,7 @@ function AddGrade({ courseId, onClose }: { courseId: string; onClose: () => void
       <div class="row" style={{ alignItems: 'end' }}>
         {state === 'graded' && <label class="field" style={{ width: 110 }}><span>Score</span><input class="input num" type="number" step="any" min={0} value={earned} onInput={e => setEarned((e.target as HTMLInputElement).value)} /></label>}
         <label class="field" style={{ width: 110 }}><span>Out of</span><input class="input num" type="number" step="any" min={0} value={possible} onInput={e => setPossible((e.target as HTMLInputElement).value)} /></label>
-        {cats.length > 0 && <label class="field grow"><span>Category</span><select class="input" value={cat} onChange={e => setCat((e.target as HTMLSelectElement).value)}>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="">None</option></select></label>}
+        {cats.length > 0 && <label class="field grow"><span>Category</span><select class="input" value={cat} onChange={e => setPicked((e.target as HTMLSelectElement).value)}>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="">None</option></select></label>}
       </div>
       <label class="field"><span>Date</span><input class="input" type="date" value={date} onInput={e => setDate((e.target as HTMLInputElement).value)} /></label>
       {gradingPeriodsOf(courseId) && <label class="field"><span>Counts in</span><PeriodSelect courseId={courseId} title={title} date={date || null} chosen={period} onPick={setPeriod} /></label>}

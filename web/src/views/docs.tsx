@@ -47,7 +47,7 @@ export function GradebookCheck({ courseId, onClose }: { courseId: string; onClos
     for (const i of on) {
       const r = rows[i], a = r.match ? assignments.value.find(x => x.id === r.match!.id) : null;
       if (a) await saveGrade(a, { state: 'graded', points_earned: r.earned, points_possible: r.possible });
-      else await addGradeEntry(courseId, r.title, { state: 'graded', points_earned: r.earned, points_possible: r.possible }, null, today.value);
+      else await addGradeEntry(courseId, r.title, { state: 'graded', points_earned: r.earned, points_possible: r.possible }, undefined, today.value);
       n++;
     }
     setBusy(false);

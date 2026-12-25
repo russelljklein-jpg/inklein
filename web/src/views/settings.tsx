@@ -6,12 +6,12 @@ import { LIVE } from '../config';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
-import type { Integration, Service } from '../data/types';
+import type { Integration, Service, UserPhoto } from '../data/types';
 import { courseColor, courseName, courseShort, gradYear, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
 import { pointsInUse } from '../lib/gpapoints';
 import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
 import { PeriodTreeEditor, schoolRowFor, useTreeDraft } from './periods';
-import { DEFAULT_LOOK, headerOf, look, photoFor, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs } from '../lib/look';
+import { DEFAULT_LOOK, headerOf, look, photoChoice, photoFor, photoPreview, myPhoto, photoUrl, PHOTOS, THEMES, type LookName, type LookPrefs, type PhotoPage } from '../lib/look';
 import { DONE_STYLES, doneStyle, finish, type DoneStyle } from '../lib/finish';
 import { haptic } from '../lib/haptics';
 import { reduced } from '../lib/motion';
@@ -376,7 +376,7 @@ function Look() {
             onInput={e => document.documentElement.style.setProperty('--radius', (e.target as HTMLInputElement).value + 'px')} onChange={e => save({ radius: +(e.target as HTMLInputElement).value })} /></label>
           {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
         <DonePick />
-        <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', size: 'look', header: null })}>Reset</button></div>
+        <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', photos: null, size: 'look', header: null })}>Reset</button></div>
       </details>
       <Photos />
       <div class="card pad">
@@ -455,13 +455,15 @@ function General() {
   );
 }
 
+const samePhotos = (a: LookPrefs['photos'], b: LookPrefs['photos']) => { const x = a ?? {}, y = b ?? {}; return ([...Object.keys(x), ...Object.keys(y)] as PhotoPage[]).every(k => x[k] === y[k]); };
+
 /** Looks saved by name. Tap one to switch; the menu renames, copies, updates or deletes it. */
 function SavedLooks() {
   const list = profile.value?.prefs?.themes ?? [];
   const p = look.value;
-  const same = (l: LookPrefs) => (Object.keys(DEFAULT_LOOK) as (keyof LookPrefs)[]).every(k => (l[k] ?? DEFAULT_LOOK[k]) === p[k]);
+  const same = (l: LookPrefs) => (Object.keys(DEFAULT_LOOK) as (keyof LookPrefs)[]).every(k => k === 'photos' ? samePhotos(l.photos, p.photos) : (l[k] ?? DEFAULT_LOOK[k]) === p[k]);
   const put = (next: typeof list) => updatePrefs({ themes: next });
-  const apply = (l: LookPrefs) => updatePrefs({ look: { ...l } });
+  const apply = (l: LookPrefs) => updatePrefs({ look: { ...DEFAULT_LOOK, ...l } });
   const saveNew = async () => {
     const name = await askText('Name this look', `My ${THEMES[p.theme].name.toLowerCase()} look`);
     if (!name) return;
@@ -481,7 +483,7 @@ function SavedLooks() {
       <p class="small muted" style={{ marginBottom: 12 }}>Save how Inklein looks now, then switch back any time. They follow you to every device.</p>
       <div class="saved-looks">
         {list.map(t => {
-          const ph = t.look.photo?.startsWith('user:') ? photos.value.find(x => 'user:' + x.id === t.look.photo)?.thumb : PHOTOS.find(x => x.id === t.look.photo) ? photoUrl(t.look.photo, true) : null;
+          const pc = photoChoice(t.look, 'today'), ph = pc === 'pages' ? null : photoPreview(pc, 'today')?.small;
           return (
             <div key={t.id} class="saved-look" aria-current={same(t.look) ? 'true' : undefined}>
               <button class="sl-main" onClick={() => apply(t.look)} aria-label={`Use ${t.name}`}>
@@ -498,40 +500,67 @@ function SavedLooks() {
   );
 }
 
-/** Header photos: the built-in ones, plus any the student adds (kept with their account). */
+/** Header photos: the built-in ones, plus any the student adds (kept with their account). One for every tab, or a different one on each. */
 function Photos() {
-  const p = look.value;
-  const save = (photo: string) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), photo } });
+  const p = look.value, own = p.photos ?? {};
+  const [tab, setTab] = useState<PhotoPage | null>(null);   // null = all tabs
   const fileIn = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(0);
+  const tabs: [PhotoPage, string][] = [...(profile.value?.prefs?.dashboard?.on ? [['home', 'Home'] as [PhotoPage, string]] : []),
+    ['today', 'Today'], ['calendar', 'Calendar'], ['grades', 'Grades'], ['insights', 'Insights'], ['notes', 'Folders'], ['settings', 'You']];
+  const put = (patch: Partial<LookPrefs>) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), ...patch } });
+  /** Pick a photo for one tab, or for all of them. null puts a tab back to what all tabs use. */
+  const pick = (photo: string | null, to = tab) => {
+    const l = look.value, before = { photo: l.photo, photos: l.photos ?? null };
+    if (to) {
+      const next = { ...(l.photos ?? {}) };
+      if (photo) next[to] = photo; else delete next[to];
+      put({ photos: Object.keys(next).length ? next : null });
+    } else {
+      put({ photo: photo ?? 'pages', photos: null });
+      if (before.photos) toast('Every tab changed', { action: { label: 'Undo', run: () => put(before) } });
+    }
+  };
   const add = async (files: FileList | null) => {
-    const list = [...(files ?? [])].filter(f => f.type.startsWith('image/'));
+    const list = [...(files ?? [])].filter(f => f.type.startsWith('image/')), to = tab;
     if (!list.length) return;
     setBusy(list.length);
     let last = null;
     for (const f of list) { last = (await addPhoto(f, f.name.replace(/\.[a-z0-9]+$/i, ''))) ?? last; setBusy(n => n - 1); }
-    if (last) save('user:' + last.id);
+    if (last) pick('user:' + last.id, to);
   };
+  const remove = async (ph: UserPhoto) => {
+    if (!(await askConfirm('Remove this photo?', { body: 'It comes off every device. The photo on your computer or phone isn\'t touched.', ok: 'Remove', danger: true }))) return;
+    const id = 'user:' + ph.id, l = look.value, left = Object.fromEntries(Object.entries(l.photos ?? {}).filter(([, v]) => v !== id));
+    if (l.photo === id || Object.values(l.photos ?? {}).includes(id)) put({ photo: l.photo === id ? 'pages' : l.photo, photos: Object.keys(left).length ? left : null });
+    removePhoto(ph);
+  };
+  const chosen = tab ? own[tab] ?? null : p.photo;
+  const name = tab ? tabs.find(([k]) => k === tab)?.[1] : null;
+  const bg = (src?: string) => src ? { backgroundImage: `url("${src}")` } : undefined;
   return (
     <div>
       <h3 class="set-h">Header photo</h3>
-      <p class="small muted" style={{ marginBottom: 12 }}>{p.theme === 'data' && headerOf(p) === 'bright' ? 'The Data look shows no photo unless Header style, under Fine-tune, is Deep. ' : ''}Photos you add are saved with your account, so every device has them.</p>
-      <div class="photos">
-        <button class="photo-pick" aria-pressed={p.photo === 'pages'} onClick={() => save('pages')} style={{ backgroundImage: `url(${photoUrl('building-exterior', true)})` }}><span>One per page</span></button>
+      <p class="small muted" style={{ marginBottom: 12 }}>{p.theme === 'data' && headerOf(p) === 'bright' ? 'The Data look shows no photo unless Header style, under Fine-tune, is Deep. ' : ''}Choose a tab, then its photo. Photos you add are saved with your account, so every device has them.</p>
+      <div class="photo-tabs" role="group" aria-label="Which tab to change">
+        <button class="photo-tab" aria-pressed={!tab} onClick={() => setTab(null)}>
+          <span class="all" aria-hidden="true">{tabs.slice(-6, -2).map(([k]) => <i key={k} style={bg(photoPreview(photoChoice(p, k), k)?.small)} />)}</span><b>All tabs</b></button>
+        {tabs.map(([k, l]) => (
+          <button key={k} class="photo-tab" aria-pressed={tab === k} onClick={() => setTab(k)}>
+            <span aria-hidden="true" style={bg(photoPreview(photoChoice(p, k), k)?.small)} /><b>{l}</b></button>))}
+      </div>
+      <div class="photos" role="group" aria-label={name ? `Photo for ${name}` : 'Photo for all tabs'}>
+        <button class="photo-pick" aria-pressed={tab ? !chosen : chosen === 'pages'} onClick={() => pick(null)} style={bg(photoPreview(tab ? p.photo : 'pages', tab ?? 'today')?.small)}><span>{!tab ? 'One per tab' : p.photo === 'pages' ? 'Original' : 'Same as all'}</span></button>
         {photos.value.map(ph => (
           <div key={ph.id} class="photo-wrap">
-            <button class="photo-pick" aria-pressed={p.photo === 'user:' + ph.id} aria-label={ph.label || 'Your photo'} onClick={() => save('user:' + ph.id)} style={{ backgroundImage: `url(${ph.thumb})` }} />
-            <button class="photo-x" aria-label={`Remove ${ph.label || 'this photo'}`} onClick={async () => {
-              if (!(await askConfirm('Remove this photo?', { body: 'It comes off every device. The photo on your computer or phone isn\'t touched.', ok: 'Remove', danger: true }))) return;
-              if (p.photo === 'user:' + ph.id) save('pages');
-              removePhoto(ph);
-            }}><Icon name="close" /></button>
+            <button class="photo-pick" aria-pressed={chosen === 'user:' + ph.id} aria-label={ph.label || 'Your photo'} onClick={() => pick('user:' + ph.id)} style={bg(ph.thumb)} />
+            <button class="photo-x" aria-label={`Remove ${ph.label || 'this photo'}`} onClick={() => remove(ph)}><Icon name="close" /></button>
           </div>
         ))}
-        {PHOTOS.map(ph => <button key={ph.id} class="photo-pick" aria-pressed={p.photo === ph.id} aria-label={ph.label} onClick={() => save(ph.id)} style={{ backgroundImage: `url(${photoUrl(ph.id, true)})` }} />)}
-        {p.photo === 'mine' && myPhoto.value && <button class="photo-pick" aria-pressed style={{ backgroundImage: `url(${myPhoto.value})` }}><span>This device</span></button>}
+        {PHOTOS.map(ph => <button key={ph.id} class="photo-pick" aria-pressed={chosen === ph.id} aria-label={ph.label} onClick={() => pick(ph.id)} style={bg(photoUrl(ph.id, true))} />)}
+        {!tab && p.photo === 'mine' && myPhoto.value && <button class="photo-pick" aria-pressed style={bg(myPhoto.value)}><span>This device</span></button>}
         <button class="photo-pick add" onClick={() => fileIn.current?.click()} disabled={busy > 0}><span>{busy ? 'Adding…' : <><Icon name="plus" />Add photos</>}</span></button>
-        <button class="photo-pick" aria-pressed={p.photo === 'none'} onClick={() => save('none')}><span>None</span></button>
+        <button class="photo-pick" aria-pressed={chosen === 'none'} onClick={() => pick('none')}><span>None</span></button>
       </div>
       <input ref={fileIn} type="file" accept="image/*" multiple hidden onChange={e => { const el = e.target as HTMLInputElement; add(el.files); el.value = ''; }} />
     </div>

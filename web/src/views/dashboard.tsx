@@ -86,7 +86,7 @@ export function Dashboard() {
   for (const k of keys) { const c = h[0] <= h[1] ? 0 : 1; cols[c].push(k); h[c] += est[k] ?? 3; }
   return (
     <div>
-      <Hero page="today" title="Home" sub={`${weekdayLong(t)}, ${monthDay(t)}`} />
+      <Hero page="home" title="Home" sub={`${weekdayLong(t)}, ${monthDay(t)}`} />
       <div class="page"><div class="dash stagger">{cols.map((col, ci) => <div key={ci} class="dash-col">{col.map(k => <div key={k} class="dash-w" style={{ '--i': keys.indexOf(k), order: keys.indexOf(k) }}>{W[k]()}</div>)}</div>)}</div></div>
     </div>
   );
