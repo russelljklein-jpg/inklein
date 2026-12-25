@@ -22,10 +22,10 @@ const MEDIA = BASE + 'media/home/';
 // Four things Inklein does, one chapter each: a colour, the words, a fact, and a drawn scene (Scene, keyed by `key`).
 type Feature = { key: string; icon: string; label: string; title: string; line: string; fact: string; tone: string };
 const FEATURES: Feature[] = [
-  { key: 'today', icon: 'list', label: 'Today', title: 'Every assignment. Already there.', line: 'Classroom work lands on its own, with what each piece is worth and how long it takes.', fact: '0 things to type in', tone: '#9e1631' },
+  { key: 'today', icon: 'list', label: 'Today', title: 'Everything due, in one list.', line: 'Classroom work lands on its own, with what each piece is worth and how long it takes.', fact: '0 things to type in', tone: '#9e1631' },
   { key: 'calendar', icon: 'calendar', label: 'Calendar', title: 'Your whole week. One calendar.', line: 'Deadlines, practice and study time side by side, so nothing collides.', fact: '1 calendar instead of 4', tone: '#2f62c8' },
-  { key: 'grades', icon: 'grades', label: 'Grades', title: 'Every grade. With the math.', line: 'Worked out the way each teacher actually grades, weights and all.', fact: '3.57 GPA, always current', tone: '#2f7d4f' },
-  { key: 'insights', icon: 'insights', label: 'Insights', title: 'Know what matters next.', line: 'See how each grade moved and the one thing that would help most.', fact: '1 missing, 11 points at stake', tone: '#7a4fc4' },
+  { key: 'grades', icon: 'grades', label: 'Grades', title: 'See your real grades, calculated like your teacher does.', line: 'Weights, categories and dropped scores, all counted.', fact: '3.57 GPA, always current', tone: '#2f7d4f' },
+  { key: 'insights', icon: 'insights', label: 'Insights', title: 'Know what’s worth your effort. And what’s not.', line: 'See how each grade moved and the one thing that would help most.', fact: '1 missing, 11 points at stake', tone: '#7a4fc4' },
 ];
 
 // The little updates that float around the phone in the hero. Decoration only.
@@ -178,7 +178,7 @@ const at = (n: number, i: number) => (n === i ? ' on' : n < i ? ' past' : ' next
 function Words({ f, n, i }: { f: Feature; n: number; i: number }) {
   return (
     <div class={'lp-words' + at(n, i)} style={{ '--c': f.tone } as any} aria-hidden={n !== i}>
-      <h3>{f.title.split(' ').flatMap((w, k) => [k ? ' ' : '', <span key={k} style={{ '--k': k } as any}>{w}</span>])}</h3>
+      <h3 class={f.title.length > 32 ? 'long' : undefined}>{f.title.split(' ').flatMap((w, k) => [k ? ' ' : '', <span key={k} style={{ '--k': k } as any}>{w}</span>])}</h3>
       <p>{f.line}</p>
       <b class="lp-fact">{f.fact}</b>
     </div>
@@ -335,7 +335,7 @@ export function Landing() {
           <div class="lp-hero-text">
             <p class="lp-kicker"><span><Icon name="classroom" />Classroom</span><span><Icon name="grades" />Grades</span><span><Icon name="calendar" />Calendar</span></p>
             <h1>{'All of school. One place.'.split(' ').flatMap((w, k) => [k ? ' ' : '', <span class="lp-w" key={k} style={{ '--k': k } as any}><span>{w}</span></span>])}</h1>
-            <p class="lp-lede">Your assignments, grades and week, pulled together for you automatically.</p>
+            <p class="lp-lede">Inklein pulls your assignments, grades and week together for you automatically.</p>
             {cta('hero')}
             {busy && isDesktop && <p class="small">Finish signing in in your browser. <button class="link" onClick={() => setBusy(false)}>Start over</button></p>}
             {err && <Callout tone="bad">{err} Keeps happening? Email <a href="mailto:support@inklein.app">support@inklein.app</a>.</Callout>}
