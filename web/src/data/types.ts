@@ -26,6 +26,8 @@ export interface Prefs {
   periods?: unknown;
   /** Past years' GPA, for the cumulative figure. Current year is computed live. */
   gpaHistory?: { label: string; gpa: number }[];
+  /** What each letter counts as in the GPA, when it isn't the usual (lib/gpapoints). */
+  gpaPoints?: Record<string, number>;
   dashboard?: { on?: boolean; widgets?: string[] };
   tips?: Record<string, boolean>;
   dismissed?: Record<string, boolean>;

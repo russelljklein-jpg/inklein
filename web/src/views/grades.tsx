@@ -13,7 +13,7 @@ import { countUp } from '../lib/motion';
 import { Hero } from '../ui/bits';
 import { cleanTree, countsTogether, findNode, type NodeResult, type PeriodTree } from '@core/periods';
 import { PeriodSelect } from './periodpick';
-import { PastGpa } from './gpa';
+import { GpaPoints, PastGpa } from './gpa';
 import { PeriodTreeEditor, useTreeDraft } from './periods';
 import { calculate, fmt, scoreNeeded, TEMPLATES, DEFAULT_SCALE, TEN_POINT_SCALE, type Item, type Result, type ScaleRow } from '@core/grades';
 import { similarity } from '@core/work';
@@ -29,7 +29,7 @@ import { viewInApp } from './classroomwin';
 
 export function Grades({ courseId }: { courseId?: string }) {
   const root = useRef<HTMLDivElement>(null);
-  const [past, setPast] = useState(false);
+  const [past, setPast] = useState(false), [points, setPoints] = useState(false);
   useEffect(() => countUp(root.current), [courseId]);
   if (courseId) return <div ref={root} class="page"><ClassGrade courseId={courseId} /></div>;
   const rows = visibleCourses.value;
@@ -45,7 +45,8 @@ export function Grades({ courseId }: { courseId?: string }) {
         </div>}
         <a class="hero-close" href={href('/settings/classes')}><Icon name="edit" /><span>Edit classes</span></a>
       </Hero>
-      {past && <PastGpa onClose={() => setPast(false)} />}
+      {past && <PastGpa onClose={() => setPast(false)} onPoints={() => { setPast(false); setPoints(true); }} />}
+      {points && <GpaPoints onClose={() => setPoints(false)} />}
       <div class="page">
         {driveMissing() && <div class="drive-ask card">
           <span class="su-ico"><Icon name="drive" /></span>
