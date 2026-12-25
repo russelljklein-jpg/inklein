@@ -47,7 +47,9 @@ button.cal-dh:focus-visible { outline: 2px solid var(--on); outline-offset: -3px
 .v-day.phone .cal-dh b, html[data-look="bold"] .v-day.phone .cal-dh b { font-size: 25px; }
 .v-day.phone .cal-day-n { flex: 0 0 100%; margin-top: 3px; font-size: 10.5px; }
 .v-month.phone .cal-dh { justify-content: center; text-align: center; padding: 0 0 8px; font-size: 12px; }
-.phone .mon { grid-template-rows: none; grid-auto-rows: 72px; }
+.v-month.phone { display: flex; flex-direction: column; }
+.phone .cal-body:has(.mon) { flex: 1; display: grid; }
+.phone .mon { grid-template-rows: repeat(var(--weeks), minmax(72px, 1fr)); }
 .phone .mon-d { align-items: center; padding: 6px 1px; gap: 3px; }
 .phone .mon-n { align-self: center; flex-direction: column; gap: 1px; height: auto; }
 .phone .mon-n b { font-size: 20px; min-width: 30px; height: 30px; }
