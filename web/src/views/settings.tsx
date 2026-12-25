@@ -7,7 +7,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
-import type { Integration, Service, UserPhoto } from '../data/types';
+import type { Course, Integration, Service, UserPhoto } from '../data/types';
 import { courseColor, courseName, courseShort, gradYear, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
 import { pointsInUse } from '../lib/gpapoints';
 import { cleanTree, leaves, refKey, type PeriodTree } from '@core/periods';
@@ -30,9 +30,25 @@ import { TermsText } from './onboarding';
 import { replayAll } from './tour';
 import { ClassTimes, meetingText } from './classtimes';
 
-const SECTIONS: [string, string][] = [['look', 'Look'], ['general', 'General'], ['profile', 'Profile'], ['connections', 'Google'], ['classes', 'Classes'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['privacy', 'Privacy and terms'], ['help', 'Help']];
+const SECTIONS: [string, string][] = [['look', 'Look'], ['classes', 'Classes'], ['connections', 'Google'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['general', 'General'], ['profile', 'Profile'], ['privacy', 'Privacy and terms'], ['help', 'Help']];
 
-export function Settings({ section = 'look', onClose }: { section?: string; onClose?: () => void }) {
+/** What each section is set to now, for the list a phone opens on. */
+function sectionNow(k: string): string {
+  const p = profile.value;
+  if (k === 'look') { const l = look.value; return `${THEMES[l.theme].name}, ${l.mode === 'auto' ? 'matches device' : l.mode}`; }
+  if (k === 'classes') { const mine = courses.value.filter(c => !c.archived), off = mine.filter(c => c.hidden).length; return `${mine.length - off} shown${off ? `, ${off} hidden` : ''}`; }
+  if (k === 'connections') { const st = (['classroom', 'calendar', 'drive'] as Service[]).map(s => integrationFor(s)?.status ?? 'disconnected'); return st.some(x => ['expired', 'failing', 'restricted'].includes(x)) ? 'Needs attention' : `${st.filter(x => x === 'connected').length} of 3 connected`; }
+  if (k === 'planning') { const n = (p?.prefs?.planning?.windows ?? DEFAULT_PREFS.windows).filter(Boolean).length; return n === 7 ? 'Every day' : `${n} ${n === 1 ? 'day' : 'days'} a week`; }
+  if (k === 'notifications') { const on = NOTIF_KINDS.filter(([x]) => p?.prefs?.notifications?.[x] !== false).length; return on === NOTIF_KINDS.length ? 'All on' : on ? `${on} of ${NOTIF_KINDS.length} on` : 'All off'; }
+  if (k === 'general') return 'GPA, vibration, home dashboard';
+  if (k === 'profile') return 'Name, school, time zone';
+  if (k === 'privacy') return 'Your data';
+  return 'Report a problem, contact';
+}
+
+/** A computer shows the sections beside the open one. A phone opens on the list, then one section at a time. */
+export function Settings({ section: at, onClose }: { section?: string; onClose?: () => void }) {
+  const section = at ?? 'look';
   const q = route.value.query;
   return (
     <div class="set-page">
@@ -42,9 +58,10 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
       <div class="page">
       {q.get('connected') && <div style={{ marginTop: 16 }}><Callout icon="check">Connected {q.get('connected') === 'classroom' ? 'Google Classroom. Your classes and assignments are importing now.' : q.get('connected') === 'calendar' ? 'Google Calendar.' : 'class files in Drive. Choose your class files on the Grades page.'}</Callout></div>}
       {q.get('error') && <div style={{ marginTop: 16 }}><Callout tone="bad">{q.get('error') === 'admin_blocked' ? 'Your school\'s Google admin hasn\'t approved Inklein yet, so Google blocked the connection. See below for what to send them.' : q.get('error') === 'denied' ? 'The connection was cancelled. Nothing was shared.' : q.get('error') === 'partial' ? 'Some permissions were unchecked. Connect again and leave every box checked so syncing works.' : q.get('error')}</Callout></div>}
-      <div class="settings">
-        <nav aria-label="Settings sections">{SECTIONS.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={section === k ? 'page' : undefined}>{l}</a>)}{profile.value?.role === 'admin' && <a href={href('/admin')}>Admin</a>}</nav>
+      <div class={'settings ' + (at ? 'one' : 'index')}>
+        <nav aria-label="Settings sections">{SECTIONS.map(([k, l]) => <a key={k} href={href(`/settings/${k}`)} aria-current={section === k ? 'page' : undefined}><b>{l}</b><small>{sectionNow(k)}</small><Icon name="chevron" /></a>)}{profile.value?.role === 'admin' && <a href={href('/admin')}>Admin</a>}</nav>
         <div>
+          <div class="set-back"><a class="back" href={href('/settings')}><Icon name="back" />All settings</a><h2>{SECTIONS.find(([k]) => k === section)?.[1]}</h2></div>
           {section === 'profile' && <ProfileSec />}
           {section === 'connections' && <Connections />}
           {section === 'classes' && <Classes />}
@@ -66,6 +83,11 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
  *  What goes in each is fixed, so opening something never moves a card to the other side. */
 function Cols({ gap = 12, children }: { gap?: number; children: [ComponentChildren, ComponentChildren] }) {
   return <div class="set-cols" style={{ '--set-gap': `${gap}px` }}><div>{children[0]}</div><div>{children[1]}</div></div>;
+}
+
+/** A closed row that says what's inside. Opens in place. */
+function Fold({ title, about, children }: { title: string; about: string; children: ComponentChildren }) {
+  return <details class="card pad fine"><summary><b>{title}</b><span class="small muted">{about}</span></summary>{children}</details>;
 }
 
 /** At the end of every settings page, so signing out is never more than a scroll away. */
@@ -196,21 +218,7 @@ function Classes() {
     <Cols>
       <>
       <div class="card pad">
-        {list.map(c => (
-          <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', opacity: c.archived ? 0.6 : 1 }}>
-            <ColorPick value={c.color} onChange={v => updateCourse(c.id, { color: v })} />
-            <div class="grow" style={{ minWidth: 180 }}>
-              <input class="input" value={c.nickname ?? ''} placeholder={c.name} aria-label={`Name for ${c.name}`} onChange={e => updateCourse(c.id, { nickname: (e.target as HTMLInputElement).value.trim() || null })} />
-              <p class="xs faint" style={{ marginTop: 4 }}>{c.source === 'classroom' ? `From Classroom: ${c.name}${c.last_seen_at ? `, synced ${ago(c.last_seen_at, now.value)}` : ''}` : 'Added by you'}{c.archived ? '. Archived in Classroom' : ''}</p>
-              <button class="link plain xs" style={{ marginTop: 2 }} onClick={() => setTimes(c.id)}>{meetingText(c.id) ? `Meets ${meetingText(c.id)}` : 'Add class times'}</button>
-            </div>
-            <input class="input" style={{ width: 130 }} value={c.term ?? ''} placeholder="Term" aria-label="Term" onChange={e => updateCourse(c.id, { term: (e.target as HTMLInputElement).value || null })} />
-            <label class="row small muted" style={{ gap: 6 }}><Switch label={`Show ${courseName(c)}`} on={!c.hidden} onChange={v => updateCourse(c.id, { hidden: !v })} />Show</label>
-            {c.source !== 'classroom' && <button class="iconbtn" aria-label={`Delete ${courseName(c)}`} title="Delete this class" onClick={async () => {
-              if (await askConfirm(`Delete ${courseName(c)}?`, { body: 'Its assignments, grades and grading setup go too. This can\'t be undone.', ok: 'Delete class', danger: true })) removeCourse(c);
-            }}><Icon name="trash" /></button>}
-          </div>
-        ))}
+        {list.map(c => <ClassRow key={c.id} c={c} onTimes={() => setTimes(c.id)} />)}
         {times && <ClassTimes courseId={times} onClose={() => setTimes(null)} />}
         {!list.length && <p class="small muted">No classes yet.</p>}
       </div>
@@ -222,15 +230,34 @@ function Classes() {
   );
 }
 
-function ColorPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/** One class on one line, with its switch. Opens to its name, color, term, times and (when it's the student's own) delete. */
+function ClassRow({ c, onTimes }: { c: Course; onTimes: () => void }) {
   const [open, setOpen] = useState(false);
+  const meets = meetingText(c.id);
+  const note = c.archived ? 'Archived in Classroom' : c.hidden ? 'Hidden' : meets ? `Meets ${meets}` : c.source === 'classroom' ? 'From Classroom' : 'Added by you';
   return (
-    <span style={{ position: 'relative' }}>
-      <button class="avatar" style={{ background: value, width: 26, height: 26 }} aria-label="Change color" onClick={() => setOpen(!open)} />
-      {open && <span class="menu" style={{ position: 'absolute', top: 32, left: 0, display: 'grid', gridTemplateColumns: 'repeat(6, 26px)', gap: 6, minWidth: 0 }}>
-        {COURSE_COLORS.map(c => <button key={c} aria-label={c} style={{ width: 26, height: 26, borderRadius: '50%', background: c, padding: 0, boxShadow: c === value ? '0 0 0 2px var(--surface), 0 0 0 4px var(--ink)' : undefined }} onClick={() => { onChange(c); setOpen(false); }} />)}
-      </span>}
-    </span>
+    <div class={'cls-set' + (open ? ' open' : '') + (c.archived || c.hidden ? ' off' : '')}>
+      <div class="cls-line">
+        <button class="cls-main" aria-expanded={open} aria-label={`Edit ${courseName(c)}`} onClick={() => setOpen(!open)}>
+          <span class="dot" style={{ '--c': courseColor(c.id) }} /><span class="grow"><b>{courseName(c)}</b><small>{note}</small></span><Icon name="down" class="chev" />
+        </button>
+        <Switch label={`Show ${courseName(c)}`} on={!c.hidden} onChange={v => updateCourse(c.id, { hidden: !v })} />
+      </div>
+      {open && <div class="cls-edit fade-in">
+        <div class="row" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
+          <label class="field grow" style={{ minWidth: 180 }}><span>Name</span><input class="input" value={c.nickname ?? ''} placeholder={c.name} aria-label={`Name for ${c.name}`} onChange={e => updateCourse(c.id, { nickname: (e.target as HTMLInputElement).value.trim() || null })} /></label>
+          <label class="field" style={{ width: 130 }}><span>Term</span><input class="input" value={c.term ?? ''} placeholder="Semester 1" onChange={e => updateCourse(c.id, { term: (e.target as HTMLInputElement).value || null })} /></label>
+        </div>
+        <span class="swatches" role="group" aria-label={`Color for ${courseName(c)}`}>{COURSE_COLORS.map(x => <button key={x} class="swatch small" style={{ '--sw': x }} aria-pressed={c.color.toLowerCase() === x} aria-label={`${courseShort(c)} ${x}`} onClick={() => updateCourse(c.id, { color: x })} />)}</span>
+        <div class="row" style={{ flexWrap: 'wrap' }}>
+          <button class="btn small" onClick={onTimes}><Icon name="clock" />{meets ? 'Change class times' : 'Add class times'}</button>
+          {c.source !== 'classroom' && <button class="btn small ghost danger" onClick={async () => {
+            if (await askConfirm(`Delete ${courseName(c)}?`, { body: 'Its assignments, grades and grading setup go too. This can\'t be undone.', ok: 'Delete class', danger: true })) removeCourse(c);
+          }}><Icon name="trash" />Delete</button>}
+        </div>
+        {c.source === 'classroom' && <p class="xs faint">{c.name} in Classroom{c.last_seen_at ? `, synced ${ago(c.last_seen_at, now.value)}` : ''}</p>}
+      </div>}
+    </div>
   );
 }
 
@@ -287,6 +314,7 @@ function Periods() {
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const hmText = (m: number) => `${Math.floor(m / 60) % 12 || 12}${m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''} ${m < 720 || m >= 1440 ? 'AM' : 'PM'}`;
 const toM = (s: string) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
 
 function Planning() {
@@ -295,6 +323,7 @@ function Planning() {
   const windows = plan.windows ?? DEFAULT_PREFS.windows;
   const save = (w: typeof windows) => updatePrefs({ planning: { ...plan, windows: w } });
   const brk = plan.breakMin ?? DEFAULT_PREFS.breakMin;
+  const [edit, setEdit] = useState<number | null>(null);   // the one day whose times are open
   return (
     <Cols>
       <div class="card pad">
@@ -304,7 +333,7 @@ function Planning() {
           <div key={d} class="set-row study-day">
             <b class="sd-name">{d}</b>
             <span class="sd-sw"><Switch label={`Study on ${d}`} on={!!windows[i]} onChange={v => save(windows.map((w, k) => (k === i ? (v ? [930, 1290] : null) : w)))} /></span>
-            {windows[i] ? <>
+            {windows[i] ? edit !== i ? <button class="link plain sd-off" aria-label={`Change ${d}'s hours`} onClick={() => setEdit(i)}>{hmText(windows[i]![0])} to {hmText(windows[i]![1])}<Icon name="edit" /></button> : <>
               <input class="input sd-time sd-start" type="time" value={hm(windows[i]![0])} aria-label={`${d} start`} onChange={e => save(windows.map((w, k) => (k === i ? [toM((e.target as HTMLInputElement).value), w![1]] : w)))} />
               <span class="faint sd-to">to</span>
               <input class="input sd-time sd-end" type="time" value={hm(windows[i]![1])} aria-label={`${d} end`} onChange={e => save(windows.map((w, k) => (k === i ? [w![0], toM((e.target as HTMLInputElement).value)] : w)))} />
@@ -313,7 +342,7 @@ function Planning() {
         ))}
       </div>
       <div class="card pad">
-        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Break between things</b><p class="small muted">Free time Find study times leaves between study blocks.</p></div>
+        <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow" style={{ minWidth: 200 }}><b>Break between things</b><p class="small muted">Free time Find study times leaves between study blocks.</p></div>
           <div class="seg">{[0, 10, 15, 30].map(b => <button key={b} aria-pressed={brk === b} onClick={() => updatePrefs({ planning: { ...plan, breakMin: b } })}>{b ? `${b} min` : 'None'}</button>)}</div></div>
       </div>
     </Cols>
@@ -342,12 +371,13 @@ const DENS: [LookPrefs['density'], string][] = [['compact', 'Compact'], ['regula
 function Look() {
   const p = look.value;
   const save = (patch: Partial<LookPrefs>) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), ...patch } });
+  const savedCount = profile.value?.prefs?.themes?.length ?? 0;
   return (
     <Cols gap={26}>
       <>
       <div>
-        <h3 class="set-h">Look</h3>
-        <p class="small muted" style={{ marginBottom: 12 }}>Each look changes layout, type and color.</p>
+        <h3 class="set-h">Theme</h3>
+        <p class="small muted" style={{ marginBottom: 12 }}>Each theme changes layout, type and color.</p>
         <div class="theme-cards">
           {(Object.keys(THEMES) as LookName[]).map(k => (
             <button key={k} class="theme-card" aria-pressed={p.theme === k} onClick={() => save({ theme: k, accent: null, radius: null })}>
@@ -370,8 +400,23 @@ function Look() {
             </label>
           </div></div>
       </div>
-      <details class="card pad fine">
-        <summary><b>Fine-tune</b><span class="small muted">Header, headings, text size, spacing, corners, animation</span></summary>
+      </>
+      <>
+      <div>
+        <h3 class="set-h">Make it yours</h3>
+        <p class="small muted">None of this needs setting. Open one to change it.</p>
+      </div>
+      <div class="stack" style={{ gap: 10 }}>
+      <Fold title="Header photo" about="One for every tab, or your own"><Photos /></Fold>
+      <Fold title="Class colors" about="Pick a color for each class">
+        {visibleCourses.value.map(c => (
+          <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <span class="grow row" style={{ minWidth: 140 }}><span class="dot" style={{ '--c': courseColor(c.id) }} /><b class="small">{courseShort(c)}</b></span>
+            <span class="swatches">{COURSE_COLORS.map(x => <button key={x} class="swatch small" style={{ '--sw': x }} aria-pressed={c.color.toLowerCase() === x} aria-label={`${courseShort(c)} ${x}`} onClick={() => updateCourse(c.id, { color: x })} />)}</span>
+          </div>
+        ))}
+      </Fold>
+      <Fold title="Fine-tune" about="Header, headings, text size, spacing, corners, animation">
         <div class="set-row" style={{ alignItems: 'stretch', flexDirection: 'column', gap: 10 }}><b>Header style</b>
           <div class="head-picks">
             {([['bright', p.theme === 'bold' ? 'Bright' : `${THEMES[p.theme].name}'s own`, p.theme === 'bold' ? 'A solid bar in your color, with the photo below it.' : `The header made for the ${THEMES[p.theme].name} look.`], ['deep', 'Deep', 'The photo runs behind the top bar, in a dark shade of your color.']] as const).map(([v, name, about]) => (
@@ -392,23 +437,9 @@ function Look() {
           {p.radius != null && <button class="btn small ghost" onClick={() => save({ radius: null })}>Reset</button>}</div>
         <DonePick />
         <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', photos: null, size: 'look', header: null })}>Reset</button></div>
-      </details>
-      <Photos />
-      </>
-      <>
-      <div>
-        <h3 class="set-h">Class colors</h3>
-        <p class="small muted" style={{ marginBottom: 12 }}>Red always means something needs attention.</p>
-        <div class="card pad">
-        {visibleCourses.value.map(c => (
-          <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', gap: 10 }}>
-            <span class="grow row" style={{ minWidth: 140 }}><span class="dot" style={{ '--c': courseColor(c.id) }} /><b class="small">{courseShort(c)}</b></span>
-            <span class="swatches">{COURSE_COLORS.map(x => <button key={x} class="swatch small" style={{ '--sw': x }} aria-pressed={c.color.toLowerCase() === x} aria-label={`${courseShort(c)} ${x}`} onClick={() => updateCourse(c.id, { color: x })} />)}</span>
-          </div>
-        ))}
-        </div>
+      </Fold>
+      <Fold title="Saved looks" about={savedCount ? `${savedCount} saved` : 'Keep this look and switch back any time'}><SavedLooks /></Fold>
       </div>
-      <SavedLooks />
       </>
     </Cols>
   );
@@ -499,7 +530,6 @@ function SavedLooks() {
   ]);
   return (
     <div>
-      <h3 class="set-h">Saved looks</h3>
       <p class="small muted" style={{ marginBottom: 12 }}>Save how Inklein looks now, then switch back any time. They follow you to every device.</p>
       <div class="saved-looks">
         {list.map(t => {
@@ -560,7 +590,6 @@ function Photos() {
   const bg = (src?: string) => src ? { backgroundImage: `url("${src}")` } : undefined;
   return (
     <div>
-      <h3 class="set-h">Header photo</h3>
       <p class="small muted" style={{ marginBottom: 12 }}>{p.theme === 'data' && headerOf(p) === 'bright' ? 'The Data look shows no photo unless Header style, under Fine-tune, is Deep. ' : ''}Choose a tab, then its photo. Photos you add are saved with your account, so every device has them.</p>
       <div class="photo-tabs" role="group" aria-label="Which tab to change">
         <button class="photo-tab" aria-pressed={!tab} onClick={() => setTab(null)}>
@@ -626,7 +655,6 @@ function Privacy() {
       </div>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b>Download your data</b><p class="small muted">Everything stored about you, as a JSON file.</p></div><button class="btn set-btn" onClick={exportData}><Icon name="download" />Download</button></div>
-        <div class="set-row"><div class="grow"><b>Sign out</b><p class="small muted">Your work stays saved. Sign back in with the same Google account.</p></div><button class="btn set-btn" onClick={signOutNow}><Icon name="logout" />Sign out</button></div>
       </div>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b style={{ color: 'var(--bad)' }}>Delete account</b><p class="small muted">Removes your account and all your data, and revokes Google access. This can't be undone.</p></div><button class="btn danger set-btn" onClick={openDelete}><Icon name="trash" />Delete…</button></div>
