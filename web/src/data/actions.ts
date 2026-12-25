@@ -1,6 +1,7 @@
 import { isDesktop, onAppLink, openExternal, rememberReturn, takeReturn } from '../lib/desktop';
 import { openPicker, selectAllKeys, type PickerSetup } from '../lib/picker';
 import { signal } from '@preact/signals';
+import { dropPhoto, keepPhoto } from './offline';
 /**
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
  * message if the server refuses. Reversible changes offer Undo.
@@ -350,14 +351,14 @@ export async function addPhoto(file: Blob, label = ''): Promise<UserPhoto | null
     const thumb = await shrink(file, 360, 0.7);
     const row = await backend.insert<UserPhoto>('user_photos', { label: label.slice(0, 80), thumb, data });
     put(photos, { ...row, data: undefined });
-    try { localStorage.setItem('inklein.photo.' + row.id, data); } catch { /* fetched again when needed */ }
+    void keepPhoto(row.id, data);
     return row;
   } catch (e) { fail(e); return null; }
 }
 
 export async function removePhoto(p: UserPhoto) {
   drop(photos, p.id);
-  try { localStorage.removeItem('inklein.photo.' + p.id); } catch { /* fine */ }
+  dropPhoto(p.id);
   try { await backend.remove('user_photos', { id: p.id }); } catch (e) { put(photos, p); fail(e); }
 }
 

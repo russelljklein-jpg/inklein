@@ -271,6 +271,38 @@ async def main():
       assert await head() == 'bright'
     await step('pick a look, dark mode and accent; they stick after reload', looks())
 
+    async def tab_photos():
+      await pg.goto(BASE + '#/settings/look')
+      base = await pg.evaluate("fetch('photos/tree-s.webp').then(r => r.arrayBuffer()).then(b => [...new Uint8Array(b)])")
+      photo = lambda: pg.evaluate("document.querySelector('.hero-photo img, .cal-photo img')?.src ?? ''")
+      async def see(tab):
+        await pg.goto(BASE + '#/' + tab); await pg.wait_for_timeout(500); return await photo()
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(500)
+      tab = lambda n: pg.locator('.photo-tab', has_text=n)
+      await tab('Grades').click()
+      await pg.locator('input[type=file][accept="image/*"]').set_input_files({'name': 'mine.webp', 'mimeType': 'image/webp', 'buffer': bytes(base)})
+      await expect(pg.locator('.photo-pick[aria-label="mine"]')).to_have_attribute('aria-pressed', 'true')
+      await tab('Calendar').click(); await pg.locator('.photo-pick[aria-label="Meadow"]').click(); await pg.wait_for_timeout(300)
+      assert (await see('grades')).startswith('data:image/')
+      assert 'meadow' in await see('calendar')
+      assert 'building-exterior' in await see('')   # a tab with no pick keeps its own
+      # One photo for all tabs replaces the picks, and Undo brings them back.
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(400)
+      await tab('All tabs').click(); await pg.locator('.photo-pick[aria-label="Canopy"]').click(); await pg.wait_for_timeout(200)
+      assert 'angular-roof' in await photo()
+      await pg.locator('.toast button', has_text='Undo').click(); await pg.wait_for_timeout(300)
+      assert 'meadow' in await see('calendar')
+      # Removing the photo puts its tab back.
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(400)
+      await pg.locator('.photo-wrap').last.hover(); await pg.locator('.photo-x[aria-label="Remove mine"]').click()
+      await pg.locator('.modal button', has_text='Remove').click(); await pg.wait_for_timeout(300)
+      assert 'art-gallery' in await see('grades')
+      await pg.reload(); await pg.wait_for_timeout(600)
+      assert 'meadow' in await see('calendar')   # saved
+      await pg.goto(BASE + '#/settings/look'); await pg.wait_for_timeout(300)
+      await pg.locator('.photo-pick', has_text='One per tab').click(); await pg.wait_for_timeout(200)
+    await step('a different header photo on each tab', tab_photos())
+
     async def coursedocs():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(400)
       await pg.locator('.class-row', has_text='US History').click(); await pg.wait_for_timeout(800)
