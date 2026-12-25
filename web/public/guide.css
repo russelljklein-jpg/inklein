@@ -1,0 +1,27 @@
+/* The how-to guides (google-classroom-calendar.html, google-classroom-missing-assignments.html). Adds to gpa-calculator.css. */
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.hero h1 { font-size: clamp(52px, 8vw, 88px); max-width: 12ch; }
+.hero h1 span { display: block; font-size: .5em; margin-bottom: .16em; }
+.answer { padding: 26px 28px; }
+.answer p { margin: 0; max-width: 60ch; font-size: 19px; }
+.answer nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.answer nav a { display: flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--field); color: var(--ink); font-weight: 600; font-size: 15px; text-decoration: none; }
+article { max-width: 680px; margin-top: 12px; }
+article h2 { font-size: 40px; margin: 52px 0 14px; scroll-margin-top: 20px; }
+article h3 { font-size: 18px; margin: 26px 0 8px; }
+article p, article li, article dd { font-size: 17px; line-height: 1.6; }
+article p { margin: 0 0 14px; }
+article a { color: inherit; text-underline-offset: 3px; }
+article ol { margin: 0 0 18px; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 12px; }
+article li { counter-increment: s; position: relative; padding-left: 44px; }
+article li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 9px; background: var(--red); color: #fff; font-weight: 700; font-size: 15px; display: grid; place-items: center; }
+dl { margin: 0 0 18px; }
+dt { font-weight: 650; font-size: 17px; padding-top: 14px; border-top: 1px solid var(--line); }
+dd { margin: 4px 0 14px; color: var(--ink-2); }
+.source { margin-top: 26px !important; font-size: 14px !important; color: var(--ink-2); }
+.cta img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line); }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.quiet-btn { background: var(--field); color: var(--ink); }
+.cta .small { font-size: 14px; }
+@media (max-width: 640px) { .answer { padding: 20px; } .answer p { font-size: 18px; } article h2 { font-size: 36px; } }

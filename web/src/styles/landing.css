@@ -283,10 +283,11 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .lp-promises svg { width: 17px; height: 17px; color: var(--accent-text); }
 .lp-about .lp-limited { grid-column: 1 / -1; }
 @media (max-width: 760px) { .lp-about { grid-template-columns: minmax(0, 1fr); } }
-.lp-limited { font-size: var(--t-xs); color: var(--ink-3); }
+.lp-limited { font-size: var(--t-xs); color: var(--ink-2); }
+.lp-limited a { text-decoration: underline; }
 
 .lp-foot { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; padding: 24px var(--page-x) max(24px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line); color: var(--ink-3); font-size: var(--t-xs); }
+  border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--t-xs); }
 .lp-foot a { color: var(--ink-2); }
 
 @media (max-width: 620px) {

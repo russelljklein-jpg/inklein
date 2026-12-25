@@ -394,6 +394,8 @@ export function Landing() {
         <a href="/about">About Inklein</a>
         <a href="/grade-calculator">Grade calculator</a>
         <a href="/gpa-calculator">GPA calculator</a>
+        <a href="/google-classroom-calendar">Classroom calendar help</a>
+        <a href="/google-classroom-missing-assignments">Missing assignments help</a>
         <a href={BASE + 'privacy.html'}>Privacy Policy</a>
         <a href={BASE + 'terms.html'}>Terms of Service</a>
         <a href="mailto:support@inklein.app">support@inklein.app</a>
