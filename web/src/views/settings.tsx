@@ -3,6 +3,7 @@ import { GpaPoints, GradYearField } from './gpa';
 import { forget } from '../data/offline';
 import { LIVE } from '../config';
 /** Settings: who you are, what's connected and what it can see, your classes, planning, notifications, privacy. */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
@@ -34,7 +35,7 @@ const SECTIONS: [string, string][] = [['look', 'Look'], ['general', 'General'], 
 export function Settings({ section = 'look', onClose }: { section?: string; onClose?: () => void }) {
   const q = route.value.query;
   return (
-    <div>
+    <div class="set-page">
       <Hero page="settings" title="You" sub={profile.value?.display_name ?? profile.value?.email ?? ''}>
         {onClose && <button class="hero-close" onClick={onClose} aria-label="Close settings"><Icon name="close" /><span>Done</span></button>}
       </Hero>
@@ -59,6 +60,12 @@ export function Settings({ section = 'look', onClose }: { section?: string; onCl
       </div>
     </div>
   );
+}
+
+/** Two columns side by side on a wide window, both starting at the same height; one after the other everywhere else.
+ *  What goes in each is fixed, so opening something never moves a card to the other side. */
+function Cols({ gap = 12, children }: { gap?: number; children: [ComponentChildren, ComponentChildren] }) {
+  return <div class="set-cols" style={{ '--set-gap': `${gap}px` }}><div>{children[0]}</div><div>{children[1]}</div></div>;
 }
 
 /** At the end of every settings page, so signing out is never more than a scroll away. */
@@ -106,7 +113,10 @@ function Connections() {
   return (
     <div class="stack">
       <p class="small muted">Disconnect any of these any time.</p>
-      {(['classroom', 'calendar', 'drive'] as Service[]).map(s => <Conn key={s} s={s} i={integrationFor(s)} />)}
+      <Cols>
+      <>
+      <Conn s="classroom" i={integrationFor('classroom')} />
+      <Conn s="calendar" i={integrationFor('calendar')} />
       {calendars.value.length > 0 && integrationFor('calendar')?.status === 'connected' && (
         <div class="card pad">
           <h3>Calendars to include</h3>
@@ -117,7 +127,9 @@ function Connections() {
           ))}
         </div>
       )}
-      <SyncLog />
+      </>
+      <><Conn s="drive" i={integrationFor('drive')} /><SyncLog /></>
+      </Cols>
     </div>
   );
 }
@@ -181,7 +193,8 @@ function Classes() {
   const [times, setTimes] = useState<string | null>(null);
   const list = [...courses.value].sort((a, b) => Number(a.archived) - Number(b.archived) || courseName(a).localeCompare(courseName(b)));
   return (
-    <div class="stack">
+    <Cols>
+      <>
       <div class="card pad">
         {list.map(c => (
           <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', opacity: c.archived ? 0.6 : 1 }}>
@@ -203,8 +216,9 @@ function Classes() {
       </div>
       {adding ? <div class="row"><input class="input grow" value={name} placeholder="Class name" onInput={e => setName((e.target as HTMLInputElement).value)} /><button class="btn primary" disabled={!name.trim()} onClick={async () => { await addCourse(name.trim(), COURSE_COLORS[courses.value.length % COURSE_COLORS.length]); setName(''); setAdding(false); }}>Add</button><button class="btn ghost" onClick={() => setAdding(false)}>Cancel</button></div>
         : <div><button class="btn" onClick={() => setAdding(true)}><Icon name="plus" />Add a class that isn't in Classroom</button></div>}
+      </>
       <Periods />
-    </div>
+    </Cols>
   );
 }
 
@@ -282,7 +296,7 @@ function Planning() {
   const save = (w: typeof windows) => updatePrefs({ planning: { ...plan, windows: w } });
   const brk = plan.breakMin ?? DEFAULT_PREFS.breakMin;
   return (
-    <div class="stack">
+    <Cols>
       <div class="card pad">
         <h3 class="set-h" style={{ fontSize: 18 }}>When you study</h3>
         <p class="small muted" style={{ marginBottom: 6 }}>Find study times only suggests these hours.</p>
@@ -302,7 +316,7 @@ function Planning() {
         <div class="set-row" style={{ flexWrap: 'wrap' }}><div class="grow"><b>Break between things</b><p class="small muted">Free time Find study times leaves between study blocks.</p></div>
           <div class="seg">{[0, 10, 15, 30].map(b => <button key={b} aria-pressed={brk === b} onClick={() => updatePrefs({ planning: { ...plan, breakMin: b } })}>{b ? `${b} min` : 'None'}</button>)}</div></div>
       </div>
-    </div>
+    </Cols>
   );
 }
 
@@ -329,7 +343,8 @@ function Look() {
   const p = look.value;
   const save = (patch: Partial<LookPrefs>) => updatePrefs({ look: { ...((profile.value?.prefs?.look) ?? {}), ...patch } });
   return (
-    <div class="stack" style={{ gap: 26 }}>
+    <Cols gap={26}>
+      <>
       <div>
         <h3 class="set-h">Look</h3>
         <p class="small muted" style={{ marginBottom: 12 }}>Each look changes layout, type and color.</p>
@@ -379,18 +394,23 @@ function Look() {
         <div class="set-row"><div class="grow"><b>Reset the look</b><p class="small muted">Back to {THEMES[p.theme].name} with its own color, type and spacing.</p></div><button class="btn small" onClick={() => save({ accent: null, radius: null, font: 'theme', density: 'regular', photo: 'pages', photos: null, size: 'look', header: null })}>Reset</button></div>
       </details>
       <Photos />
-      <div class="card pad">
-        <h3 class="set-h" style={{ fontSize: 18 }}>Class colors</h3>
-        <p class="small muted" style={{ marginBottom: 6 }}>Red always means something needs attention.</p>
+      </>
+      <>
+      <div>
+        <h3 class="set-h">Class colors</h3>
+        <p class="small muted" style={{ marginBottom: 12 }}>Red always means something needs attention.</p>
+        <div class="card pad">
         {visibleCourses.value.map(c => (
           <div key={c.id} class="set-row" style={{ flexWrap: 'wrap', gap: 10 }}>
             <span class="grow row" style={{ minWidth: 140 }}><span class="dot" style={{ '--c': courseColor(c.id) }} /><b class="small">{courseShort(c)}</b></span>
             <span class="swatches">{COURSE_COLORS.map(x => <button key={x} class="swatch small" style={{ '--sw': x }} aria-pressed={c.color.toLowerCase() === x} aria-label={`${courseShort(c)} ${x}`} onClick={() => updateCourse(c.id, { color: x })} />)}</span>
           </div>
         ))}
+        </div>
       </div>
       <SavedLooks />
-    </div>
+      </>
+    </Cols>
   );
 }
 
@@ -440,7 +460,7 @@ function General() {
   const [points, setPoints] = useState(false);
   const pr = profile.value?.prefs;
   return (
-    <div class="stack" style={{ gap: 26 }}>
+    <Cols gap={26}>
       <div class="card pad">
         <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={pr?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
         <div class="set-row"><div class="grow"><b>GPA points</b><p class="small muted">What each letter counts as. An A- is {pointsInUse(pr?.gpaPoints)['A-']} now.</p></div><button class="btn small" onClick={() => setPoints(true)}>Change</button></div>
@@ -451,7 +471,7 @@ function General() {
         <div class="set-row"><div class="grow"><b>Tutorial</b><p class="small muted">A walk through everything Inklein does, page by page. Each page's tips are also under the ? button.</p></div><button class="btn small" onClick={() => { replayAll(); startTutorial(); }}>Show me around</button></div>
       </div>
       <DashboardPrefs />
-    </div>
+    </Cols>
   );
 }
 
@@ -593,12 +613,13 @@ function Privacy() {
     }
   };
   return (
-    <div class="stack">
+    <Cols>
       <div class="card pad stack" style={{ gap: 8 }}>
         <h3>Terms</h3>
         <TermsText />
         <p class="xs faint">You agreed {profile.value?.prefs?.agreed ? new Date(profile.value.prefs.agreed.at).toLocaleDateString() : 'when you started'}.</p>
       </div>
+      <>
       <div class="card pad stack" style={{ gap: 8 }}>
         <h3>What Inklein keeps</h3>
         <p class="small muted">Your classes, work, grades, plans and settings. Only you can see them. Inklein never posts or changes anything in Google Classroom.</p>
@@ -618,7 +639,8 @@ function Privacy() {
         </label>
         {delErr && <Callout tone="bad">{delErr}</Callout>}
       </Modal>}
-    </div>
+      </>
+    </Cols>
   );
 }
 

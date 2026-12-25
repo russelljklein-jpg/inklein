@@ -1,8 +1,13 @@
 /* Calendar (views/calendar.tsx): edge to edge. The week's dates sit in the header photo, the hours fill the rest,
    and the to-do list slides in beside them (a sheet from the bottom on a phone). */
-.calv { --ground: var(--surface-solid, var(--surface)); --soft: color-mix(in oklab, var(--ink) 7%, transparent); --gut: 68px; --rail: 340px;
+.calv { --ground: var(--surface-solid, var(--surface)); --block: var(--ground); --soft: color-mix(in oklab, var(--ink) 7%, transparent); --gut: 68px; --rail: 340px;
   --foot: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); --slide: .5s cubic-bezier(.3, .8, .2, 1);
   --cols: var(--gut) repeat(var(--days, 7), minmax(0, 1fr)); background: var(--ground); }
+/* Dark: the same page background as everywhere else (Glass lets the page's blurred photo through).
+   Event blocks keep the lighter card shade, or they'd vanish on black. */
+html[data-mode="dark"] .calv { --ground: var(--bg); --block: var(--surface-solid, var(--surface)); }
+html[data-mode="dark"][data-look="glass"] .calv { --block: color-mix(in oklab, var(--ink) 9%, var(--surface-solid)); background: transparent; }
+html[data-mode="dark"] .phone .cal-side { --ground: var(--surface-solid, var(--surface)); }
 .shell.on-cal { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 
 /* ---------- header: one photo behind the top bar, the month and the dates ---------- */
@@ -81,7 +86,7 @@ html[data-look="bold"] .cal-dh b { font-size: 40px; }
 .cal-done-n:hover { background: var(--soft); }
 .cal-done-n svg { width: 14px; height: 14px; stroke-width: 2.4; }
 .cal-done-n svg:first-child { color: var(--good); }
-.ad-chip { padding: 4px 8px 4px 11px; border-radius: 4px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, var(--ground)); }
+.ad-chip { padding: 4px 8px 4px 11px; border-radius: 4px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, var(--block)); }
 .ad-chip small { font-weight: 600; color: var(--ink-2); }
 .ad-chip.ghost { border: 1.5px dashed var(--c); animation: fade .3s; background: repeating-linear-gradient(45deg, transparent 0 5px, color-mix(in oklab, var(--c) 13%, transparent) 5px 10px); }
 .ad-chip.leaving { color: var(--ink-3); text-decoration: line-through; }
@@ -98,8 +103,8 @@ html[data-look="bold"] .cal-dh b { font-size: 40px; }
 .ev.short { flex-direction: row; align-items: center; gap: 8px; padding-top: 0; padding-bottom: 0; }
 .ev.short b { flex: 0 1 auto; }
 .ev.short small { white-space: nowrap; }
-.ev.google, .ev.own { background: color-mix(in oklab, var(--ink) 7%, var(--ground)); color: var(--ink); padding-left: 11px; }
-.ev.session { background: color-mix(in oklab, var(--c) 14%, var(--ground)); color: var(--ink); }
+.ev.google, .ev.own { background: color-mix(in oklab, var(--ink) 7%, var(--block)); color: var(--ink); padding-left: 11px; }
+.ev.session { background: color-mix(in oklab, var(--c) 14%, var(--block)); color: var(--ink); }
 .ev.session::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c); }
 .ev.session, .ev.own { cursor: grab; touch-action: none; transition: box-shadow .2s; }
 .ev.session:active, .ev.own:active { cursor: grabbing; box-shadow: 0 10px 24px rgba(0, 0, 0, .2); }
@@ -113,7 +118,7 @@ html[data-look="bold"] .cal-dh b { font-size: 40px; }
 .ev.suggest .acts button { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--surface-2); }
 .ev.suggest .acts button.yes { background: var(--ink); color: var(--bg); }
 /* The live preview while dragging out a new event. */
-.ev.creating { background: color-mix(in oklab, var(--accent) 16%, var(--ground)); border: 1.5px dashed var(--accent); color: var(--ink); pointer-events: none; z-index: 5; animation: none; padding: 2px 8px; }
+.ev.creating { background: color-mix(in oklab, var(--accent) 16%, var(--block)); border: 1.5px dashed var(--accent); color: var(--ink); pointer-events: none; z-index: 5; animation: none; padding: 2px 8px; }
 .due-mark { position: absolute; left: 3px; right: 3px; z-index: 4; display: flex; align-items: center; gap: 5px; height: 26px; margin-top: -13px; padding: 0 7px 0 10px; border-radius: 4px; background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--c); }
 .due-mark.done { opacity: .6; }
 .due-mark .mini-check { width: 15px; height: 15px; }
