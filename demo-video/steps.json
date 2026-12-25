@@ -1280,7 +1280,7 @@
    "steps": [
     {
      "op": "click",
-     "name": "^Add a task, note or folder$",
+     "name": "^New$",
      "role": "button",
      "fixed": true
     },
@@ -1338,12 +1338,23 @@
     },
     {
      "op": "click",
-     "name": "^Find study times",
-     "role": "button"
+     "name": "^Plan$",
+     "role": "button",
+     "fixed": true
     },
     {
      "op": "pause",
      "ms": 700
+    },
+    {
+     "op": "click",
+     "name": "^Find study times",
+     "role": "menuitem",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 900
     },
     {
      "op": "click",
@@ -1398,6 +1409,18 @@
     {
      "op": "pause",
      "ms": 2500
+    },
+    {
+     "op": "click",
+     "name": "^Close$",
+     "role": "button",
+     "fixed": true,
+     "optional": true,
+     "timeout": 3
+    },
+    {
+     "op": "pause",
+     "ms": 700
     }
    ]
   },
@@ -1410,8 +1433,23 @@
     },
     {
      "op": "click",
+     "name": "^Plan$",
+     "role": "button",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 700
+    },
+    {
+     "op": "click",
      "name": "^Send to Google Calendar$",
-     "role": "button"
+     "role": "menuitem",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 900
     },
     {
      "op": "wait",
@@ -1612,17 +1650,35 @@
     },
     {
      "op": "click",
-     "name": "^Spread out my work",
-     "role": "button"
+     "name": "^Plan$",
+     "role": "button",
+     "fixed": true
     },
     {
      "op": "pause",
-     "ms": 3500
+     "ms": 700
     },
     {
      "op": "click",
      "name": "^Spread out my work",
-     "role": "button"
+     "role": "menuitem",
+     "fixed": true
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "pause",
+     "ms": 3000
+    },
+    {
+     "op": "click",
+     "name": "^Close$",
+     "role": "button",
+     "fixed": true,
+     "optional": true,
+     "timeout": 3
     },
     {
      "op": "pause",
