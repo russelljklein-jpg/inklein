@@ -15,6 +15,13 @@
      "only": "practice"
     },
     {
+     "op": "click",
+     "name": "tap to enter|^Enter",
+     "role": "any",
+     "optional": true,
+     "timeout": 6
+    },
+    {
      "op": "wait",
      "name": "^Continue with Google",
      "role": "button",
