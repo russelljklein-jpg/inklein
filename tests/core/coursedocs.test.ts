@@ -176,3 +176,34 @@ describe('keeping the to-do list in step with a document', () => {
     expect(planWork(F, [], left, [], today, 6).retire).toEqual([]);
   });
 });
+
+import { periodsWith, quarterStyle } from '../../supabase/functions/_shared/core/coursedocs';
+
+describe('how quarters count, in a document\'s own words', () => {
+  it.each([
+    ['Semester grades are cumulative.', 'together'],
+    ['Your grade is cumulative over the semester; it does not reset at the quarter.', 'together'],
+    ['Quarter grades are progress reports only.', 'together'],
+    ['Quarter grades are not averaged; all work counts toward the semester grade.', 'together'],
+    ['The semester grade is the average of the two quarter grades.', 'separate'],
+    ['Q1 and Q2 grades are averaged to determine the semester grade.', 'separate'],
+    ['Grades start over at the beginning of each quarter.', 'separate'],
+    ['There is a cumulative final exam at the end of the semester worth 20% of your grade.', null],
+    ['Your grade is the average of your tests.', null],
+    ['We read four novels each semester.', null],
+    ['Tests 60%\nHomework 40%', null],
+  ])('%s', (text, want) => { expect(quarterStyle(text)).toBe(want); });
+  it('makes even semesters that count that way when no weights are written, and lets written weights win', () => {
+    const t = periodsWith(null, 'together')!;
+    expect(t.map(n => [n.key, n.weight, n.together, n.children!.map(c => c.key)])).toEqual([['s1', 50, true, ['q1', 'q2']], ['s2', 50, true, ['q3', 'q4']]]);
+    const written = localPeriods('Semester grade: Quarter 1 40%, Quarter 2 40%, Semester exam 20%.')!;
+    expect(periodsWith(written, 'together')).toEqual(written);
+    expect(periodsWith(null, null)).toBeNull();
+  });
+  it('takes the reading service\'s answer', () => {
+    const raw = { isGradingDocument: true, method: 'points', categories: [], missing: 'unknown' };
+    expect(normalizeGrading({ ...raw, quarters: 'together' })?.periods?.[0].together).toBe(true);
+    expect(normalizeGrading({ ...raw, quarters: 'separate' })?.periods?.[0].together).toBe(false);
+    expect(normalizeGrading({ ...raw, quarters: 'unknown' })?.periods ?? null).toBeNull();
+  });
+});

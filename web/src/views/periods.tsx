@@ -1,6 +1,6 @@
 import { Fragment } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { buildTree, cleanTree, leaves, refKey, shapeOf, spanOf, treeWarnings, undated, type PeriodNode, type PeriodTree } from '@core/periods';
+import { buildTree, cleanTree, countsTogether, leaves, refKey, shapeOf, spanOf, treeWarnings, undated, withTogether, type PeriodNode, type PeriodTree } from '@core/periods';
 import { Icon } from '../ui/icons';
 import { Seg, Switch } from '../ui/kit';
 
@@ -33,7 +33,9 @@ export function useTreeDraft(initial: PeriodTree | null, persist: (t: PeriodTree
 
 /** A new shape keeps dates already typed for the same quarter or semester, and the period it shows first. */
 export function reshape(shape: Shape, exam: number | null, had: PeriodTree | null): PeriodTree {
-  const t = buildTree(shape, { exam, primary: had?.primary });
+  const was = countsTogether(had);
+  const built = buildTree(shape, { exam, primary: had?.primary });
+  const t = shape === 'semesters-quarters' ? withTogether(built, was ?? true) : built;
   const dated = new Map(leaves(had).filter(l => l.start || l.end).map(l => [l.key, l]));
   return { ...t, nodes: mapNodes(t.nodes, n => { const o = dated.get(n.key); return o && !n.children?.length ? { ...n, start: o.start ?? null, end: o.end ?? null } : n; }) };
 }
@@ -79,7 +81,9 @@ export function PeriodTreeEditor({ tree, school, onChange, extra = [], picked, o
   };
   const warnings = has ? treeWarnings(tree!, school).filter(w => !w.includes('no dates yet')) : [];   // each row already says so
   if (has && undated(tree!, school)) warnings.unshift('None of these have dates yet, so the grade is for the whole year. Add the dates (or your school\'s quarters in Settings) to grade by period.');
-  const row = (n: PeriodNode, parent: string, depth: number): preact.JSX.Element => {
+  const together = countsTogether(has ? tree : null);
+  const foldedAll = together === true && !tree!.nodes.some(n => n.children?.some(c => c.exam));   // no quarter grades to show first
+  const row = (n: PeriodNode, parent: string, depth: number, folded: boolean): preact.JSX.Element => {
     const leaf = !n.children?.length;
     const span = leaf && !n.exam ? spanOf(n, school) : null;
     const own = !!(n.start || n.end);
@@ -93,9 +97,9 @@ export function PeriodTreeEditor({ tree, school, onChange, extra = [], picked, o
             {leaf && !n.exam && <small class="faint">{span ? `${shortDay(span.start)} to ${shortDay(span.end)}` : 'no dates yet'}</small>}
             {n.exam && <small class="faint">placed by title ("final", "exam")</small>}
           </span>
-          <label class="pe-w"><input class="input num" type="number" min="0" max="100" step="any" value={n.weight ?? ''} placeholder="equal" disabled={locked} aria-label={`${n.name} weight percent`}
+          {!(folded && !n.exam) && <label class="pe-w"><input class="input num" type="number" min="0" max="100" step="any" value={n.weight ?? ''} placeholder="equal" disabled={locked} aria-label={`${n.name} weight percent`}
             onInput={e => edit(n.key, { weight: weightOf((e.target as HTMLInputElement).value) }, 'weight', false)}
-            onChange={e => edit(n.key, { weight: weightOf((e.target as HTMLInputElement).value) }, 'weight')} /><span class="faint">% of {parent}</span></label>
+            onChange={e => edit(n.key, { weight: weightOf((e.target as HTMLInputElement).value) }, 'weight')} /><span class="faint">% of {parent}</span></label>}
           {!locked && <button class="iconbtn" aria-label={`Remove ${n.name}`} onClick={() => remove(n.key)}><Icon name="close" /></button>}
         </div>
         {leaf && !n.exam && !locked && (!span || own) && (
@@ -110,7 +114,7 @@ export function PeriodTreeEditor({ tree, school, onChange, extra = [], picked, o
           <button class="link xs" onClick={() => add(n.key, false)}><Icon name="plus" />Add a period</button>
           {!n.children!.some(c => c.exam) && <button class="link xs" onClick={() => add(n.key, true)}><Icon name="plus" />Add an exam</button>}
         </div>}
-        {n.children?.map(c => row(c, n.name, depth + 1))}
+        {n.children?.map(c => row(c, n.name, depth + 1, n.together === true))}
       </Fragment>
     );
   };
@@ -130,13 +134,17 @@ export function PeriodTreeEditor({ tree, school, onChange, extra = [], picked, o
           <Switch label="Each semester has a final exam" on={exam != null} onChange={v => onChange(reshape(shape, v ? 20 : null, now()), { save: true, kind: 'shape' })} /></div>
       )}
       {has && <>
-        <div class="pe-tree">{tree!.nodes.map(n => row(n, 'the year', 0))}</div>
+        {together != null && !locked && <div class="field"><span>How quarters count</span>
+          <Seg label="How quarters count" value={together ? 'together' : 'separate'} onChange={v => { const t = now(); if (t) onChange(withTogether(t, v === 'together'), { save: true, kind: 'weight' }); }}
+            options={[['together', 'One semester grade'], ['separate', 'Each on its own']]} />
+          <small class="faint">{together ? 'All of a semester\'s work counts together. Quarters only set when it starts and ends.' : 'Each quarter gets a grade, and the semester combines them by these weights.'}</small></div>}
+        <div class="pe-tree">{tree!.nodes.map(n => row(n, 'the year', 0, false))}</div>
         {!locked && <div class="pe-add"><button class="link xs" onClick={() => add(null, false)}><Icon name="plus" />Add a period</button>
           {!tree!.nodes.some(c => c.exam) && <button class="link xs" onClick={() => add(null, true)}><Icon name="plus" />Add a final exam for the year</button>}</div>}
         {warnings.map((w, i) => <p key={i} class="small" style={{ color: 'var(--warn)' }}>{w}</p>)}
         {!locked && <div class="field"><span>Show first</span>
-          <Seg label="Show first" value={tree!.primary ?? 'top'} onChange={v => onChange({ ...tree!, primary: v }, { save: true, kind: 'primary' })}
-            options={[['top', tree!.nodes[0]?.children?.length ? 'This semester' : 'This period'], ...(tree!.nodes.some(n => n.children?.length) ? [['leaf', 'This quarter'] as ['leaf', string]] : []), ['year', 'The year']]} />
+          <Seg label="Show first" value={foldedAll && tree!.primary === 'leaf' ? 'top' : tree!.primary ?? 'top'} onChange={v => onChange({ ...tree!, primary: v }, { save: true, kind: 'primary' })}
+            options={[['top', tree!.nodes[0]?.children?.length ? 'This semester' : 'This period'], ...(!foldedAll && tree!.nodes.some(n => n.children?.length) ? [['leaf', 'This quarter'] as ['leaf', string]] : []), ['year', 'The year']]} />
         </div>}
       </>}
     </div>

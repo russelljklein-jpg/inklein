@@ -81,8 +81,16 @@ describe('picking a quarter', () => {
     assignments.value = ['doc', 'sem', 'school'].map(c => work({ id: c, course_id: c, due_date: '2026-12-01' })) as never;
     grades.value = ['doc', 'sem', 'school'].map(c => ({ assignment_id: c, state: 'graded', points_earned: 80, points_possible: 100 })) as never;
     const where = (c: string) => courseGrades.value.get(c)!.tree!.res.placements.get(c)!.key;
-    expect([where('doc'), where('sem'), where('school')]).toEqual(['q2', 's1', 'q2']);
+    expect([where('doc'), where('sem'), where('school')]).toEqual(['q2', 's1', 's1']);   // the school's even quarters count together
     for (const c of ['doc', 'sem', 'school']) expect(courseGrades.value.get(c)!.shown).toMatchObject({ percent: 80, label: 'Semester 1' });
+  });
+  it('with only the first two quarters\' dates in and nothing chosen, a class gets one running semester grade', () => {
+    policies.value = [{ course_id: 'c', method: 'points', periods: null }] as never;
+    assignments.value = [work({ id: 'a', due_date: '2026-10-01' }), work({ id: 'b', due_date: '2026-12-01' })] as never;
+    grades.value = [{ assignment_id: 'a', state: 'graded', points_earned: 90, points_possible: 100 }, { assignment_id: 'b', state: 'graded', points_earned: 30, points_possible: 50 }] as never;
+    expect(courseGrades.value.get('c')!.shown).toMatchObject({ percent: 80, label: 'Semester 1' });
+    profile.value = { timezone: NY, prefs: { periods: { preset: 'none', nodes: [] } } } as never;
+    expect(courseGrades.value.get('c')!.shown).toMatchObject({ percent: 80, label: null });   // "whole year", picked on purpose
   });
   it('offers the quarters before they have dates, and nothing in a whole-year class', () => {
     periods.value = [];

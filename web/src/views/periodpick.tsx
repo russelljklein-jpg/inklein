@@ -1,6 +1,6 @@
 /** Which quarter (or other grading period) work counts in: by its date, or the one the student picks. */
 import { gradingPeriodsOf } from '../lib/derive';
-import { place, refKey } from '@core/periods';
+import { leafFor, leaves, place, refKey } from '@core/periods';
 
 /** A period's name in a letter or two, for a row with little room: "Semester 1" is S1, "Winter exam" is WE. */
 export function shortPeriod(name: string): string {
@@ -13,7 +13,7 @@ export function PeriodSelect({ courseId, title, date, chosen, onPick, small }: {
   const p = gradingPeriodsOf(courseId);
   if (!p) return null;
   const auto = p.options.find(o => o.key === place({ title, date }, null, p.tree, p.school).key)?.name;
-  const value = chosen && p.options.some(o => o.key === chosen) ? chosen : '';
+  const value = (chosen && leafFor(leaves(p.tree), chosen)?.key) || '';
   const select = (
     <select class={small ? 'period-pick' : 'input period-pick'} aria-label={title ? `Grading period for ${title}` : 'Grading period'} value={value}
       onChange={e => onPick((e.target as HTMLSelectElement).value || null)}>

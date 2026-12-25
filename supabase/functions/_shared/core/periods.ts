@@ -24,6 +24,13 @@ export interface PeriodNode {
   end?: string | null;
   /** An exam or other part with no dates of its own: work lands here only when chosen or clearly an exam. */
   exam?: boolean;
+  /**
+   * How a semester made of quarters is graded. True: all its work counts together, one running grade, and the
+   * quarters only say when it starts and ends. False: each quarter is graded on its own, then combined by weight.
+   */
+  together?: boolean;
+  /** Parts folded into this one (see foldTogether): work placed in one of them by hand counts here. */
+  covers?: string[];
   children?: PeriodNode[];
 }
 
@@ -84,6 +91,7 @@ export function cleanTree(raw: unknown): PeriodTree | null {
     if (typeof o.start === 'string' && DATE.test(o.start)) out.start = o.start;
     if (typeof o.end === 'string' && DATE.test(o.end)) out.end = o.end;
     if (o.exam === true && !kids.length) out.exam = true;
+    if (typeof o.together === 'boolean' && kids.length) out.together = o.together;
     if (kids.length) out.children = kids;
     return out;
   };
@@ -111,6 +119,52 @@ export function treeWarnings(tree: PeriodTree, school: SchoolPeriod[]): string[]
   const dated = spans.filter(x => x.s).sort((a, b) => a.s!.start.localeCompare(b.s!.start));
   for (let i = 1; i < dated.length; i++) if (dated[i].s!.start <= dated[i - 1].s!.end) out.push(`${dated[i - 1].l.name} and ${dated[i].l.name} overlap.`);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Quarters graded together or one by one
+// ---------------------------------------------------------------------------
+
+const isQuarters = (n: PeriodNode) => (n.children ?? []).filter(c => !c.exam).length > 1;
+
+/** Each semester made of quarters, set to count its work together or quarter by quarter. */
+export function withTogether(tree: PeriodTree, together: boolean): PeriodTree {
+  return { ...tree, nodes: tree.nodes.map(n => (isQuarters(n) ? { ...n, together } : n)) };
+}
+
+/** Whether the tree's semesters count together. Null when it has no semesters made of quarters. */
+export function countsTogether(tree: PeriodTree | null): boolean | null {
+  const s = (tree?.nodes ?? []).filter(isQuarters);
+  return s.length ? s.every(n => n.together === true) : null;
+}
+
+/**
+ * The school's periods, for a class whose course documents don't say how quarters count: a semester's work counts
+ * together unless its quarters were given different weights, or it was set to be graded quarter by quarter.
+ */
+export function schoolDefault(tree: PeriodTree): PeriodTree {
+  return { ...tree, nodes: tree.nodes.map(n => {
+    if (!isQuarters(n) || n.together != null) return n;
+    const ws = n.children!.filter(c => !c.exam).map(c => c.weight);
+    return { ...n, together: ws.every(w => w === ws[0]) };
+  }) };
+}
+
+/**
+ * The tree as it is graded: a semester whose work counts together becomes one period running from its first
+ * quarter's start to its last one's end (beside its exam, when it has one). Everything else stays as it is.
+ */
+export function foldTogether(tree: PeriodTree, school: SchoolPeriod[]): PeriodTree {
+  return { ...tree, nodes: tree.nodes.map(n => {
+    if (!n.together || !isQuarters(n)) return n;
+    const parts = n.children!.filter(c => !c.exam), exams = n.children!.filter(c => c.exam);
+    const spans = parts.map(c => spanOf(c, school)).filter((x): x is { start: string; end: string } => !!x);
+    const dates = { ref: n.ref ?? n.name, covers: parts.map(c => c.key), ...(spans.length === parts.length ? { start: spans.map(x => x.start).sort()[0], end: spans.map(x => x.end).sort().reverse()[0] } : {}) };
+    if (!exams.length) return { key: n.key, name: n.name, weight: n.weight, ...dates };
+    const set = parts.every(c => c.weight != null);
+    const { together: _t, ...rest } = n;
+    return { ...rest, children: [{ key: n.key + 'w', name: `${n.name} work`, weight: set ? parts.reduce((a, c) => a + c.weight!, 0) : null, ...dates }, ...exams] };
+  }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +268,9 @@ export function nodeSpan(n: PeriodNode, school: SchoolPeriod[]): { start: string
 
 const EXAM = /\b(final|midterm|mid-term|semester|cumulative)\s+(exam|examination|assessment|test)\b|\bexam\b/i;
 
+/** The part a hand-picked key means: itself, or the semester it's folded into. */
+export const leafFor = (ls: PeriodNode[], key: string): PeriodNode | null => ls.find(l => l.key === key) ?? ls.find(l => l.covers?.includes(key)) ?? null;
+
 export interface Placement { key: string | null; how: 'chosen' | 'date' | 'exam' | 'none'; reason: string | null }
 
 /**
@@ -223,7 +280,8 @@ export interface Placement { key: string | null; how: 'chosen' | 'date' | 'exam'
  */
 export function place(item: { title: string; date: string | null }, chosen: string | null | undefined, tree: PeriodTree, school: SchoolPeriod[]): Placement {
   const ls = leaves(tree);
-  if (chosen && ls.some(l => l.key === chosen)) return { key: chosen, how: 'chosen', reason: null };
+  const mine = chosen ? leafFor(ls, chosen) : null;
+  if (mine) return { key: mine.key, how: 'chosen', reason: null };
   const day = item.date?.slice(0, 10) ?? null;
   if (!day) return { key: null, how: 'none', reason: 'No due date, so it isn\'t in a grading period. Choose one for it.' };
   // An exam part of a semester: "Semester 1 final exam" dated inside Semester 1.
