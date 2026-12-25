@@ -138,7 +138,7 @@ public static class Demo {
 [Demo]::Init()
 $A = [System.Windows.Automation.AutomationElement]
 $CT = [System.Windows.Automation.ControlType]
-$ROLES = @{ button = @($CT::Button); link = @($CT::Hyperlink); checkbox = @($CT::CheckBox); edit = @($CT::Edit); menuitem = @($CT::MenuItem, $CT::Button); item = @($CT::ListItem, $CT::DataItem); slider = @($CT::Slider) }
+$ROLES = @{ spin = $CT::Spinner; button = @($CT::Button); link = @($CT::Hyperlink); checkbox = @($CT::CheckBox); edit = @($CT::Edit); menuitem = @($CT::MenuItem, $CT::Button); item = @($CT::ListItem, $CT::DataItem); slider = @($CT::Slider) }
 $script:log = New-Object System.Collections.ArrayList
 $script:says = New-Object System.Collections.ArrayList
 $script:cuts = New-Object System.Collections.ArrayList
@@ -275,7 +275,7 @@ function Run($s) {
       [Demo]::Keys('ctrl+l'); [Demo]::Wait(150); [Demo]::Type($s.text, 28); [Demo]::Wait(200); [Demo]::Keys('enter'); [Demo]::Wait(1200)
     }
     'date' {
-      $r = Pick ([pscustomobject]@{ name = '^[Mm]onth'; last = $false }); if (-not $r) { $r = Await $s }
+      $r = Pick ([pscustomobject]@{ role = 'spin'; name = '^[Mm]onth'; last = $true }); if (-not $r) { $r = Await $s }
       Go $r; [Demo]::Click(); [Demo]::Wait(200)
       $f = [Globalization.CultureInfo]::CurrentCulture.DateTimeFormat.ShortDatePattern.ToLower()
       $d = (Get-Date).AddDays([int]$s.days); $m = $d.ToString('MM'); $dd = $d.ToString('dd'); $y = $d.ToString('yyyy')
