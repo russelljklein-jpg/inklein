@@ -64,7 +64,7 @@ export function Grades({ courseId }: { courseId?: string }) {
               const g = courseGrades.value.get(c.id)!;
               const tl = courseTimeline(c.id), recent = tl.filter(p => +new Date(p.at) > now.value - 7 * 864e5);
               // A score with no date of its own only shows the day it was added, which isn't a change this week.
-              const delta = !g.tree && !g.skills && recent.every(p => p.how !== 'added') && recent.length && tl.length > recent.length && g.shown.percent != null ? g.shown.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
+              const delta = !g.tree && !g.skills && recent.every(p => p.how !== 'added' && p.how !== 'undated') && recent.length && tl.length > recent.length && g.shown.percent != null ? g.shown.percent - (tl[tl.length - recent.length - 1].percent ?? 0) : null;
               const missing = g.flat.items.filter(x => x.state === 'missing').length;
               const su = setupOf(c.id);
               const work = assignments.value.some(a => a.course_id === c.id);

@@ -7,7 +7,7 @@ vi.hoisted(() => {
   const el = () => ({ dataset: {}, style: { setProperty: none, removeProperty: none }, classList: { toggle: none, add: none, remove: none }, setAttribute: none, append: none, appendChild: none, remove: none });
   g.document ??= { addEventListener: none, documentElement: el(), head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' };
 });
-import { curveAt, smooth } from '../../web/src/views/gradecharts';
+import { bigOnes, curveAt, smooth } from '../../web/src/views/gradecharts';
 
 describe('the grade curve', () => {
   it('goes through every grade and never swings past the ones it joins', () => {
@@ -25,4 +25,14 @@ describe('the grade curve', () => {
     expect(curveAt(p, 20)).toBeCloseTo(57.5, 6);
   });
   it('draws nothing it does not have', () => { expect(smooth([])).toBe(''); expect(smooth([[1, 2]])).toBe('M1,2'); });
+});
+
+describe('which assignments count for a lot', () => {
+  const pick = (w: Record<string, number>) => [...bigOnes(new Map(Object.entries(w)))];
+  it('keeps the tests and leaves out the homework', () => {
+    const hw = Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['hw' + i, 0.01]));
+    expect(pick({ ...hw, quiz: 0.1, test1: 0.3, test2: 0.3 })).toEqual(['test1', 'test2', 'quiz']);
+  });
+  it('picks none when everything counts the same, or when nothing is known', () => { expect(pick({ a: 1, b: 1, c: 1 })).toEqual([]); expect(pick({})).toEqual([]); });
+  it('ignores work that is bigger than usual but still small', () => { expect(pick(Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['w' + i, i % 3 ? 10 : 20])))).toEqual([]); });
 });

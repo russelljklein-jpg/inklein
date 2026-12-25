@@ -25,8 +25,9 @@ export interface GradeRow {
 }
 export interface GradeDate {
   at: string;
-  /** 'graded': the day it was given. 'due': its due date. 'added': no date is known, so the day Inklein got it. */
-  how: 'graded' | 'due' | 'added';
+  /** 'graded': the day it was given. 'due': its due date. 'added': no date is known, so the day Inklein got it.
+   *  'undated': no date is known and it was copied in with others, so it counts from the start of the class. */
+  how: 'graded' | 'due' | 'added' | 'undated';
   /** Worked out afterwards: the grade only reached Inklein at this moment. Null when it was recorded as it happened. */
   until: string | null;
 }
@@ -57,5 +58,11 @@ export function gradeDates(rows: GradeRow[], since: string | null, tz: string): 
     const late = (start != null && at < start) || (learned != null && learned - at > LATE);
     out.set(r.id, { at: new Date(at).toISOString(), how, until: late ? new Date(Math.max(start ?? at, learned ?? at)).toISOString() : null });
   }
+  // Scores with no date that came in together, or when the class did, weren't given that day. Put there, they'd make the
+  // grade look like it jumped, so they count from just before the class's first dated grade.
+  const loose = rows.filter(r => out.get(r.id)?.how === 'added'), dayOf = (r: GradeRow) => localDate(out.get(r.id)!.at, tz);
+  const first = Math.min(...[...out.values()].filter(d => d.how !== 'added').map(d => +new Date(d.at)));
+  for (const r of loose.filter(r => (start != null && +new Date(out.get(r.id)!.at) - start < LATE) || loose.filter(x => dayOf(x) === dayOf(r)).length >= BATCH).map(r => ({ id: r.id, got: out.get(r.id)!.at })))
+    out.set(r.id, { at: Number.isFinite(first) ? new Date(Math.min(first - 6e4, +new Date(r.got))).toISOString() : r.got, how: 'undated', until: Number.isFinite(first) ? r.got : null });
   return out;
 }
