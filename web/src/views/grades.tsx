@@ -174,7 +174,7 @@ function ClassGrade({ courseId }: { courseId: string }) {
                 })}
               </tbody>
             </table>
-            <MoreRows all={newest.length} some={recent.length} open={every} onToggle={() => setEvery(!every)} what="grades" />
+            <MoreRows all={newest.length} some={recent.length} open={every} onToggle={() => setEvery(!every)} />
           </div>
         )}
       </section>}
@@ -205,9 +205,9 @@ function shortList<T>(list: T[], matters: (x: T) => boolean): T[] {
   const m = list.filter(matters);
   return (m.length ? m : list).slice(0, FEW);
 }
-function MoreRows({ all, some, open, onToggle, what }: { all: number; some: number; open: boolean; onToggle: () => void; what: string }) {
+function MoreRows({ all, some, open, onToggle }: { all: number; some: number; open: boolean; onToggle: () => void }) {
   if (all <= some) return null;
-  return <button class="more-rows" aria-expanded={open} onClick={onToggle}>{open ? 'Show fewer' : `Show all ${all} ${what}`}<Icon name={open ? 'up' : 'down'} /></button>;
+  return <button class="more-rows" aria-expanded={open} onClick={onToggle}>{open ? 'Show fewer' : `Show all ${all} assignments`}<Icon name={open ? 'up' : 'down'} /></button>;
 }
 
 const METHOD_NAME: Record<string, string> = { weighted: 'Weighted categories', skills: 'Standards-based', standards: 'Standards-based', points: 'Total points', manual: 'Grade you entered', unset: 'Grading not set up' };
@@ -735,7 +735,7 @@ function SkillWork({ courseId }: { courseId: string }) {
             );
           })}</tbody>
         </table>
-        <MoreRows all={work.length} some={recent.length} open={every} onToggle={() => setEvery(!every)} what="assignments" />
+        <MoreRows all={work.length} some={recent.length} open={every} onToggle={() => setEvery(!every)} />
       </div>
     </section>
   );

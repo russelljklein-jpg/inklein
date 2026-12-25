@@ -251,7 +251,7 @@ async def main():
       await expect(pg.locator('tr', has_text='Pop quiz')).to_be_visible()
       # A long list opens on its latest graded work; the rest is one tap away.
       more = pg.locator('.more-rows')
-      await expect(more).to_contain_text('Show all 9 grades')
+      await expect(more).to_contain_text('Show all 9 assignments')
       await expect(pg.locator('.tbl tr', has_text='Lab report: osmosis')).to_have_count(0)
       await more.click()
       await expect(pg.locator('.tbl tr', has_text='Lab report: osmosis')).to_be_visible()
