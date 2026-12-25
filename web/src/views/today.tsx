@@ -28,22 +28,23 @@ import { folderMenu, newFolder, selected, selecting, startSelect, toggleSelect }
 import { newNote } from './notes';
 import { viewInApp } from './classroomwin';
 import { Spread } from './planning';
+import { TRY, TryToday } from './today-try';
 
 // ---------- small remembered UI state ----------
 const lsGet = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } };
 const lsSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* fine */ } };
 export const filters = signal<string[]>(lsGet('inklein.filters', []));
-const shut = signal<Record<string, boolean>>(lsGet('inklein.shut', { done: true, later: true }));
+export const shut = signal<Record<string, boolean>>(lsGet('inklein.shut', { done: true, later: true }));
 const openFolders = signal<Set<string>>(new Set());
-const toggleShut = (k: string) => { shut.value = { ...shut.value, [k]: !shut.value[k] }; lsSet('inklein.shut', shut.value); };
-const setFilters = (f: string[]) => { filters.value = f; lsSet('inklein.filters', f); };
+export const toggleShut = (k: string) => { shut.value = { ...shut.value, [k]: !shut.value[k] }; lsSet('inklein.shut', shut.value); };
+export const setFilters = (f: string[]) => { filters.value = f; lsSet('inklein.filters', f); };
 
-const TYPES: Record<string, (r: Row) => boolean> = {
+export const TYPES: Record<string, (r: Row) => boolean> = {
   tests: r => r.a.kind === 'test' || r.a.kind === 'quiz',
   missing: r => r.missing || r.overdue,
   mine: r => r.a.source === 'manual',
 };
-function passes(r: Row) {
+export function passes(r: Row) {
   const f = filters.value, types = f.filter(k => TYPES[k]), cls = f.filter(k => k.startsWith('c:')).map(k => k.slice(2));
   return (!types.length || types.some(k => TYPES[k](r))) && (!cls.length || cls.includes(r.a.course_id ?? 'none'));
 }
@@ -62,7 +63,7 @@ function testFlag(r: Row, t: string): { text: string; soon: boolean } | null {
   if (n < 0) return null;
   return { text: `${what} ${n === 0 ? 'today' : n === 1 ? 'tmrw' : n + 'd'}`, soon: n <= 2 };
 }
-const dayName = (d: string, t: string) => d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d);
+export const dayName = (d: string, t: string) => d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d);
 /** For the middle of a sentence: "today", "tomorrow", "Thursday", "Dec 14". */
 const when = (d: string, t: string) => d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : d > t && d < addDays(t, 7) ? weekdayLong(d) : monthDay(d);
 /** "2:14 PM" today, otherwise "Mon" or "Nov 28". */
@@ -89,6 +90,7 @@ function group(list: Row[]): Item[] {
 
 // ---------- the page ----------
 export function Today() {
+  if (TRY) return <TryToday />;
   const t = today.value;
   const all = rows.value;
   const plan = buildPlan(all.filter(r => r.a.status === 'done' || passes(r)), t);
@@ -199,11 +201,11 @@ function MissingAll({ list }: { list: Row[] }) {
   );
 }
 
-function Items({ list, t }: { list: Row[]; t: string }) {
+export function Items({ list, t }: { list: Row[]; t: string }) {
   return <>{group(list).map((it, i) => it.kind === 'task' ? <TaskRow key={it.r.a.id} r={it.r} t={t} i={i} /> : <FolderRow key={'f:' + it.f.id} f={it.f} parts={it.parts} t={t} i={i} />)}</>;
 }
 
-function TodayBlock({ plan, t }: { plan: ReturnType<typeof buildPlan>; t: string }) {
+export function TodayBlock({ plan, t }: { plan: ReturnType<typeof buildPlan>; t: string }) {
   const list = plan.today, done = plan.doneToday, total = list.length + done.length;
   const l = dayLoad(list, t);
   return (
@@ -239,7 +241,7 @@ function DoneToday({ done, t }: { done: Row[]; t: string }) {
   );
 }
 
-function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: string; days: string[]; plan: ReturnType<typeof buildPlan>; t: string; onSpread: () => void }) {
+export function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: string; days: string[]; plan: ReturnType<typeof buildPlan>; t: string; onSpread: () => void }) {
   const isShut = !!shut.value[k];
   const inWeek = days.flatMap(d => plan.byDay.get(d) ?? []);
   const l = daysLoad(inWeek, days);
@@ -259,7 +261,7 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
   );
 }
 
-function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
+export function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
   const k = 'd:' + d, isShut = !!shut.value[k] && list.length > 0;
   const l = dayLoad(list, d);
   const free = !list.length;
@@ -278,7 +280,7 @@ function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
   );
 }
 
-function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[]; t: string }) {
+export function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[]; t: string }) {
   const isShut = !!shut.value[k];
   const total = list.reduce((m, r) => m + r.minutes, 0);
   return (
