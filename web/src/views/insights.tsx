@@ -1,17 +1,19 @@
 /** Insights: what would help most, how grades moved, and where the workload bunches up. Real grades only. */
 import { useState } from 'preact/hooks';
-import { now } from '../data/store';
+import { assignments, now } from '../data/store';
+import type { Assignment } from '../data/types';
 import { courseColor, courseGrades, courseShort, courseTimeline, skillInfo, today, visibleCourses } from '../lib/derive';
 import { dayLoad, daysLoad, rows, type Row } from '../lib/work';
 import { Hero, Meter } from '../ui/bits';
-import { addDays, dayLabel, mins, monthDay, pct, weekdayShort } from '../lib/format';
+import { addDays, dayLabel, mins, monthDay, pct } from '../lib/format';
 import { weekStart } from '@core/dates';
 import { pctText } from '@core/priority';
 import { Icon } from '../ui/icons';
 import { Empty, Panel, Seg } from '../ui/kit';
 import { href } from '../ui/router';
-import { openAssignment } from './assignment';
+import { DayChart } from './daychart';
 import { GradesOverTime } from './gradecharts';
+import { MissingHelp, UpcomingHelp } from './helpnow';
 import { Spread } from './planning';
 import { needLine } from './today';
 
@@ -42,21 +44,23 @@ function bigAhead(t: string): Row[] {
     .sort((x, y) => weight(y) - weight(x) || (x.dueMs ?? 0) - (y.dueMs ?? 0));
 }
 
-interface Help { key: string; score: number; icon: string; tone: string; title: string; sub: string; to: string; open?: string; worth?: number | null }
+interface Help { key: string; score: number; icon: string; tone: string; title: string; sub: string; to: string; work?: Assignment; missing?: Assignment[]; courseId?: string; worth?: number | null }
 /** At most four things that would move a grade the most, from real numbers only: missing work first, then the upcoming
- *  work that counts most. The hints about cutoffs and weak categories only fill in when nothing big is coming up. */
+ *  work that counts most. The hints about cutoffs and weak categories only fill in when nothing big is coming up.
+ *  Work opens in place, one at a time, to what you can do about it; the first one starts open. */
 function Helps() {
+  const [on, setOn] = useState<string | null | undefined>(undefined);
   const out: Help[] = [];
   const t = today.value;
   for (const c of visibleCourses.value) {
     const g = courseGrades.value.get(c.id); if (!g) continue;
     const r = g.result, name = courseShort(c), to = href(`/grades/${c.id}`);
-    const miss = g.items.filter(i => i.state === 'missing');
-    if (miss.length) {
+    const miss = g.items.filter(i => i.state === 'missing'), left = miss.map(i => assignments.value.find(a => a.id === i.id)).filter((a): a is Assignment => !!a && a.status !== 'done');
+    if (left.length) {
       const drop = r.ifMissingCountsAsZero?.percent != null && r.percent != null ? r.percent - r.ifMissingCountsAsZero.percent : null;
-      out.push({ key: 'm' + c.id, score: 100 + (drop ?? 0), icon: 'alert', tone: 'var(--bad)', to,
-        title: `${name}: ${miss.length} missing`,
-        sub: drop != null && drop > 0.05 ? `As zeros, your grade drops ${drop.toFixed(1)} points to ${pct(r.ifMissingCountsAsZero!.percent)}.` : miss.map(i => i.title).slice(0, 2).join(', ') });
+      out.push({ key: 'm' + c.id, score: 100 + (drop ?? 0), icon: 'alert', tone: 'var(--bad)', to, missing: left, courseId: c.id,
+        title: `${name}: ${left.length} missing`,
+        sub: drop != null && drop > 0.05 && left.length === miss.length ? `As zeros, your grade drops ${drop.toFixed(1)} points to ${pct(r.ifMissingCountsAsZero!.percent)}.` : left.map(a => a.title).slice(0, 2).join(', ') });
     }
     if (r.percent != null && g.engine.scale.length) {
       const sc = [...g.engine.scale].sort((a, b) => b.min - a.min), i = sc.findIndex(x => r.percent! >= x.min);
@@ -76,23 +80,31 @@ function Helps() {
   const missing = out.filter(h => h.icon === 'alert').sort((a, b) => b.score - a.score).slice(0, ahead.length ? 1 : 4);
   const big = ahead.slice(0, 4 - missing.length).map((x): Help => {
     const c = visibleCourses.value.find(k => k.id === x.a.course_id), sk = skillInfo(x.a);
-    return { key: 'b' + x.a.id, score: 0, icon: 'flag', tone: courseColor(x.a.course_id), to: href('/'), open: x.a.id, worth: x.worth, title: x.a.title,
+    return { key: 'b' + x.a.id, score: 0, icon: 'flag', tone: courseColor(x.a.course_id), to: href('/'), work: x.a, worth: x.worth, title: x.a.title,
       sub: [`${c ? `${courseShort(c)}, due` : 'Due'} ${dayLabel(x.due!, t)}.`, sk?.standards.length ? `Scores ${sk.standards.join(' and ')}.` : needLine(x)].filter(Boolean).join(' ') };
   });
   const top = ahead.length ? [...missing, ...big] : out.sort((a, b) => b.score - a.score).slice(0, 4);
   if (!top.length) return null;
+  const open = on === undefined ? top.find(h => h.work || h.missing)?.key : on;
   return (
     <section class="section ins-help">
       <div class="section-head"><h2>What would help most</h2></div>
       <div class="helps">
-        {top.map(h => (
-          <a key={h.key} class="card help" href={h.to} onClick={h.open ? (e => { e.preventDefault(); openAssignment.value = h.open!; }) : undefined}>
+        {top.map(h => {
+          const face = <>
             <span class="ii" style={{ color: h.tone }}><Icon name={h.icon} /></span>
             <span class="grow"><b>{h.title}</b><small>{h.sub}</small></span>
             {h.worth != null && <span class="stat"><b>{pctText(h.worth)}</b><small>of grade</small></span>}
-            <Icon name="chevron" />
-          </a>
-        ))}
+          </>;
+          if (!h.work && !h.missing) return <a key={h.key} class="card help" href={h.to}>{face}<Icon name="chevron" /></a>;
+          const isOpen = h.key === open;
+          return (
+            <div key={h.key} class={'card help-open' + (isOpen ? ' on' : '')}>
+              <button class="help" aria-expanded={isOpen} onClick={() => setOn(isOpen ? null : h.key)}>{face}<Icon name="down" /></button>
+              {isOpen && (h.work ? <UpcomingHelp a={h.work} /> : <MissingHelp list={h.missing!} courseId={h.courseId!} />)}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -107,37 +119,32 @@ function Workload() {
     return { s, list, l: daysLoad(list, days.length ? days : [s]), big: list.filter(r => r.a.kind === 'test' || r.a.kind === 'project' || r.a.importance === 'critical').length };
   });
   const days = Array.from({ length: 14 }, (_, i) => addDays(t, i)).map(d => { const list = open.filter(r => r.day === d); return { d, list, l: dayLoad(list, d) }; });
-  const busiest = [...days].sort((a, b) => b.l.minutes - a.l.minutes)[0];
-  const maxM = Math.max(60, ...days.map(d => Math.max(d.l.minutes, d.l.budget)));
-  const [balance, setBalance] = useState<'this' | 'next' | null>(null);
-  const from = (s: string) => Array.from({ length: 7 }, (_, i) => addDays(s, i)).filter(d => d >= t);
-  const thisDays = from(start), canThis = thisDays.length > 1;   // on the week's last day there's nowhere left to move things
+  const [balance, setBalance] = useState<0 | 1 | 2 | null>(null);
+  // The third week can also use the days of the week before it, so work due early that week has somewhere to go.
+  const span = (w: number) => Array.from({ length: w === 2 ? 14 : 7 }, (_, i) => addDays(start, (w === 2 ? 7 : w * 7) + i)).filter(d => d >= t);
+  const names = ['Rest of this week', 'Next week', `Week of ${monthDay(addDays(start, 14))}`];
+  // On the week's last day there's nowhere left to move things.
+  const can = ([0, 1, 2] as const).filter(w => w > 0 || span(0).length > 1);
+  const fullest = can.reduce((a, b) => (weeks[b].l.level > weeks[a].l.level ? b : a));
   return (
     <section class="section ins-work">
-      <div class="section-head"><h2>Workload</h2><a class="link plain" href={href('/')}>Open your list</a><button class="spread-btn" onClick={() => setBalance(canThis ? 'this' : 'next')}><Icon name="spread" />Balance my week</button></div>
-      {balance && <Panel title="Balance my week" sub="Moves which day you'll work on things. Deadlines stay put." onClose={() => setBalance(null)}>
+      <div class="section-head"><h2>Workload</h2><a class="link plain" href={href('/')}>Open your list</a><button class="spread-btn" onClick={() => setBalance(fullest)}><Icon name="spread" />Balance my week</button></div>
+      {balance != null && <Panel title="Balance my week" sub="Moves which day you'll work on things. Deadlines stay put." onClose={() => setBalance(null)}>
         <div class="stack" style={{ gap: 14 }}>
-          {canThis && <Seg label="Week" value={balance} onChange={setBalance} options={[['this', 'This week'], ['next', 'Next week']]} />}
-          <Spread key={balance} days={balance === 'this' ? thisDays : from(addDays(start, 7))} />
+          <Seg label="Week" value={String(balance)} onChange={v => setBalance(Number(v) as 0 | 1 | 2)} options={can.map(w => [String(w), w === 0 ? 'This week' : w === 1 ? 'Next week' : monthDay(weeks[2].s)])} />
+          <Spread key={balance} days={span(balance)} />
         </div>
       </Panel>}
       <div class="impact" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
         {weeks.map((w, i) => (
-          <div key={w.s} style={{ display: 'grid', gap: 6, padding: 16, alignContent: 'start' }}>
-            <span class="label">{i === 0 ? 'Rest of this week' : i === 1 ? 'Next week' : `Week of ${monthDay(w.s)}`}</span>
+          <button key={w.s} class="week-tile" disabled={!w.list.length || !can.includes(i as 0)} title={w.list.length ? 'Balance this week' : undefined} onClick={() => setBalance(i as 0 | 1 | 2)}>
+            <span class="label">{names[i]}</span>
             <b>{w.l.label}</b>
             <span class="row small muted" style={{ gap: 8 }}><Meter level={w.l.level} large />{w.list.length ? <>{w.list.length} to do, about {mins(w.l.minutes)}{w.big ? `, ${w.big} big` : ''}</> : 'Nothing planned yet'}</span>
-          </div>
+          </button>
         ))}
       </div>
-      <div class="card pad ins-days" style={{ marginTop: 12 }}>
-        <div class="label" style={{ marginBottom: 10 }}>Next two weeks</div>
-        <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, alignItems: 'end', height: 110 }}>
-          {days.map((x, i) => <div key={x.d} title={`${dayLabel(x.d, t)}: ${x.l.label}, ${mins(x.l.minutes)}`} style={{ height: `${Math.max(3, (x.l.minutes / maxM) * 100)}%`, borderRadius: 'min(4px, var(--radius))', background: x.l.level === 4 ? 'var(--bad)' : x.l.level === 3 ? 'var(--warn)' : 'var(--ink-2)', opacity: x.l.minutes ? 1 : .25, transformOrigin: 'bottom', animation: `grow .6s ${i * 30}ms var(--spring) both` }} />)}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: 4, marginTop: 4 }}>{days.map(x => <span key={x.d} class="xs faint" style={{ textAlign: 'center', fontWeight: x.d === t ? 800 : 500, color: x.d === t ? 'var(--ink)' : undefined }}>{weekdayShort(x.d)[0]}</span>)}</div>
-        {busiest.l.minutes > 0 && <p class="small" style={{ marginTop: 12 }}><b>{dayLabel(busiest.d, t, { long: true })}</b> is the fullest day ({busiest.l.label.toLowerCase()}, {mins(busiest.l.minutes)}): {busiest.list.map(r => r.a.title).slice(0, 3).join(', ')}{busiest.list.length > 3 ? ` and ${busiest.list.length - 3} more` : ''}.</p>}
-      </div>
+      <DayChart days={days} />
     </section>
   );
 }
