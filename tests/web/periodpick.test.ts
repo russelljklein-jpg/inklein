@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gradeDay } from '@core/dates';
 import { assignments, courses, grades, periods, policies, profile, skillScores } from '../../web/src/data/store';
+import { shortPeriod } from '../../web/src/views/periodpick';
 import { courseGrades, gradingPeriodsOf, periodDateOf } from '../../web/src/lib/derive';
 
 // The grade views read the page's address and saved look as they load; there is no page here.
@@ -43,6 +44,12 @@ describe('the day a deadline counts for', () => {
   });
 });
 
+describe('the small tag on a score', () => {
+  it('shortens a period\'s name', () => {
+    expect(['Semester 1', 'Quarter 4', '2nd Quarter', 'Trimester 3', 'Exam', 'Semester 1 exam', 'New period'].map(shortPeriod)).toEqual(['S1', 'Q4', 'Q2', 'T3', 'Exam', 'S1E', 'NP']);
+  });
+});
+
 describe('picking a quarter', () => {
   it('moves a typed score, and the semester follows the 45/55 weights', () => {
     skillScores.value = [score('Listening 1', 'Listening', 'AE+'), score('Writing 1', 'Writing', 'EE')] as never;
@@ -62,6 +69,20 @@ describe('picking a quarter', () => {
     assignments.value = [work({ due_at: '2026-11-07T04:59:00Z' })] as never;
     grades.value = [{ assignment_id: 'a', state: 'graded', points_earned: 80, points_possible: 100, graded_at: '2026-11-20T12:00:00Z' }] as never;
     for (const timezone of [NY, 'America/La_Paz']) { profile.value = { timezone } as never; expect(quarters()).toEqual([80, null]); }
+  });
+  it('one set of school dates places work in every class, by quarter or by semester', () => {
+    const y = (nodes: object[]) => ({ preset: 'custom', primary: 'top', nodes });
+    profile.value = { timezone: NY, prefs: { periods: y([{ key: 's1', name: 'Semester 1', weight: 50, children: [{ key: 'q1', name: 'Quarter 1', weight: 50, ref: 'Q1' }, { key: 'q2', name: 'Quarter 2', weight: 50, ref: 'Q2' }] }]) } } as never;
+    courses.value = [{ id: 'doc' }, { id: 'sem' }, { id: 'school' }] as never;
+    policies.value = [{ course_id: 'doc', method: 'points', periods: TREE },
+      { course_id: 'sem', method: 'points', periods: y([{ key: 's1', name: 'Semester 1', weight: 50, ref: 'S1' }, { key: 's2', name: 'Semester 2', weight: 50, ref: 'S2' }]) },
+      { course_id: 'school', method: 'points', periods: null }] as never;
+    periods.value = [...DATES, { id: '3', name: 'Q3', starts_on: '2027-01-25', ends_on: '2027-04-02' }, { id: '4', name: 'Q4', starts_on: '2027-04-05', ends_on: '2027-06-11' }] as never;
+    assignments.value = ['doc', 'sem', 'school'].map(c => work({ id: c, course_id: c, due_date: '2026-12-01' })) as never;
+    grades.value = ['doc', 'sem', 'school'].map(c => ({ assignment_id: c, state: 'graded', points_earned: 80, points_possible: 100 })) as never;
+    const where = (c: string) => courseGrades.value.get(c)!.tree!.res.placements.get(c)!.key;
+    expect([where('doc'), where('sem'), where('school')]).toEqual(['q2', 's1', 'q2']);
+    for (const c of ['doc', 'sem', 'school']) expect(courseGrades.value.get(c)!.shown).toMatchObject({ percent: 80, label: 'Semester 1' });
   });
   it('offers the quarters before they have dates, and nothing in a whole-year class', () => {
     periods.value = [];

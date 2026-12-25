@@ -218,7 +218,8 @@ export interface Placement { key: string | null; how: 'chosen' | 'date' | 'exam'
 
 /**
  * Which leaf an item belongs to. A choice the student (or a course document) made wins; then an exam leaf takes
- * work that is clearly that exam and falls inside its parent's dates; then the date decides. No date, no guess.
+ * work that is clearly that exam and falls inside its parent's dates; then the date decides (a date between two
+ * periods goes to the next one). No date, no guess.
  */
 export function place(item: { title: string; date: string | null }, chosen: string | null | undefined, tree: PeriodTree, school: SchoolPeriod[]): Placement {
   const ls = leaves(tree);
@@ -245,6 +246,10 @@ export function place(item: { title: string; date: string | null }, chosen: stri
     const s = spanOf(l, school);
     if (s && day >= s.start && day <= s.end) return { key: l.key, how: 'date', reason: null };
   }
+  // Between two periods (the weekend after a quarter ends, a break): it's work for the one about to start.
+  const spans = ls.filter(l => !l.exam).map(l => ({ key: l.key, s: spanOf(l, school) })).filter((x): x is { key: string; s: { start: string; end: string } } => !!x.s);
+  const next = spans.filter(x => x.s.start > day).sort((a, b) => a.s.start.localeCompare(b.s.start))[0];
+  if (next && spans.some(x => x.s.end < day)) return { key: next.key, how: 'date', reason: null };
   return { key: null, how: 'none', reason: 'Its date is outside every grading period. Choose one for it, or check the period dates.' };
 }
 
