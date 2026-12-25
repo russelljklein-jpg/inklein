@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calculate, DEFAULT_SCALE, type Item, type Policy } from '../../supabase/functions/_shared/core/grades';
-import { calculateTree, cleanTree, findNode, place, presetTree, spanOf, treeWarnings, type PeriodTree, type SchoolPeriod } from '../../supabase/functions/_shared/core/periods';
+import { calculateTree, cleanTree, findNode, nodesUpFrom, place, presetTree, shownLevel, spanOf, treeWarnings, type PeriodTree, type SchoolPeriod } from '../../supabase/functions/_shared/core/periods';
 
 const SCHOOL: SchoolPeriod[] = [
   { name: 'Q1', starts_on: '2026-09-08', ends_on: '2026-11-06' },
@@ -112,6 +112,23 @@ describe('grades at every level', () => {
     const r = calculateTree(points, items, roadmap(), SCHOOL, '2026-12-05');
     expect(r.year.hasHypothetical).toBe(true);
     expect(findNode(r.year, 'q1')!.hasHypothetical).toBe(false);
+  });
+  it('a what-if score counts in the picked quarter, whatever its date, and moves the grades above it', () => {
+    const real = [g('a', '2026-10-01', 9, 10), g('b', '2026-12-01', 8, 10)];
+    const items: Item[] = [...real, { ...g('w', '2026-12-05', 7, 10), hypothetical: true }];
+    const was = calculateTree(points, real, roadmap(), SCHOOL, '2026-12-05'), r = calculateTree(points, items, roadmap(), SCHOOL, '2026-12-05', new Map([['w', 'q1']]));
+    const up = nodesUpFrom(r.year, 'q1');
+    expect(up.map(n => n.key)).toEqual(['q1', 's1', 'year']);
+    expect(up[0].percent).toBeCloseTo(80, 9);
+    expect(findNode(r.year, 'q2')!.percent).toBeCloseTo(findNode(was.year, 'q2')!.percent!, 9);
+    expect(up[1].percent!).toBeLessThan(findNode(was.year, 's1')!.percent!);
+    expect(nodesUpFrom(r.year, 'nope')).toEqual([]);
+  });
+  it('the what-if headline is the level the class shows', () => {
+    const up = nodesUpFrom(calculateTree(points, [g('a', '2026-10-01', 9, 10)], roadmap(), SCHOOL, '2026-10-05').year, 'q3');
+    expect([shownLevel(up, 'top').key, shownLevel(up, 'leaf').key, shownLevel(up, 'year').key, shownLevel(up, undefined).key]).toEqual(['s2', 'q3', 'year', 's2']);
+    const flat = nodesUpFrom(calculateTree(points, [], buildTree('semesters'), SCHOOL, '2026-10-05').year, 's2');
+    expect(shownLevel(flat, 'top').key).toBe('s2');
   });
   it('primary can be the current quarter or the year', () => {
     const items = [g('a', '2026-10-01', 9, 10), g('b', '2026-12-01', 6, 10)];
