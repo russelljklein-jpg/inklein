@@ -8,7 +8,8 @@ import { loaded, loadError, notifications, profile, reload, user, backend, now, 
 import { autoSync, markRead, moveDevicePhoto } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
-import { page, preloadPhotos } from './lib/look';
+import { dark, look, page, preloadPhotos } from './lib/look';
+import { clearFrame, saveFrame, saveHero } from './lib/frame';
 import { rows, buildPlan } from './lib/work';
 import { Mark, Wordmark } from './ui/brand';
 import { Icon } from './ui/icons';
@@ -36,6 +37,8 @@ const maint = () => { const m = settings.value.maintenance as { on?: boolean; me
 export function App() {
   const handoff = route.value.parts[0] === 'desktop' && !isDesktop;
   useEffect(() => { if (handoff || loaded.value || user.value === null || loadError.value) hideSplash(); }, [handoff, loaded.value, user.value, loadError.value]);
+  // Signed out: the next loading screen is the logo, not an outline of someone's pages. (The demo shares this site's storage.)
+  useEffect(() => { if (user.value === null && backend.kind !== 'mock') clearFrame(); }, [user.value]);
   if (handoff) return <DesktopHandoff />;   // a browser tab finishing for the desktop app
   if (user.value === undefined) return null;
   if (user.value === null) return <><Landing /><Toasts /></>;
@@ -62,10 +65,13 @@ function hideSplash() {
       const root = document.documentElement;
       // The welcome never gets in the way: any touch, click or key ends it on the spot.
       const end = () => { root.classList.remove('intro'); removeEventListener('pointerdown', end, true); removeEventListener('keydown', end, true); };
-      root.classList.add('intro'); setTimeout(end, 1400);
-      addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
+      // An outline already showed the page's shape, so the real one just takes its place without a welcome.
+      if (!s.classList.contains('skel')) {
+        root.classList.add('intro'); setTimeout(end, 1400);
+        addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
+      }
       s.classList.add('out');
-      setTimeout(() => s.remove(), 500);
+      setTimeout(() => { s.remove(); root.classList.remove('skel-on'); }, 500);
     }, bar ? 240 : 0);
   })));
 }
@@ -122,7 +128,7 @@ function Shell() {
     if (dash && !r.parts[0]) { let once = false; try { once = !!sessionStorage.getItem('inklein.dashOnce'); sessionStorage.setItem('inklein.dashOnce', '1'); } catch { /* fine */ } if (!once) go('/dashboard'); }
     clearSelect();
     autoSync('page');
-    const id = setTimeout(() => tick(n => n + 1), 1450); return () => clearTimeout(id);
+    const id = setTimeout(() => { tick(n => n + 1); if (backend.kind !== 'mock' && !r.parts[1]) saveHero(r.parts[0] ?? 'today'); }, 1450); return () => clearTimeout(id);
   }, [key]);
   useEffect(() => {
     const f = () => { const photoLook = document.documentElement.dataset.look === 'classic' || document.documentElement.dataset.look === 'glass'; setScrolled(scrollY > (photoLook ? 150 : 8)); };
@@ -145,6 +151,7 @@ function Shell() {
     default: view = <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Page not found</h3><a class="btn" href="#/">Go to Today</a></div></div>;
   }
   const TABS: [string, string][] = [...(dash ? [['/dashboard', 'Home'] as [string, string]] : []), ['/', 'Today'], ['/calendar', 'Calendar'], ['/grades', 'Grades'], ['/insights', 'Insights']];
+  useEffect(() => { if (backend.kind !== 'mock') saveFrame(TABS, visibleCourses.value.length); }, [look.value, dark.value, dash, visibleCourses.value.length]);
   const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments'));
   const facts = tabFacts();
   const title = r.parts[0] === 'dashboard' ? 'Home' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
