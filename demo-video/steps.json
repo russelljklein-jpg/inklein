@@ -547,6 +547,17 @@
      "role": "button"
     },
     {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^(Use a different document|Use a document)",
+     "role": "button",
+     "optional": true,
+     "timeout": 6
+    },
+    {
      "op": "wait",
      "name": "course documents$",
      "timeout": 10
@@ -664,6 +675,17 @@
      "role": "button",
      "timeout": 60,
      "you": "Click the line under the grade that says where the grading came from"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^(Use a different document|Use a document)",
+     "role": "button",
+     "optional": true,
+     "timeout": 6
     },
     {
      "op": "wait",
@@ -868,6 +890,17 @@
      "you": "Click the line under the grade that says where the grading came from"
     },
     {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^(Use a different document|Use a document)",
+     "role": "button",
+     "optional": true,
+     "timeout": 6
+    },
+    {
      "op": "wait",
      "name": "course documents$",
      "timeout": 10
@@ -1058,6 +1091,17 @@
      "role": "button",
      "timeout": 60,
      "you": "Click the line under the grade that says where the grading came from"
+    },
+    {
+     "op": "pause",
+     "ms": 1500
+    },
+    {
+     "op": "click",
+     "name": "^(Use a different document|Use a document)",
+     "role": "button",
+     "optional": true,
+     "timeout": 6
     },
     {
      "op": "wait",
