@@ -451,6 +451,18 @@ export function findNode(root: NodeResult, key: string): NodeResult | null {
   return null;
 }
 
+/** The results from a leaf up to the year, leaf first: Quarter 2, Semester 1, Year. Empty when the key isn't there. */
+export function nodesUpFrom(root: NodeResult, key: string): NodeResult[] {
+  if (root.key === key) return [root];
+  for (const c of root.children) { const r = nodesUpFrom(c, key); if (r.length) return [...r, root]; }
+  return [];
+}
+
+/** Of the results above a leaf, the one at the level the class shows first (its quarter, its semester or the year). */
+export function shownLevel(up: NodeResult[], primary: PeriodTree['primary']): NodeResult {
+  return primary === 'year' ? up[up.length - 1] : primary === 'leaf' ? up[0] : up[Math.max(0, up.length - 2)];
+}
+
 /** The path of names to a leaf, for labels: "Semester 1 · Quarter 2". */
 export function pathTo(tree: PeriodTree, key: string): string[] {
   const walk = (ns: PeriodNode[], trail: string[]): string[] | null => {

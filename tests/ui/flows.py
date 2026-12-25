@@ -466,6 +466,7 @@ async def main():
       await pg.locator('.fix-row', has_text='the total is wrong').click(); await pg.locator('.fix-row', has_text='Set it yourself').click()
       m = pg.locator('.modal')
       await m.locator('.pe select').select_option('semesters-quarters')
+      await m.get_by_role('button', name='Each on its own').click()
       for q, w in (('1', '45'), ('2', '55')):
         box = m.locator(f'input[aria-label="Quarter {q} weight percent"]'); await box.fill(w); await box.press('Tab')
       for q, (a, z) in {'1': ('2026-09-09', '2026-11-06'), '2': ('2026-11-09', '2027-01-29'), '3': ('2027-02-01', '2027-04-09'), '4': ('2027-04-12', '2027-06-11')}.items():
@@ -485,6 +486,14 @@ async def main():
       await expect(w.locator('.wi-result')).to_contain_text('would be')
       after = await pg.locator('.big-grade').inner_text()
       assert after == before, f'what-if must never change the real grade: {before!r} -> {after!r}'
+      # Graded quarter by quarter, so it asks which quarter, starting on the current one; the semester follows.
+      ask = w.get_by_role('group', name='Which quarter does it count in?')
+      await expect(ask.get_by_role('button', name='Quarter 2')).to_have_attribute('aria-pressed', 'true')
+      in_q2 = await w.locator('.wi-result').inner_text()
+      await ask.get_by_role('button', name='Quarter 1').click()
+      await expect(w.locator('.wi-also')).to_contain_text('Quarter 1')
+      await expect(w.locator('.wi-result')).to_contain_text('Semester 1 grade would be')
+      assert await w.locator('.wi-result').inner_text() != in_q2
       await w.get_by_role('button', name='Clear').click()
       await expect(w.locator('.wi-result')).to_contain_text('Nothing here is saved')
     await step('what-if in a standards class: made-up scores, real grade untouched', standards_whatif())
@@ -493,6 +502,7 @@ async def main():
       await pg.goto(BASE + '#/settings/classes'); await pg.wait_for_timeout(600)
       card = pg.locator('.card', has=pg.locator('h3', has_text='Grading periods'))
       await card.locator('select[aria-label="Grading periods"]').select_option('semesters-quarters')
+      await card.get_by_role('button', name='Each on its own').click()
       box = card.locator('input[aria-label="Quarter 1 weight percent"]'); await box.fill('40'); await box.press('Tab')
       box = card.locator('input[aria-label="Quarter 2 weight percent"]'); await box.fill('60'); await box.press('Tab')
       for q, (a, z) in {'1': ('2026-09-09', '2026-11-06'), '2': ('2026-11-09', '2027-01-29'), '3': ('2027-02-01', '2027-04-09'), '4': ('2027-04-12', '2027-06-11')}.items():
@@ -514,6 +524,28 @@ async def main():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(600)
       await expect(pg.locator('.class-row', has_text='US History')).not_to_contain_text('Fall semester')   # this class opted out
     await step('school-wide grading periods in Settings; a class can opt out', school_periods())
+
+    async def whatif_periods():
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Algebra II').click(); await pg.wait_for_timeout(2500)   # the grade counts up first
+      before = await pg.locator('.big-grade').inner_text()
+      w = pg.locator('.whatif'); ask = w.get_by_role('group', name='Which quarter does it count in?')
+      await expect(ask.get_by_role('button')).to_have_count(4)
+      await expect(ask.get_by_role('button', name='Quarter 2')).to_have_attribute('aria-pressed', 'true')
+      await expect(w.get_by_role('group', name='What to try')).to_have_count(1)
+      # Nothing is due in quarter 3 yet: only a made-up score, and the grade is the spring semester's, not the fall's.
+      await ask.get_by_role('button', name='Quarter 3').click()
+      await expect(w.get_by_role('group', name='What to try')).to_have_count(0)
+      await w.locator('.wi input[type=number]').fill('25'); await pg.wait_for_timeout(200)
+      await expect(w.locator('.wi-result')).to_contain_text('Semester 2 grade would be A 100%')
+      await expect(w.locator('.wi-also')).to_contain_text('Year')
+      assert await pg.locator('.big-grade').inner_text() == before
+      # A class graded over the whole year has nothing to ask.
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='US History').click(); await pg.wait_for_timeout(500)
+      await expect(pg.locator('.whatif')).to_have_count(1)
+      await expect(pg.locator('.wi-period')).to_have_count(0)
+    await step('what-if asks which quarter, by how the class is graded', whatif_periods())
 
     async def edit_added_grade():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
