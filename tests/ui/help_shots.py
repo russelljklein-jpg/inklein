@@ -48,7 +48,7 @@ def repeat(pg):
     pg.click('.cal-new'); pg.click('text=Study time or event'); pg.wait_for_timeout(500)
     m = pg.locator('.modal').last
     m.get_by_text('Event', exact=True).click(); m.get_by_placeholder('Soccer practice').fill('Soccer practice')
-    m.get_by_text('7-day', exact=True).click(); pg.wait_for_timeout(500)
+    m.get_by_text('Repeat or invite people').click(); m.get_by_text('7-day', exact=True).click(); pg.wait_for_timeout(500)
     return m
 
 def klass(pg):
@@ -69,6 +69,7 @@ def whatif(pg):
 
 def gpa(pg):
     at(pg, '/grades')
+    if not pg.locator('.gpa-add').count(): pg.locator('.gpa-stat').last.click()
     pg.click('.gpa-add'); pg.wait_for_timeout(700)
     return pg.locator('.modal').last
 
