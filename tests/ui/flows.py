@@ -261,6 +261,12 @@ async def main():
       await pg.reload(); await pg.wait_for_timeout(600)
       assert await pg.evaluate('document.documentElement.dataset.look') == 'glass'   # saved
       await pg.locator('.theme-card', has_text='Bold').click(); await pg.locator('.seg button', has_text='Light').click()
+      head = lambda: pg.evaluate('document.documentElement.dataset.header')
+      assert await head() == 'deep'
+      await pg.locator('.head-pick', has_text='Bright').click(); await pg.reload(); await pg.wait_for_timeout(600)
+      assert await head() == 'bright'   # saved
+      await pg.locator('.head-pick', has_text='Deep').click(); await pg.wait_for_timeout(200)
+      assert await head() == 'deep'
     await step('pick a look, dark mode and accent; they stick after reload', looks())
 
     async def coursedocs():
