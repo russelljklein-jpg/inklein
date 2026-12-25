@@ -25,8 +25,8 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
     const line = document.createElement('div'); line.className = 'drop-line'; line.style.opacity = '0';
     const tag = document.createElement('div'); tag.className = 'drop-tag'; tag.style.opacity = '0';
 
-    // A day inside something folded shut can't be aimed at.
-    const days = () => [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null && !d.closest('.after.shut'));
+    // A day inside a week that's folded shut can't be aimed at.
+    const days = () => [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null && !d.closest('.week.shut'));
     const start = () => {
       moved = true;
       // Days side by side (a wide window): the row follows the pointer across as well as up and down.
