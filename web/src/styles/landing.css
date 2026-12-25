@@ -125,6 +125,7 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .lp-words.past { opacity: 0; transform: translateY(-18px); visibility: hidden; }
 .lp-words.next { opacity: 0; transform: translateY(18px); visibility: hidden; }
 .lp-words h3 { font: var(--display-weight) clamp(48px, 5.6vw, 88px)/.88 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; max-width: 10ch; }
+.lp-words h3.long { font-size: clamp(40px, 4.4vw, 68px); max-width: 13ch; }
 .lp-words h3 span { display: inline-block; opacity: 0; transform: translateY(.3em); transition: opacity .4s ease, transform .4s var(--glide); }
 .lp-words.on h3 span { opacity: 1; transform: none; transition: opacity .7s ease, transform 1s var(--glide); transition-delay: calc(.15s + var(--k) * 45ms); }
 .lp-words h3 span:last-child { text-decoration: underline; text-decoration-thickness: .08em; text-underline-offset: .12em; }
