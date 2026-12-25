@@ -7,7 +7,7 @@ vi.hoisted(() => {
   const el = () => ({ dataset: {}, style: { setProperty: none, removeProperty: none }, classList: { toggle: none, add: none, remove: none }, setAttribute: none, append: none, appendChild: none, remove: none });
   g.document ??= { addEventListener: none, documentElement: el(), head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' };
 });
-import { smooth } from '../../web/src/views/gradecharts';
+import { curveAt, smooth } from '../../web/src/views/gradecharts';
 
 describe('the grade curve', () => {
   it('goes through every grade and never swings past the ones it joins', () => {
@@ -16,6 +16,13 @@ describe('the grade curve', () => {
     expect(seg.map(s => [s[4], s[5]])).toEqual(p.slice(1));
     // Control points inside each pair's range keep the whole curve inside it.
     seg.forEach((s, i) => { const lo = Math.min(p[i][1], p[i + 1][1]) - 1e-9, hi = Math.max(p[i][1], p[i + 1][1]) + 1e-9; for (const y of [s[1], s[3]]) { expect(y).toBeGreaterThanOrEqual(lo); expect(y).toBeLessThanOrEqual(hi); } });
+  });
+  it('reads the same place on the curve that it draws', () => {
+    const p: [number, number][] = [[0, 50], [10, 80], [30, 20]];
+    expect(p.map(([x]) => curveAt(p, x))).toEqual([50, 80, 20]);
+    expect(curveAt(p, -5)).toBe(null); expect(curveAt(p, 99)).toBe(20);
+    // Flat at the peak, so halfway down is close to the middle but on the high side: 80 and 20, slopes 0 and -3 over 20.
+    expect(curveAt(p, 20)).toBeCloseTo(57.5, 6);
   });
   it('draws nothing it does not have', () => { expect(smooth([])).toBe(''); expect(smooth([[1, 2]])).toBe('M1,2'); });
 });
