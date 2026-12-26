@@ -51,7 +51,7 @@ const TOURS: Record<TourKey, Step[]> = {
     { sel: '.page-grid', title: 'Notes', text: 'Type right into any note. It saves as you go.' },
   ],
   insights: [
-    { sel: '.gchart', title: 'Grades over time', text: 'A hill for each class, over the letters it crosses. Pull the round button at the end to see what score gets you there, or tap a name for more.' },
+    { sel: '.gchart', title: 'Grades over time', text: 'Every class, over the letters it crosses. Tap one, then pull its round button to see what score gets you to a grade.' },
     { sel: '.helps', title: 'What would help most', text: 'Open one to try a score on it, add study time, or deal with missing work.' },
     { sel: '.dc-bars', title: 'Your workload', text: 'Tap a day to see its work. Drag work onto a lighter day; the due date never changes.' },
   ],
