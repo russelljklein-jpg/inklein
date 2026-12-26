@@ -9,6 +9,7 @@ import { haptic } from '../lib/haptics';
 import { Icon } from '../ui/icons';
 import { Callout, Modal, Seg } from '../ui/kit';
 import { route } from '../ui/router';
+import { GUIDES, GuideLink, HELP } from './guides';
 
 type Kind = Feedback['kind'];
 const KINDS: [Kind, string][] = [['problem', 'Problem'], ['idea', 'Idea'], ['question', 'Question']];
@@ -24,9 +25,6 @@ const DEMO = import.meta.env.BASE_URL.endsWith('/demo/');
 const open = signal<{ kind: Kind; page: string } | null>(null);
 /** The page is noted when the form opens. Only its name: never which class or assignment is on it. */
 export const openReport = (kind: Kind = 'problem') => { open.value = { kind, page: route.value.parts[0] ?? 'today' }; };
-
-/** The guides and quick answers (web/public/help). They're pages of the site, so the demo and the desktop app open them too. */
-export const HELP = '/help/';
 
 export const supportMail = (subject = 'Help with Inklein', body = '') =>
   `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}${body ? `&body=${encodeURIComponent(body)}` : ''}`;
@@ -67,7 +65,8 @@ function ReportForm({ start, page }: { start: Kind; page: string }) {
       <Seg label="What is this about?" value={kind} options={KINDS} onChange={setKind} />
       <label class="field"><span>{ASK[kind][0]}</span>
         <textarea class="input" ref={box} rows={5} maxLength={4000} value={text} placeholder={ASK[kind][1]} onInput={e => setText((e.target as HTMLTextAreaElement).value)} /></label>
-      {kind === 'question' && <p class="small muted">It may already be answered in <a class="link" href={HELP} target="_blank" rel="noopener">Help</a>.</p>}
+      {kind === 'question' && <p class="small muted">It may already be answered in the <GuideLink>guides</GuideLink>.</p>}
+      {kind === 'problem' && <p class="small muted">Grade looks wrong? <GuideLink to={GUIDES.fix.path}>Fix a grade</GuideLink> shows what to check.</p>}
       {err && <Callout tone="bad"><p>{err}</p><p><a class="link" href={mail}>Email it instead</a></p></Callout>}
       {DEMO ? <p class="small muted">This is the demo, so your message goes by email.</p>
         : <p class="small muted">Sends the page you're on and your browser type too. Any reply goes to {profile.value?.email ?? 'your account\'s email'}.</p>}
