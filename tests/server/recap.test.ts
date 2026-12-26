@@ -108,8 +108,9 @@ describe('Monday email', () => {
   let to: string[], bodies: { html: string; subject: string; headers: Record<string, string> }[], status = 200;
   const f = (async (_: string, i: RequestInit) => { const b = JSON.parse(String(i.body)); if (status === 200) { to.push(...b.to); bodies.push(b); } return new Response(JSON.stringify({ name: 'daily_quota_exceeded' }), { status }); }) as typeof fetch;
   const run = (now = MON) => mailRecaps(sql, { now, fetch: f, gap: 0 });
-  beforeEach(() => { to = []; bodies = []; status = 200; process.env.RESEND_API_KEY = 'k'; process.env.SUPABASE_URL = 'https://x.supabase.co'; });
-  afterEach(() => { delete process.env.RESEND_API_KEY; });
+  beforeEach(() => { to = []; bodies = []; status = 200; process.env.RESEND_API_KEY = 'k'; process.env.RECAP_EMAIL = 'on'; process.env.SUPABASE_URL = 'https://x.supabase.co'; });
+  afterEach(() => { delete process.env.RESEND_API_KEY; delete process.env.RECAP_EMAIL; });
+  it('stays on hold when only the key is set', async () => { delete process.env.RECAP_EMAIL; await run(); expect(to).toEqual([]); });
   it('starts at 7 AM on Monday where the student is, and not after noon', () => {
     expect(mailDue(MON, 'America/New_York')).toBe(true); expect(mailDue(MON - 15 * 6e4, 'America/New_York')).toBe(false); expect(mailDue(MON + 5 * 36e5, 'America/New_York')).toBe(false);
     expect(mailDue(MON, 'America/Los_Angeles')).toBe(false); expect(mailDue(MON + 864e5, 'America/New_York')).toBe(false);

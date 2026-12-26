@@ -11,8 +11,12 @@ import { recapMail } from './recapmail.ts';
 import { pushTo } from './webpush.ts';
 
 export const RECAP_URL = '/recap/play';
-/** Emails can only go out once the sending service's key is set. */
-export const canEmail = () => !!optEnv('RESEND_API_KEY');
+/**
+ * On hold: nothing is emailed, and Settings doesn't offer it, unless RECAP_EMAIL is "on" as well as the sending service's
+ * key being set. The deploy doesn't pass RECAP_EMAIL, so adding the key alone changes nothing. Turning it on also means
+ * telling students: Resend in web/public/privacy.html, and the Monday email in web/public/help/plan-your-work.html.
+ */
+export const canEmail = () => optEnv('RECAP_EMAIL') === 'on' && !!optEnv('RESEND_API_KEY');
 
 /** Whether it's that weekday (0 is Monday), from one hour up to another, there. A time zone nobody knows counts as not. */
 function during(now: number, tz: string, day: number, from: number, to: number): boolean {
