@@ -5,12 +5,11 @@
    A cue is (file, moment, gain): the moment is when, in seconds after the opening starts, the sound's own sync
    point (the instant it "hits", taken from SFX Kit's data) should land. */
 
-import { BOARD, COLS, COUNTS, FINAL, REEL_STOPS, WEEK_BLOCKS, WEEK_DROP, WEEK_FOLD, WEEK_STEP, flapsFor } from './introTimes';
+import { FINAL, HALL_DOORS, LAND, LOCKER_LATCH, LOCKER_OPEN, NB_COVER, NB_PAGES } from './introTimes';
 
 const SYNC: Record<string, number> = {
-  'impact-heavy-firm': .011, 'cinematic-drum-big': .011, 'boom-hit-medium': .038, 'bass-sub-drop-short': .021,
-  'click-latch-soft': .011, 'mechanical-switch-heavy': .021, 'mechanical-shutter-heavy': .01, 'mechanical-ratchet-light': 0,
-  'mechanical-lock-light': .21, 'mechanical-lock-heavy': .331, 'data-countup-short': 0, 'data-number-land': .011, 'foley-card-touch': .01,
+  'impact-heavy-firm': .011, 'cinematic-drum-big': .011, 'mechanical-latch-heavy': .078, 'foley-paper-slide': .006, 'props-page-turn': 0,
+  'foley-paper-touch': .022, 'boom-hit-soft': .031, 'bass-rumble-short': .003, 'impact-medium-soft': .013, 'props-book-close': .052,
   'sting-airy-short': .148, 'sting-bold-short': .304, 'sting-bright-short': .139, 'sting-minimal-short': .1, 'sting-warm-short': .107,
 };
 
@@ -25,31 +24,17 @@ const range = (n: number, f: (k: number) => Cue): Cue[] => Array.from({ length: 
 const SCENES: Record<string, () => Cue[]> = {
   // a heavy knock on each word, a big drum on "school." and "place."
   slam: () => range(5, k => [k === 2 || k === 4 ? 'cinematic-drum-big' : 'impact-heavy-firm', .12 + k * .34, k === 2 || k === 4 ? .55 : .8] as Cue),
-  // a soft click for every flap that lands (they overlap into the board's clatter), and a heavy clack as each row settles
-  board: () => {
-    const out: Cue[] = [];
-    BOARD.forEach((row, r) => {
-      for (let c = 0; c < COLS; c++) for (const f of flapsFor(r, c).slice(1)) out.push(['click-latch-soft', f.at + .1, .16 + ((r * 7 + c * 3 + Math.round(f.at * 100)) % 9) / 60]);
-      out.push(['mechanical-switch-heavy', row[row.length - 1].at + (COLS - 1) * .022 + .21, .5]);
-    });
-    return out;
-  },
-  // ticks as each number runs up, a woody knock as it lands, and a drum and knock on the 1
-  count: () => COUNTS.flatMap(({ n, at }): Cue[] => n === 1
-    ? [['cinematic-drum-big', at + .03, .7], ['impact-heavy-firm', at + .03, .8]]
-    : [['data-countup-short', at, .55], ['data-number-land', at + .3, .9]]),
-  // a card set down for every block, then a shutter as the week folds shut and a deep boom as it opens
-  week: () => [
-    ...range(WEEK_BLOCKS, k => ['foley-card-touch', WEEK_DROP + k * WEEK_STEP + .13, .7] as Cue),
-    ['mechanical-shutter-heavy', WEEK_FOLD + .4, .8], ['boom-hit-medium', FINAL.week + .02, .7],
+  // the latch catching, then the door's swing landing open with a soft knock
+  locker: () => [['mechanical-latch-heavy', LOCKER_LATCH, .9], ['impact-medium-soft', LOCKER_OPEN + .95, .6]],
+  // a low rumble under the glide, the doors' latch, and a soft boom as they open on the light
+  hallway: () => [['bass-rumble-short', 0, .45], ['mechanical-latch-heavy', HALL_DOORS, .8], ['boom-hit-soft', HALL_DOORS + .2, .7]],
+  // the cover opening, a page turn for each page, and the last page falling flat
+  notebook: () => [['props-book-close', NB_COVER + .3, .55], ...NB_PAGES.map((t, k): Cue => ['props-page-turn', t, .75 - k * .05]), ['foley-paper-touch', NB_PAGES[NB_PAGES.length - 1] + .35, .5]],
+  // paper rustling as the notes peel, thickest in the middle of the wave
+  sticky: () => [
+    ...range(14, k => ['foley-paper-touch', .45 + k * .085, .7 - k * .03] as Cue),
+    ['foley-paper-slide', .5, .5], ['foley-paper-slide', .95, .45],
   ],
-  // ratchets while the reels spin, a lock as each one stops and a heavy bolt on the last
-  reels: () => [
-    ...range(4, k => ['mechanical-ratchet-light', k * .38, .5 - k * .07] as Cue),
-    ...REEL_STOPS.map((t, k): Cue => k < REEL_STOPS.length - 1 ? ['mechanical-lock-light', t, .8] : ['mechanical-lock-heavy', t, .9]),
-  ],
-  // a falling sub as the camera pulls back, a boom as the words are clear, a knock as ALL OF SCHOOL lands
-  pull: () => [['bass-sub-drop-short', .08, .55], ['boom-hit-medium', 1.42, .85], ['impact-heavy-firm', 1.62, .55]],
 };
 
 /** The cues for an opening ("slam", or "slam:warm" to pick another ending): its own sounds, then the chord as the
@@ -57,8 +42,9 @@ const SCENES: Record<string, () => Cue[]> = {
 export function cues(kindAndSound: string): Cue[] {
   const [kind, sound] = kindAndSound.split(':');
   const end = ENDINGS[(sound in ENDINGS ? sound : 'bold') as keyof typeof ENDINGS];
-  const scene = SCENES[kind] ?? SCENES.slam, F = FINAL[(kind in FINAL ? kind : 'slam') as keyof typeof FINAL];
-  return [...scene(), [end, F + .7, .8]];
+  const scene = SCENES[kind] ?? SCENES.slam;
+  const t = kind in LAND ? LAND[kind as keyof typeof LAND] : FINAL.slam;
+  return [...scene(), [end, t + .7, .8]];
 }
 
 /**

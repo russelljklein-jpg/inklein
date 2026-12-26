@@ -334,7 +334,7 @@ export function Landing() {
     </div>
   );
   return (
-    <div class={'lp' + (intro.kind && intro.entered ? ' entering land intro-' + intro.kind : '')} style={intro.kind && intro.entered ? { '--ish': INTROS[intro.kind].shift + 's', '--hand': INTROS[intro.kind].hand + 's' } as any : undefined}>
+    <div class={'lp' + (intro.kind && intro.entered ? ' entering land-' + INTROS[intro.kind].land + ' intro-' + intro.kind : '')} style={intro.kind && intro.entered ? { '--ish': INTROS[intro.kind].shift + 's', '--hand': INTROS[intro.kind].hand + 's' } as any : undefined}>
       <Gate stage={intro.stage} onEnter={intro.enter} />
       {intro.playing && intro.kind && (() => { const C = INTROS[intro.kind].C; return <C />; })()}
       <header class="lp-top on-hero">

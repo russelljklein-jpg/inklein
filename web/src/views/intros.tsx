@@ -1,201 +1,175 @@
 /**
  * The home page opening (views/landing.tsx), played every time the signed-out home page opens. It covers the page,
- * plays, then gets out of the way while the hero arrives. Every opening ends the same way: at `F` seconds the whole
- * headline appears full size and shrinks exactly onto the real headline on the page, and the black lifts.
- * Headline slam is the live one; the others are options to compare at /?intro=<name>. Their sound cues are in
- * lib/introSound.ts. Earlier options (paper storm, ink bloom and others) are in git history (PRs 29–60).
+ * plays, then gets out of the way while the hero arrives.
+ * - Headline slam (the live one) ends with the whole headline shrinking exactly onto the page's own.
+ * - The scenes (options to compare at /?intro=<name>) end on the wordmark, which flies up into the page's top-left
+ *   corner as the scene lifts away.
+ * Sound cues are in lib/introSound.ts. Earlier options are in git history (PRs 29–60, branch intro-options-2).
  */
-import type { ComponentType } from 'preact';
+import type { ComponentChildren, ComponentType } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { BOARD, COLS, COUNTS, FINAL, REEL_STOPS, WEEK_DROP, WEEK_FOLD, WEEK_STEP, countSteps, flapsFor } from '../lib/introTimes';
+import { Wordmark } from '../ui/brand';
+import { FINAL, HALL_DOORS, HALL_GLIDE, LAND, LOCKER_LATCH, LOCKER_OPEN, NB_COVER, NB_PAGES, STICKY_COLS, STICKY_ROWS, peelAt } from '../lib/introTimes';
 
-const LINE1 = ['All', 'of', 'school.'], LINE2 = ['One', 'place.'], WORDS = [...LINE1, ...LINE2];
-const HEADLINE = WORDS.join(' ');
+const WORDS = ['All', 'of', 'school.', 'One', 'place.'];
 
-/** The headline copy laid out at the real h1's own box, scaled up to fill the screen, that shrinks onto it at F. */
-function Final() {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!, h1 = document.querySelector('.lp-hero h1');
-    const vw = innerWidth, vh = innerHeight;
-    const r = h1 ? h1.getBoundingClientRect() : { left: vw * .1, top: vh * .3, width: vw * .8, height: vh * .4 };
-    const s = Math.min(vw * .9 / r.width, vh * .82 / r.height);
-    Object.assign(el.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
-    el.style.setProperty('--dx', (vw / 2 - (r.left + r.width / 2)) + 'px');
-    el.style.setProperty('--dy', (vh / 2 - (r.top + r.height / 2)) + 'px');
-    el.style.setProperty('--s', String(s));
-  }, []);
-  return <div ref={ref} class="hs-final">{HEADLINE}</div>;
-}
-
-/** The black cover, the opening's own scene, and the shared ending. */
-function Frame({ name, F, children }: { name: string; F: number; children: preact.ComponentChildren }) {
-  return (
-    <div class={'lp-intro ix ix-' + name} style={{ '--F': F + 's' } as any} aria-hidden="true">
-      <div class="ix-scene">{children}</div>
-      <Final />
-    </div>
-  );
+/** Lays `el` out at the box of `target` on the page, and sets how to move and scale it so it sits centred. */
+function fitTo(el: HTMLElement, target: Element | null, fill: number) {
+  const vw = innerWidth, vh = innerHeight;
+  const r = target ? target.getBoundingClientRect() : { left: vw * .1, top: vh * .3, width: vw * .8, height: vh * .4 };
+  const s = Math.min(vw * fill / r.width, vh * .82 / r.height);
+  Object.assign(el.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height ? r.height + 'px' : '' });
+  el.style.setProperty('--dx', (vw / 2 - (r.left + r.width / 2)) + 'px');
+  el.style.setProperty('--dy', (vh / 2 - (r.top + r.height / 2)) + 'px');
+  el.style.setProperty('--s', String(s));
 }
 
 /* Headline slam: the headline hits one huge word at a time on black, the school photo showing through the letters,
-   with hard cuts between words. */
+   with hard cuts between words. Then the whole headline appears and shrinks onto the real one. */
 function HeadlineSlam() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = ref.current!; fitTo(el, document.querySelector('.lp-hero h1'), .9); el.style.height = ''; }, []);
   return (
     <div class="lp-intro hs" aria-hidden="true" style={{ '--F': FINAL.slam + 's' } as any}>
       {WORDS.map((w, k) => <b key={w} class="hs-word" style={{ '--k': k, '--len': w.length } as any}>{w}</b>)}
-      <Final />
+      <div ref={ref} class="hs-final">{WORDS.join(' ')}</div>
     </div>
   );
 }
 
-/* Departure board: a split-flap board clatters through real school things (homework due, a quiz grade, a lab)
-   and settles on the headline, one flap at a time. */
-function Board() {
+/** A scene and its ending: the wordmark, shown centred in the scene at `--L`, then flown into the page's corner. */
+function Scene({ name, L, children }: { name: string; L: number; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => fitTo(ref.current!, document.querySelector('.lp-brand .ik-word'), .5), []);
   return (
-    <Frame name="board" F={FINAL.board}>
-      <div class="bd" style={{ '--cols': COLS } as any}>
-        {BOARD.map((_, r) => (
-          <div class="bd-row" key={r}>
-            {Array.from({ length: COLS }, (_, c) => {
-              const flaps = flapsFor(r, c);
-              return (
-                <span class="bd-cell" key={c}>
-                  {flaps.map((f, i) => {
-                    const next = flaps[i + 1]?.at;
-                    return (
-                      <span class="bd-flap" key={i} style={{ '--ti': f.at + 's', '--tn': (next ?? 99) + 's', '--z': i } as any}>
-                        <span class="bd-top"><span>{f.ch}</span></span>
-                        <span class="bd-bot"><span>{f.ch}</span></span>
-                      </span>
-                    );
-                  })}
-                </span>
-              );
-            })}
+    <div class={'lp-intro sc sc-' + name} style={{ '--L': L + 's' } as any} aria-hidden="true">
+      <div class="sc-scene">{children}</div>
+      <div ref={ref} class="sc-word"><Wordmark /></div>
+    </div>
+  );
+}
+
+/* Locker: a school locker fills the screen. The latch clicks, the door swings open, and inside everything has its
+   labelled place: books on the shelf, folders for what's due, grades and the week. */
+const BOOKS: [string, string, number][] = [['Math', '#e0566f', 1], ['Biology', '#3fa877', .92], ['Spanish', '#e9a23b', .97], ['History', '#4f86e8', .88], ['English', '#a46be0', .95]];
+const FOLDERS: [string, string][] = [['Due', '#ffd75e'], ['Grades', '#9fe3b4'], ['This week', '#9cc6ff']];
+const Vents = () => <div class="lk-vents">{Array.from({ length: 7 }, (_, k) => <i key={k} />)}</div>;
+function Locker() {
+  return (
+    <Scene name="locker" L={LAND.locker}>
+      <div class="lk" style={{ '--latch': LOCKER_LATCH + 's', '--open': LOCKER_OPEN + 's' } as any}>
+        <div class="lk-frame">
+          <div class="lk-inside">
+            <div class="lk-shelf">
+              {BOOKS.map(([t, c, h], k) => <span key={t} class="lk-book" style={{ '--c': c, '--h': h, '--i': k } as any}><b>{t}</b></span>)}
+            </div>
+            <div class="lk-back" />
+            <div class="lk-folders">
+              {FOLDERS.map(([t, c], k) => <span key={t} class="lk-folder" style={{ '--c': c, '--i': k } as any}><b>{t}</b></span>)}
+            </div>
           </div>
-        ))}
+          <div class="lk-door">
+            <Vents />
+            <span class="lk-num">214</span>
+            <span class="lk-handle"><i /></span>
+            <Vents />
+            <span class="lk-sticker">A+</span>
+          </div>
+        </div>
       </div>
-    </Frame>
+    </Scene>
   );
 }
 
-/* Count down to one: the real numbers of a semester count up and land one after another, 12 classes, 86
-   assignments, 4 apps, then everything drops to a single, huge 1: one place. */
-function CountDown() {
+/* Hallway: we glide down a school hallway between two rows of lockers, under the ceiling lights, and the double
+   doors at the end swing open onto the school's colour and the wordmark. */
+function Hallway() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => ref.current!.style.setProperty('--k', String(Math.max(innerWidth / 1200, innerHeight / 800))), []);
   return (
-    <Frame name="count" F={FINAL.count}>
-      {COUNTS.map((c, k) => {
-        const end = COUNTS[k + 1]?.at ?? FINAL.count;
-        const steps = countSteps(c.n, c.at);
-        return (
-          <div class={'ct' + (c.n === 1 ? ' ct-one' : '')} key={k} style={{ '--ti': c.at + 's', '--tn': end + 's' } as any}>
-            <b class="ct-num">
-              <span class="ct-sizer">{c.n}</span>
-              {steps.map((s, i) => <span key={i} class="ct-v" style={{ '--ti': s.at + 's', '--tn': (steps[i + 1]?.at ?? end) + 's' } as any}>{s.v}</span>)}
-            </b>
-            <span class="ct-label">{c.label}</span>
-          </div>
-        );
-      })}
-    </Frame>
+    <Scene name="hallway" L={LAND.hallway}>
+      <div ref={ref} class="hw" style={{ '--glide': HALL_GLIDE + 's', '--doors': HALL_DOORS + 's' } as any}>
+        <div class="hw-world">
+          <div class="hw-wall left" /><div class="hw-wall right" />
+          <div class="hw-floor" /><div class="hw-ceil" />
+          <div class="hw-end"><div class="hw-light" /><span class="hw-door l"><i /></span><span class="hw-door r"><i /></span></div>
+        </div>
+      </div>
+    </Scene>
   );
 }
 
-/* The week: a school week drops onto a calendar block by block (classes, homework, practice, a test), then the whole
-   week folds into one point and opens as the headline. */
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const BLOCKS: [day: number, top: number, h: number, label: string, tone: number][] = [
-  [0, 8, 14, 'Math', 0], [1, 8, 14, 'Bio', 1], [2, 8, 14, 'Math', 0], [3, 8, 14, 'Bio', 1], [4, 8, 14, 'Math', 0],
-  [0, 26, 12, 'Spanish', 2], [1, 26, 12, 'History', 3], [2, 26, 12, 'Spanish', 2], [3, 26, 12, 'History', 3], [4, 26, 12, 'English', 4],
-  [1, 42, 10, 'Quiz', 5], [3, 42, 10, 'Lab due', 1], [0, 56, 14, 'Essay', 4], [2, 54, 10, 'Problem set', 0], [4, 46, 12, 'Test', 5],
-  [0, 74, 16, 'Practice', 6], [1, 70, 16, 'Study', 7], [2, 72, 16, 'Practice', 6], [3, 66, 12, 'Reading', 3], [4, 66, 18, 'Game', 6],
+/* Notebook: a spiral notebook opens and riffles through a week of school (homework, a quiz back with an A−, the
+   calendar, a to-do list, lab notes) and lands on a clean page with the wordmark. */
+const PAGES: { title: string; lines: string[]; mark?: string }[] = [
+  { title: 'Math HW', lines: ['p. 214, #1–20', 'show work!', 'due Fri'] },
+  { title: 'Quiz 4', lines: ['Cell structure', 'Bio, period 3'], mark: 'A−' },
+  { title: 'December', lines: [] },
+  { title: 'To do', lines: ['Essay draft', 'Spanish vocab', 'Lab report'] },
+  { title: 'Lab notes', lines: ['Trial 1: 4.2 g', 'Trial 2: 4.5 g', 'avg 4.35 g'] },
 ];
-const TONES = ['#e0566f', '#4f86e8', '#e9a23b', '#3fa877', '#a46be0', '#ef6a4a', '#2fb5b1', '#d8628f'];
-function Week() {
+function Page({ p }: { p: (typeof PAGES)[number] }) {
   return (
-    <Frame name="week" F={FINAL.week}>
-      <div class="wk" style={{ '--fold': WEEK_FOLD + 's' } as any}>
-        {DAYS.map((d, i) => <span class="wk-day" key={d} style={{ '--x': i } as any}>{d}</span>)}
-        {BLOCKS.map(([day, top, h, label, tone], k) => {
-          const cx = 10 + day * 18 + 8, cy = 16 + (top + h / 2) * .78;
-          return (
-            <span key={k} class="wk-b" style={{ '--x': day, '--top': top, '--h': h, '--c': TONES[tone], '--ti': (WEEK_DROP + k * WEEK_STEP) + 's', '--mx': (50 - cx) + 'vw', '--my': (50 - cy) + 'vh' } as any}>{label}</span>
-          );
-        })}
+    <div class="nb-face">
+      <b class="nb-title">{p.title}</b>
+      {p.title === 'December'
+        ? <div class="nb-cal">{Array.from({ length: 35 }, (_, k) => <i key={k} class={k === 18 ? 'on' : ''}>{k > 1 && k < 33 ? k - 1 : ''}</i>)}</div>
+        : p.lines.map((l, k) => <span key={k} class={p.title === 'To do' ? 'nb-todo' + (k === 0 ? ' done' : '') : 'nb-line'}>{l}</span>)}
+      {p.mark && <span class="nb-mark">{p.mark}</span>}
+    </div>
+  );
+}
+function Notebook() {
+  return (
+    <Scene name="notebook" L={LAND.notebook}>
+      <div class="nb">
+        <div class="nb-book">
+          <div class="nb-base"><div class="nb-face nb-last" /></div>
+          {PAGES.map((p, k) => (
+            <div key={k} class="nb-page" style={{ '--t': NB_PAGES[k] + 's', '--z': PAGES.length - k } as any}>
+              <Page p={p} /><div class="nb-back" />
+            </div>
+          )).reverse()}
+          <div class="nb-cover" style={{ '--t': NB_COVER + 's' } as any}><span class="nb-label">Notes</span><div class="nb-back nb-coverback" /></div>
+          <div class="nb-rings">{Array.from({ length: 11 }, (_, k) => <i key={k} />)}</div>
+        </div>
       </div>
-    </Frame>
+    </Scene>
   );
 }
 
-/* Reels: each word of the headline is a slot reel spinning through everything school throws at you, and they lock
-   in left to right with a heavy clunk. */
-const REEL_WORDS = ['Essay', 'Quiz', 'Lab', 'Math', 'Exam', 'Bio', 'Notes', 'Grade', 'Due', 'Spanish', 'Test', 'Reading'];
-function Reels() {
+/* Sticky wall: the whole screen is buried in reminder notes. They peel off and fall away, from the middle out,
+   leaving one clean space with the wordmark. */
+const NOTES = ['Bio quiz Fri', 'Essay draft!', 'Math p. 214', 'Spanish vocab', 'Lab report', 'Practice 4pm', 'Read ch. 7', 'Study hall',
+  'Permission slip', 'History test', 'Email Ms. K', 'Club 3:15', 'Return book', 'Poster due', 'Retake?', 'Grades??'];
+const NOTE_COLORS = ['#ffd75e', '#ff9db5', '#9fe3b4', '#9cc6ff', '#ffb77a', '#d3b5ff'];
+function StickyWall() {
   return (
-    <Frame name="reels" F={FINAL.reels}>
-      <div class="rl">
-        {[LINE1, LINE2].map((line, li) => (
-          <div class="rl-line" key={li}>
-            {line.map((w, j) => {
-              const k = li ? LINE1.length + j : j;
-              const spin = Array.from({ length: 9 }, (_, i) => REEL_WORDS[(k * 5 + i * 7) % REEL_WORDS.length]);
-              return (
-                <span class="rl-reel" key={w} style={{ '--stop': REEL_STOPS[k] + 's' } as any}>
-                  <span class="rl-sizer">{w}</span>
-                  <span class="rl-strip">{[...spin, w].map((x, i) => <span key={i}>{x}</span>)}</span>
-                </span>
-              );
-            })}
-          </div>
+    <Scene name="sticky" L={LAND.sticky}>
+      <div class="sw" style={{ '--cols': STICKY_COLS, '--rows': STICKY_ROWS } as any}>
+        {Array.from({ length: STICKY_COLS * STICKY_ROWS }, (_, k) => (
+          <span key={k} class="sw-note" style={{
+            '--c': NOTE_COLORS[(k * 5 + (k >> 3)) % NOTE_COLORS.length], '--r': (((k * 47) % 11) - 5) * 1.1 + 'deg', '--t': peelAt(k) + 's',
+            '--fx': (((k * 29) % 9) - 4) * 4 + 'vw', '--fr': (((k * 53) % 13) - 6) * 9 + 'deg',
+          } as any}><b>{NOTES[(k * 7) % NOTES.length]}</b></span>
         ))}
       </div>
-    </Frame>
+    </Scene>
   );
 }
 
-/* Pull back: it starts inside a letter, the school photo filling the screen, and the camera pulls back fast until
-   the photo is only inside the words ONE PLACE; then ALL OF SCHOOL lands above it. */
-function PullBack() {
-  const svg = useRef<SVGSVGElement>(null);
-  useLayoutEffect(() => {
-    const s = svg.current!, vw = innerWidth, vh = innerHeight;
-    s.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
-    const size = Math.min(vw * .19, vh * .4);
-    s.parentElement!.style.setProperty('--fs', size + 'px');
-    // aim the zoom at the middle of the O's left stroke, so the screen starts filled with the photo
-    const text = s.querySelector('text')!;
-    let ox = vw / 2 - size * 2.3, oy = vh / 2;
-    try { const b = text.getExtentOfChar(0); ox = b.x + b.width * .11; oy = b.y + b.height * .55; } catch { /* estimate */ }
-    s.parentElement!.style.setProperty('--ox', ox + 'px'); s.parentElement!.style.setProperty('--oy', oy + 'px');
-  }, []);
-  return (
-    <Frame name="pull" F={FINAL.pull}>
-      <div class="pb-photo" />
-      <svg ref={svg} class="pb" preserveAspectRatio="none">
-        <defs>
-          <mask id="pb-mask" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">
-            <rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff" />
-            <g class="pb-zoom"><text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" fill="#000">ONE PLACE.</text></g>
-          </mask>
-        </defs>
-        <rect width="100%" height="100%" fill="#0e0306" mask="url(#pb-mask)" />
-      </svg>
-      <b class="pb-top">All of school.</b>
-    </Frame>
-  );
-}
-
-type Intro = { C: ComponentType; F: number; label: string };
+type Def = { C: ComponentType; label: string } & ({ F: number } | { L: number });
 const defs = {
-  slam: { C: HeadlineSlam, F: FINAL.slam, label: 'Headline slam' },
-  board: { C: Board, F: FINAL.board, label: 'Departure board' },
-  count: { C: CountDown, F: FINAL.count, label: 'Count down to one' },
-  week: { C: Week, F: FINAL.week, label: 'The week folds' },
-  reels: { C: Reels, F: FINAL.reels, label: 'Reels' },
-  pull: { C: PullBack, F: FINAL.pull, label: 'Pull back' },
-} satisfies Record<string, Intro>;
+  slam: { C: HeadlineSlam, label: 'Headline slam', F: FINAL.slam },
+  locker: { C: Locker, label: 'Locker', L: LAND.locker },
+  hallway: { C: Hallway, label: 'Hallway', L: LAND.hallway },
+  notebook: { C: Notebook, label: 'Notebook', L: LAND.notebook },
+  sticky: { C: StickyWall, label: 'Sticky wall', L: LAND.sticky },
+} satisfies Record<string, Def>;
 export type IntroName = keyof typeof defs;
-/** ms: when the opening is removed. shift: how late the hero's entrance starts. hand: when the real h1 takes over. */
-export const INTROS = Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, { ...d, ms: Math.round((d.F + 1.25) * 1000), shift: +(d.F - 1.3).toFixed(2), hand: +(d.F + .77).toFixed(2) }])) as unknown as
-  Record<IntroName, Intro & { ms: number; shift: number; hand: number }>;
+/** ms: when the opening is removed. shift: how late the hero's entrance starts. hand: when the page's own headline
+    (land: 'h1') or wordmark (land: 'brand') takes over from the opening's copy. */
+export const INTROS = Object.fromEntries(Object.entries(defs).map(([k, d]: [string, Def]) => {
+  const t = 'F' in d ? d.F : d.L;
+  return [k, { ...d, land: 'F' in d ? 'h1' : 'brand', ms: Math.round((t + 1.25) * 1000), shift: +(t - 1.3).toFixed(2), hand: +(t + .77).toFixed(2) }];
+})) as unknown as Record<IntroName, Def & { land: 'h1' | 'brand'; ms: number; shift: number; hand: number }>;
