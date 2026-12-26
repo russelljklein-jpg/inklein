@@ -42,9 +42,9 @@ function Scene({ name, L, children }: { name: string; L: number; children: Compo
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => fitTo(ref.current!, document.querySelector('.lp-brand .ik-word'), .5), []);
   return (
-    <div class={'lp-intro sc sc-' + name} style={{ '--L': L + 's' } as any} aria-hidden="true">
-      <div class="sc-scene">{children}</div>
-      <div ref={ref} class="sc-word"><Wordmark /></div>
+    <div class={'lp-intro os os-' + name} style={{ '--L': L + 's' } as any} aria-hidden="true">
+      <div class="os-scene">{children}</div>
+      <div ref={ref} class="os-word"><Wordmark /></div>
     </div>
   );
 }
