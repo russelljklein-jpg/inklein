@@ -141,6 +141,19 @@
      "last": true
     },
     {
+     "op": "pause",
+     "ms": 2500,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "@gmail\\.com",
+     "role": "any",
+     "optional": true,
+     "timeout": 8,
+     "only": "live"
+    },
+    {
      "op": "wait",
      "name": "^(Before you start|Welcome to Inklein)",
      "timeout": 600,
@@ -253,6 +266,20 @@
   {
    "title": "Google's permission screen and client ID",
    "steps": [
+    {
+     "op": "pause",
+     "ms": 2500,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "@gmail\\.com",
+     "role": "any",
+     "optional": true,
+     "timeout": 5,
+     "unless": "hasn't verified this app|wants (additional )?access|Select what .+ can access",
+     "only": "live"
+    },
     {
      "op": "wait",
      "name": "hasn't verified this app|signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
@@ -371,6 +398,15 @@
     {
      "op": "pause",
      "ms": 3000,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^(Continue|Allow)$",
+     "role": "button",
+     "optional": true,
+     "timeout": 10,
+     "last": true,
      "only": "live"
     },
     {
