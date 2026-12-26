@@ -1,20 +1,27 @@
 /**
  * Finishing a task, in the style the student picked (You > Look > Fine-tune). motion.css draws what happens inside the
- * card; this file does the parts that leave it: a drop, a paper plane, tiles or a pelican that carries the task to the
+ * card; this file does the parts that leave it: a drop, a paper plane, a coin or a pelican that carries the task to the
  * "done today" line, or to the Today tab when that line is off screen.
  */
 import { profile } from '../data/store';
 import { glideShift, reduced } from './motion';
 
-export type DoneStyle = 'pen' | 'wash' | 'quiet' | 'drop' | 'plane' | 'dust' | 'pelican';
+export type DoneStyle = 'pen' | 'wash' | 'quiet' | 'file' | 'fold' | 'spark' | 'drop' | 'plane' | 'dust' | 'pelican' | 'ribbon' | 'genie' | 'coin' | 'firework';
 export const DONE_STYLES: { id: DoneStyle; name: string; kind: 'Simple' | 'Fun'; blurb: string }[] = [
   { id: 'pen', name: 'Pen stroke', kind: 'Simple', blurb: 'The check is drawn and the words are crossed out.' },
   { id: 'wash', name: 'Color wash', kind: 'Simple', blurb: 'Green spreads across the card, then it lifts away.' },
   { id: 'quiet', name: 'Quiet', kind: 'Simple', blurb: 'A soft check and a quick fade.' },
+  { id: 'file', name: 'File it away', kind: 'Simple', blurb: 'The card shrinks and drops into your done count.' },
+  { id: 'fold', name: 'Fold flat', kind: 'Simple', blurb: 'The card presses into a thin line that slips away.' },
+  { id: 'spark', name: 'Spark', kind: 'Fun', blurb: 'A small burst of dots pops off the box.' },
   { id: 'drop', name: 'Liquid drop', kind: 'Fun', blurb: 'The card pours into its check and splashes into your done count.' },
   { id: 'plane', name: 'Paper plane', kind: 'Fun', blurb: 'The card folds into a plane, does a loop and flies off.' },
   { id: 'dust', name: 'Stardust', kind: 'Fun', blurb: 'The card breaks into tiny tiles that stream away.' },
   { id: 'pelican', name: 'Pelican', kind: 'Fun', blurb: 'A pelican swoops in and scoops it up.' },
+  { id: 'ribbon', name: 'Ribbon', kind: 'Fun', blurb: 'The card turns into a ribbon that curls into your done count.' },
+  { id: 'genie', name: 'Genie', kind: 'Fun', blurb: 'The card bends like liquid and gets pulled through a funnel.' },
+  { id: 'coin', name: 'Coin toss', kind: 'Fun', blurb: 'The card flips into a gold coin and lands in your done count.' },
+  { id: 'firework', name: 'Firework', kind: 'Fun', blurb: 'The card shoots up and bursts, and the embers rain down.' },
 ];
 export const doneStyle = (): DoneStyle => {
   const s = profile.value?.prefs?.doneStyle;
@@ -22,7 +29,7 @@ export const doneStyle = (): DoneStyle => {
 };
 
 /** When the task leaves the list, in ms after the tap. The card's own part in motion.css is timed to match. */
-const LEAVES: Record<DoneStyle, number> = { pen: 700, wash: 860, quiet: 500, drop: 880, plane: 860, dust: 940, pelican: 1010 };
+const LEAVES: Record<DoneStyle, number> = { pen: 700, wash: 860, quiet: 500, file: 480, fold: 1010, spark: 770, drop: 880, plane: 860, dust: 940, pelican: 1010, ribbon: 800, genie: 600, coin: 900, firework: 880 };
 const FLOOD = 560;   // the color has covered the card
 
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -69,21 +76,23 @@ export function finish(row: HTMLElement, style: DoneStyle, commit: () => void, o
   let state: 'on' | 'committed' | 'off' = 'on';
   const later = (ms: number, f: () => void) => { timers.push(window.setTimeout(f, ms)); };
   const still = reduced();
-  const flies = !still && (style === 'drop' || style === 'plane' || style === 'dust' || style === 'pelican');
-  const layer = flies ? document.createElement('div') : null;
+  const fly = still ? undefined : FLIES[style];
+  const layer = fly ? document.createElement('div') : null;
   if (layer) { layer.className = 'fly-layer'; layer.setAttribute('aria-hidden', 'true'); document.body.append(layer); }
   const goal = () => findGoal(own?.()) ?? { el: null, p: { x: innerWidth / 2, y: innerHeight + 30 } };
 
+  // Run right around the commit, not on timers of their own: on a slow phone those can fire in the wrong order.
+  let before = () => {}, after = () => {};
   const go = () => {
     if (state !== 'on') return;
     state = 'committed';
     document.removeEventListener('visibilitychange', hidden);
-    commit();
+    before(); commit(); after();
     // The card may stay on the page as a finished row, so give it back clean once that has drawn.
     requestAnimationFrame(() => requestAnimationFrame(() => onRow.forEach(a => a.cancel())));
   };
   // Leaving the app mid-animation still counts: save it right away.
-  const hidden = () => { if (document.visibilityState === 'hidden') go(); };
+  const hidden = () => { if (document.visibilityState === 'hidden') { timers.forEach(clearTimeout); before = after = () => {}; layer?.remove(); go(); } };
   document.addEventListener('visibilitychange', hidden);
   later(still ? 300 : LEAVES[style], go);
 
@@ -91,8 +100,8 @@ export function finish(row: HTMLElement, style: DoneStyle, commit: () => void, o
     const box = (): Box => { const r = row.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
     const mid = (): Pt => { const r = row.querySelector('.check')!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
     const keep = (a: Animation) => { onRow.push(a); return a; };
-    const ctx: Ctx = { row, layer, later, keep, box, mid, goal, color: getComputedStyle(row).getPropertyValue('--c').trim() || 'var(--good)' };
-    ({ drop, plane, dust, pelican } as Record<string, (c: Ctx) => void>)[style](ctx);
+    const ctx: Ctx = { row, layer, later, keep, box, mid, goal, before: f => { before = f; }, after: f => { after = () => later(20, () => requestAnimationFrame(() => f(goal()))); }, color: getComputedStyle(row).getPropertyValue('--c').trim() || 'var(--good)' };
+    fly!(ctx);
     later(4000, () => layer.remove());
   }
   return () => {
@@ -106,6 +115,10 @@ export function finish(row: HTMLElement, style: DoneStyle, commit: () => void, o
 interface Ctx {
   row: HTMLElement; layer: HTMLElement; color: string;
   later: (ms: number, f: () => void) => void; keep: (a: Animation) => Animation;
+  /** Just before the task leaves the list, while the card can still be measured. */
+  before: (f: () => void) => void;
+  /** Once it has left, with the landing spot where it will end up. */
+  after: (f: (g: { el: Element | null; p: Pt }) => void) => void;
   box: () => Box; mid: () => Pt; goal: () => { el: Element | null; p: Pt };
 }
 
@@ -129,17 +142,20 @@ function follow(c: Ctx, from: { el: Element | null; p: Pt }, delay: number) {
   })));
 }
 
-/** The card pours back into its check, and the drop arcs into the count. */
+/** The card pours back into its check. */
+function gather(c: Ctx) {
+  const b = c.box(), m = c.mid(), x = m.x - b.x, y = m.y - b.y;
+  const inset = (r: number, squash = 0) => `inset(${y - r + squash}px ${b.w - x - r}px ${b.h - y - r + squash}px ${x - r}px round ${r}px)`;
+  c.keep(an(c.row, [{ clipPath: 'inset(0px 0px 0px 0px round 6px)' }, { clipPath: inset(17, 2), offset: .72 }, { clipPath: inset(16) }], 320, { easing: 'cubic-bezier(.6, 0, .25, 1)' }));
+}
+
+/** The card pours into its check, and the drop arcs into the count. */
 function drop(c: Ctx) {
-  c.later(FLOOD, () => {
-    const b = c.box(), m = c.mid(), x = m.x - b.x, y = m.y - b.y;
-    const inset = (r: number, squash = 0) => `inset(${y - r + squash}px ${b.w - x - r}px ${b.h - y - r + squash}px ${x - r}px round ${r}px)`;
-    c.keep(an(c.row, [{ clipPath: 'inset(0px 0px 0px 0px round 6px)' }, { clipPath: inset(17, 2), offset: .72 }, { clipPath: inset(16) }], 320, { easing: 'cubic-bezier(.6, 0, .25, 1)' }));
-  });
+  c.later(FLOOD, () => gather(c));
   let m: Pt = { x: 0, y: 0 };
-  c.later(LEAVES.drop - 30, () => { m = c.mid(); });
-  c.later(LEAVES.drop + 20, () => requestAnimationFrame(() => {
-    const g = c.goal(), d = add(c.layer, `<div class="fly-drop">${TICK}</div>`), side = m.x + 190 > innerWidth ? -1 : 1;
+  c.before(() => { m = c.mid(); });
+  c.after(g => {
+    const d = add(c.layer, `<div class="fly-drop">${TICK}</div>`), side = m.x + 190 > innerWidth ? -1 : 1;
     an(d.firstElementChild!, [{ opacity: 1 }, { opacity: 0 }], 140);
     an(d, along(`M${m.x} ${m.y} C${m.x + 70 * side} ${m.y - 64} ${m.x + 190 * side} ${m.y + (g.p.y - m.y) * .35} ${g.p.x} ${g.p.y}`, 28, (p, a, u) => {
       const v = Math.sin(Math.PI * Math.min(1, u * 1.05)), n = 1 - .42 * u;
@@ -152,7 +168,7 @@ function drop(c: Ctx) {
         an(add(c.layer, '<i class="fly-dot"></i>'), [0, .25, .5, .75, 1].map(u => ({ transform: at({ x: g.p.x + Math.cos(t) * R * u * 1.5, y: g.p.y + Math.sin(t) * R * u * 2.1 + 46 * u * u }, `scale(${1 - .75 * u})`), opacity: u === 1 ? 0 : 1 })), 520, { easing: 'linear' });
       }
     });
-  }));
+  });
 }
 
 /** The card folds into a paper plane, loops once and flies into the count. */
@@ -255,3 +271,164 @@ function pelican(c: Ctx) {
     });
   });
 }
+
+/** A still copy of the card for the overlay, so the real one can leave the list. */
+function ghost(c: Ctx, b: Box): HTMLElement {
+  const g = c.row.cloneNode(true) as HTMLElement;
+  g.removeAttribute('data-id'); g.classList.add('fly-ghost');
+  g.style.width = b.w + 'px'; g.style.height = b.h + 'px'; g.style.gridTemplateColumns = getComputedStyle(c.row).gridTemplateColumns;
+  return g;
+}
+const hide = (c: Ctx) => c.keep(an(c.row, [{ opacity: 0 }, { opacity: 0 }], 1));
+/** Fades the card's words and buttons, leaving its color. */
+const blank = (c: Ctx) => [...c.row.children].forEach(e => c.keep(an(e, [{ opacity: 1 }, { opacity: 0 }], 140)));
+
+/** The card shrinks along a curve and drops into the count. */
+function file(c: Ctx) {
+  let b: Box, d: HTMLElement;
+  c.later(280, () => c.keep(an(c.row, [{ scale: 1 }, { scale: .97 }], 160)));
+  c.before(() => { b = c.box(); const w = c.row.offsetWidth, h = c.row.offsetHeight; b = { x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h }; d = ghost(c, b); d.style.transform = at(b, 'scale(.97)'); c.layer.append(d); hide(c); });
+  c.after(g => {
+    const x = g.p.x - b.w / 2, y = g.p.y - b.h / 2;
+    an(d, [{ transform: at(b, 'scale(.97)'), opacity: 1, easing: 'cubic-bezier(.5, 0, .6, .6)' }, { transform: at({ x: b.x + (x - b.x) * .45, y: b.y + (y - b.y) * .25 }, 'scale(.55)'), opacity: 1, offset: .5, easing: 'cubic-bezier(.4, .4, .5, 1)' }, { transform: at({ x, y }, 'scale(.04)'), opacity: .3 }], 480, { easing: 'linear' });
+    c.later(470, () => { d.remove(); land(c, g, 1.35); });
+  });
+}
+
+/** Dots in the class color pop off the box. */
+function spark(c: Ctx) {
+  c.later(90, () => {
+    const m = c.mid();
+    for (let i = 0; i < 12; i++) {
+      const t = i * Math.PI / 6 + .26, R = i % 2 ? 30 : 42, o = add(c.layer, '<i class="fly-dot"></i>'), p = (d: number) => ({ x: m.x + Math.cos(t) * d, y: m.y + Math.sin(t) * d });
+      if (i % 2) o.style.background = c.color;
+      an(o, [{ opacity: 1, transform: at(p(10)) }, { opacity: 1, offset: .5 }, { opacity: 0, transform: at(p(R), 'scale(.3)') }], 520);
+    }
+  });
+}
+
+/** The card presses into a line, and the line slides off as a ribbon that curls into the count. */
+function ribbon(c: Ctx) {
+  let b: Box, t: HTMLElement;
+  c.later(FLOOD, () => { b = c.box(); blank(c); c.keep(an(c.row, [{ scale: '1 1' }, { scale: `1 ${6 / b.h}` }], 230, { easing: 'cubic-bezier(.6, 0, .2, 1)' })); });
+  c.before(() => {
+    const y = b.y + b.h / 2, line = `M${b.x + 3} ${y} H${b.x + b.w - 3}`;
+    t = add(c.layer, `<svg class="fly-trail" stroke-linecap="round"><path d="${line}" stroke="var(--flood)" stroke-width="6"/><path d="${line}" stroke-width="2"/></svg>`);
+    (t.lastElementChild as SVGElement).style.stroke = 'none';
+    hide(c);
+  });
+  c.after(g => {
+    const x = b.x + 3, y = b.y + b.h / 2, W = b.w - 6, R = x + W, { x: gx, y: gy } = g.p;
+    const d = `M${x} ${y} H${R - 26} C${R + 22} ${y} ${R + 22} ${y + 74} ${R - 40} ${y + 74} C${x + W * .5} ${y + 74} ${x + W * .52} ${y + 20} ${x + W * .4} ${y + 26} C${x + W * .24} ${y + 34} ${x + W * .36} ${y + 120} ${x + W * .5} ${y + 112} C${x + W * .66} ${y + 100} ${x + W * .4} ${gy + 6} ${gx} ${gy}`;
+    const [wide, thin] = [...t.children] as SVGPathElement[];
+    [wide, thin].forEach(p => p.setAttribute('d', d));
+    thin.style.stroke = c.color;
+    const L = wide.getTotalLength(), T = 900;
+    const go = (p: Element, len: number, lag: number) => an(p, [{ strokeDasharray: `${len} ${L * 2}`, strokeDashoffset: -lag }, { strokeDasharray: `${len * .6} ${L * 2}`, strokeDashoffset: -L - 8 }], T, { easing: 'cubic-bezier(.5, .05, .55, .95)' });
+    go(wide, W, 0); go(thin, W * .5, W * .25);
+    c.later(T - 60, () => land(c, g));
+    c.later(T, () => t.remove());
+  });
+}
+
+/** The card is cut into thin strips that are pulled down a funnel into the count. */
+function genie(c: Ctx) {
+  const T = 700;
+  let b: Box, N = 44, whole: HTMLElement, wrap: HTMLElement;
+  const strips: HTMLElement[] = [];
+  c.before(() => {
+    wrap = add(c.layer, '<div class="fly-funnel"></div>'); b = c.box(); N = Math.round(Math.max(36, Math.min(64, b.h / 1.5)));
+    const h = b.h / N, copy = ghost(c, b);
+    for (let i = 0; i < N; i++) {
+      const e = add(wrap, `<div class="fly-strip" style="visibility:hidden;width:${b.w}px;height:${h + 1.5}px;transform:${at({ x: b.x, y: b.y + i * h })}"></div>`), g = i ? copy.cloneNode(true) as HTMLElement : copy;
+      g.style.transform = `translateY(${-i * h}px)`; e.append(g); strips.push(e);
+    }
+    whole = copy.cloneNode(true) as HTMLElement; whole.style.transform = at(b); c.layer.append(whole);
+    hide(c);
+  });
+  c.after(g => {
+    // Measured from the card's far edge toward the count, so it also works when the count is above.
+    const down = g.p.y > b.y + b.h / 2, h = b.h / N, D = Math.max(40, down ? g.p.y - b.y : b.y + b.h - g.p.y);
+    const sm = (u: number) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v); };
+    const Y = (v: number, t: number) => { const f = sm(t / .5), l = Math.max(0, (t - .18) / .82) ** 2.1, p = v / b.h; return Math.min(Math.max(D, v), v + l * D * 1.02 + f * (1 - l) * p * p * 46); };
+    const X = (v: number, t: number) => { const u = sm(v / D) * sm(t / .5); return [b.x + (g.p.x - 5 - b.x) * u, b.x + b.w + (g.p.x + 5 - b.x - b.w) * u]; };
+    whole.remove();
+    strips.forEach((e, i) => {
+      e.style.visibility = '';
+      const from = down ? i * h : b.h - (i + 1) * h, k: Keyframe[] = [];
+      for (let n = 0; n <= 26; n++) {
+        const t = n / 26, v = Y(from, t), v2 = Y(from + h, t), [l1, r1] = X(v, t), [l2, r2] = X(v2, t), l = Math.min(l1, l2), r = Math.max(r1, r2);
+        k.push({ transform: `${at({ x: l, y: down ? b.y + v : b.y + b.h - v2 })} scale(${(r - l) / b.w}, ${Math.max(0, (v2 - v) / h)})` });
+      }
+      an(e, k, T, { easing: 'linear' });
+    });
+    // The strips' ends are little steps, so cut them all along the funnel's true edge.
+    an(wrap, Array.from({ length: 27 }, (_, n) => {
+      const t = n / 26, top = Y(0, t), end = Y(b.h, t), side = (k: 0 | 1) => Array.from({ length: 21 }, (_, i) => { const v = top + (end - top) * i / 20; return `${X(v, t)[k]}px ${down ? b.y + v : b.y + b.h - v}px`; });
+      return { clipPath: `polygon(${[...side(0), ...side(1).reverse()].join(', ')})` };
+    }), T, { easing: 'linear' });
+    c.later(T - 30, () => land(c, g, 1.5));
+    c.later(T, () => wrap.remove());
+  });
+}
+
+/** The card flips into a gold coin that spins through the air into the count. */
+function coin(c: Ctx) {
+  let x = 0, y = 0;
+  c.later(FLOOD, () => {
+    const b = c.box(), ox = Math.min(b.w * .4, 260), sx = 46 / b.w, sy = 46 / b.h, turn = 'perspective(500px)';
+    x = b.x + ox; y = b.y + b.h / 2;
+    c.keep(an(c.row, [{ transformOrigin: `${ox}px 50%` }, { transformOrigin: `${ox}px 50%` }], 1));
+    c.keep(c.row.animate([{ background: 'var(--flood)' }, { background: '#e3a92b' }], { duration: 240, fill: 'both', pseudoElement: '::after' }));
+    blank(c);
+    c.keep(an(c.row, [{ transform: `${turn} rotateX(0deg) scale(1, 1)` }, { transform: `${turn} rotateX(180deg) scale(${(1 + sx) / 2.4}, .8)`, offset: .6 }, { transform: `${turn} rotateX(270deg) scale(${sx}, ${sy})` }], LEAVES.coin - FLOOD, { easing: 'cubic-bezier(.4, 0, .6, 1)' }));
+  });
+  c.after(g => {
+    const d = add(c.layer, `<div class="fly-coin">${TICK}</div>`), up = Math.max(64, y - g.p.y + 40), D = g.p.y - y, B = -2 * (up + Math.sqrt(up * up + up * D)), T = 860;
+    an(d, Array.from({ length: 49 }, (_, i) => {
+      const t = i / 48;
+      return { transform: at({ x: x + (g.p.x - x) * t, y: y + B * t + (D - B) * t * t }, `scale(${t < .6 ? 1.05 : 1.05 - (t - .6) * 1.45}) rotateZ(${-24 * t}deg) scaleY(${Math.cos(Math.PI * (.5 + t * 6.5)).toFixed(3)})`), filter: `brightness(${(1 + .22 * Math.sin(t * Math.PI * 13)).toFixed(2)})` };
+    }), T, { easing: 'linear' });
+    c.later(T, () => {
+      d.remove(); land(c, g, 1.5);
+      for (let i = 0; i < 6; i++) {
+        const t = -Math.PI * (.05 + .9 * i / 5), m = (R: number, s: number) => at({ x: g.p.x + Math.cos(t) * R, y: g.p.y + Math.sin(t) * R }, `rotate(${t + Math.PI / 2}rad) scaleY(${s})`);
+        an(add(c.layer, '<i class="fly-glint"></i>'), [{ transform: m(13, .3), opacity: 1 }, { transform: m(24, 1), opacity: 1, offset: .4 }, { transform: m(33, .1), opacity: 0 }], 420);
+      }
+    });
+  });
+}
+
+/** The card shrinks to a spark, shoots up and bursts, and the embers rain into the count. */
+function firework(c: Ctx) {
+  let b: Box, m: Pt;
+  c.later(FLOOD, () => { b = c.box(); gather(c); });
+  c.before(() => { m = c.mid(); });
+  c.after(g => {
+    const bx = b.x + b.w * .56, by = Math.max(110, b.y + 26), path = `M${m.x} ${m.y} C${m.x + 20} ${m.y + 70} ${bx - 20} ${by + 110} ${bx} ${by}`;
+    const d = add(c.layer, '<div class="fly-drop"></div>'), t = add(c.layer, `<svg class="fly-trail"><path d="${path}" pathLength="1" stroke="#e3a92b" stroke-width="2.5" stroke-linecap="round"/></svg>`);
+    an(t.firstElementChild!, [{ strokeDasharray: '0 2', strokeDashoffset: 0 }, { strokeDasharray: '.35 2', strokeDashoffset: -.3, offset: .5 }, { strokeDasharray: '0 2', strokeDashoffset: -1 }], 430, { easing: 'ease-in' });
+    an(d, along(path, 20, (p, a, u) => ({ transform: at(p, `rotate(${a}rad) scale(${.75 - .5 * u}, ${.6 - .45 * u})`) })), 400, { easing: 'ease-in' });
+    c.later(400, () => {
+      d.remove();
+      an(add(c.layer, '<i class="fly-flash"></i>'), [{ transform: at({ x: bx, y: by }, 'scale(.4)'), opacity: 1 }, { transform: at({ x: bx, y: by }, 'scale(4.6)'), opacity: 0 }], 300);
+      let last = 0;
+      for (let i = 0; i < 75; i++) {
+        const z = i / 75 * 2 * Math.PI + Math.random() * .12, R = (i % 3 ? 76 : 38) + Math.random() * 16, ex = bx + Math.cos(z) * R, ey = by + Math.sin(z) * R * .82;
+        const o = add(c.layer, '<i class="fly-dot"></i>'), dur = 900 + Math.random() * 260; last = Math.max(last, dur);
+        o.style.background = ['var(--flood)', c.color, '#e3a92b'][i % 3];
+        const k = Array.from({ length: 25 }, (_, n) => {
+          const u = n / 24;
+          if (u < .42) { const e = 1 - (1 - u / .42) ** 3; return { transform: at({ x: bx + (ex - bx) * e, y: by + (ey - by) * e }, 'scale(1.25)') }; }
+          const v = (u - .42) / .58, e = v * v * (1.6 - .6 * v);
+          return { transform: at({ x: ex + (g.p.x - ex) * e, y: ey + 14 * Math.sin(Math.PI * v) + (g.p.y - ey) * v ** 1.5 }, `scale(${1.25 - .75 * v})`) };
+        });
+        an(o, k, dur, { easing: 'linear' }).onfinish = () => o.remove();
+      }
+      c.later(last - 60, () => land(c, g, 1.55));
+    });
+  });
+}
+
+/** The styles with a part that leaves the card. The rest are all in motion.css. */
+const FLIES: Partial<Record<DoneStyle, (c: Ctx) => void>> = { file, spark, drop, plane, dust, pelican, ribbon, genie, coin, firework };
