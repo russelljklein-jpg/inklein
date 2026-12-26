@@ -176,6 +176,20 @@
      "only": "live"
     },
     {
+     "op": "pause",
+     "ms": 2000,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Continue$",
+     "role": "button",
+     "optional": true,
+     "timeout": 8,
+     "unless": "^(Before you start|Welcome to Inklein)",
+     "only": "live"
+    },
+    {
      "op": "wait",
      "name": "^(Before you start|Welcome to Inklein)",
      "timeout": 600,
