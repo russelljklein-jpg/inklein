@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons';
 import { Callout, Switch } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
 import { GradYearField } from './gpa';
+import { GUIDES, HELP } from './guides';
 import { openReport } from './report';
 
 export function Onboarding() {
@@ -45,7 +46,7 @@ export function Onboarding() {
           {step === 2 && <Import next={() => set(3)} partial={err === 'partial' ? missed : []} />}
           {step === 3 && <Ready finish={finish} />}
         </div>
-        <p class="xs faint" style={{ textAlign: 'center' }}>Stuck? <button class="link" style={{ fontSize: 'inherit' }} onClick={() => openReport(err ? 'problem' : 'question')}>Get help</button></p>
+        <p class="xs faint" style={{ textAlign: 'center' }}>Stuck? <a class="link" style={{ fontSize: 'inherit' }} href={GUIDES.start.path + (err === 'admin_blocked' ? '#blocked' : step === 2 ? '#pick' : '')} target="_blank" rel="noopener">Read the setup guide</a> or <button class="link" style={{ fontSize: 'inherit' }} onClick={() => openReport(err ? 'problem' : 'question')}>ask us</button></p>
       </div>
     </div>
   );
@@ -230,6 +231,7 @@ function Ready({ finish }: { finish: (tour: boolean) => void }) {
         <p class="small"><b>Grades</b> Every class's grade, worked out the way your teacher grades.</p>
         <p class="small"><b>Notes</b> The note button by search: quick notes and folders.</p>
       </div>
+      <a class="card pad onb-guides" href={HELP} target="_blank" rel="noopener"><Icon name="help" /><span class="grow"><b>Not sure how something works?</b><small>There's a short guide for it, with pictures. They're under ? at the top of every page.</small></span><Icon name="chevron" /></a>
       <div class="row"><button class="btn ghost" onClick={() => finish(false)}>Skip the tour</button><span class="grow" /><button class="btn primary big" onClick={() => finish(true)}>Show me around</button></div>
     </>
   );

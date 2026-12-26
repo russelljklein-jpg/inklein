@@ -11,10 +11,11 @@ import { profile, toast } from '../data/store';
 import type { Prefs } from '../data/types';
 import { page, type Page } from '../lib/look';
 import { route } from '../ui/router';
+import { guideFor } from './guides';
 
 /** sel: where to point (a CSS list; the first one on screen wins). */
 interface Step { sel: string; title: string; text: string }
-type TourKey = Page | 'class' | 'dashboard' | 'recap';
+export type TourKey = Page | 'class' | 'dashboard' | 'recap';
 
 /** Five steps at most, and the first one is the page's main thing: a tutorial waits to open until that is on screen. */
 const TOURS: Record<TourKey, Step[]> = {
@@ -26,7 +27,7 @@ const TOURS: Record<TourKey, Step[]> = {
     { sel: '.task:not(.done) .check', title: 'Check it off', text: 'Turning it in on Classroom checks it off here too.' },
     { sel: '.task:not(.done) .handle', title: 'Drag to plan', text: 'Move work to the day you\'ll do it. The due date never changes.' },
     { sel: '.fab', title: 'Add your own', text: 'A task, a note, or a folder for the parts of a big assignment.' },
-    { sel: 'button[aria-label="Help and tips"]', title: 'Help is up here', text: 'Each page has a short tutorial like this one the first time you open it. This button shows it again.' },
+    { sel: 'button[aria-label="Help and tips"]', title: 'Stuck? Start here', text: 'Short guides for everything in Inklein, and quick answers. It also shows this tutorial again.' },
   ],
   calendar: [
     { sel: '.cal-views', title: 'Day, week or month', text: 'Pick how much you see at once.' },
@@ -150,7 +151,7 @@ export function TourHost() {
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [!!t]);
   if (!t || !step || !ready) return null;
-  const n = t.list.length;
+  const n = t.list.length, guide = guideFor(t.key);
   function next() { if (!t) return; if (t.i + 1 < n) tour.value = { ...t, i: t.i + 1 }; else finish(); }
   function back() { if (t && t.i > 0) tour.value = { ...t, i: t.i - 1 }; }
   /** Finished or skipped: this page's doesn't show by itself again. Other pages keep theirs. */
@@ -158,7 +159,7 @@ export function TourHost() {
   function skip() {
     const more = !toursOff();
     finish();
-    if (more) toast('Skipped. Other pages have their own.', { action: { label: 'Turn all off', run: turnToursOff } });
+    if (more) toast('Skipped. Stuck later? The guides are under ? at the top.', { action: { label: 'Turn all off', run: turnToursOff } });
   }
   // Keep the whole tip on screen: below the thing if it fits, else above, else in the middle (or pinned to the bottom).
   const pad = 6, tipH = 210, bottomBar = 80;
@@ -181,6 +182,7 @@ export function TourHost() {
         <div class="row">
           {t.i > 0 ? <button class="btn small" onClick={back}>Back</button> : <span />}
           <span class="grow" />
+          {t.i + 1 === n && guide && <a class="link small" href={guide.path} target="_blank" rel="noopener">Read the guide</a>}
           <button class="btn small primary" onClick={next} autoFocus>{t.i + 1 < n ? 'Next' : 'Done'}</button>
         </div>
       </div>

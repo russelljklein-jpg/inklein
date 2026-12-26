@@ -29,10 +29,12 @@ const byDue = (x: Row, y: Row) => (x.dueMs ?? 0) - (y.dueMs ?? 0);
 const dueIn = (from: string, to: string) => rows.value.filter(r => r.a.status !== 'done' && !r.missing && !r.overdue && r.due && r.due >= from && r.due <= to).sort(byDue);
 const onDay = (d: string, t: string) => d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : daysBetween(t, d) < 7 ? `on ${weekdayLong(d)}` : `on ${weekdayLong(d)}, ${monthDay(d)}`;
 
-/** On Today, Monday to Wednesday: one line that opens the recap. Gone for the week once it's opened or closed. */
+/** Whether Today has the line below: Monday to Wednesday, until it's opened or closed that week. */
+export const recapShowing = () => weekdayIndex(today.value) <= 2 && profile.value?.prefs?.recapSeen !== weekStart(today.value) && liveAssignments.value.length > 0;
+/** On Today: one line that opens the recap. */
 export function RecapLine() {
   const t = today.value, week = weekStart(t);
-  if (weekdayIndex(t) > 2 || profile.value?.prefs?.recapSeen === week || !liveAssignments.value.length) return null;
+  if (!recapShowing()) return null;
   const s = aheadSpan(t), due = dueIn(s.from, s.to), tests = due.filter(isTest).length;
   return (
     <div class="recap-line">
