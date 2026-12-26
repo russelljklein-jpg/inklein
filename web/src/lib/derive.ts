@@ -13,6 +13,7 @@ import { gradeDates, type GradeDate, type GradeRow } from './gradedates';
 import { pointsFor, pointsInUse } from './gpapoints';
 import { gpaOverYears, gradeIn, guessGradYear, schoolYearEnd } from './gradyear';
 import { dark } from './look';
+import { fit, shortName } from './shortname';
 import { shade } from '../views/colors';
 
 export const today = computed(() => localDate(now.value, tz.value));
@@ -20,11 +21,17 @@ export const today = computed(() => localDate(now.value, tz.value));
 export const courseById = computed(() => new Map(courses.value.map(c => [c.id, c])));
 export const visibleCourses = computed(() => courses.value.filter(c => !c.hidden && !c.archived).sort((a, b) => courseName(a).localeCompare(courseName(b))));
 export const courseName = (c: Course | null | undefined) => (c ? c.nickname || c.name : 'No class');
-/** A short label for chips: the nickname, or the name without trailing term markers. */
+/** Short names two shown classes would share, which have to say more to be told apart. */
+const sharedShort = computed(() => {
+  const n = new Map<string, number>();
+  for (const c of visibleCourses.value) { const k = c.nickname || shortName(c.name); n.set(k, (n.get(k) ?? 0) + 1); }
+  return new Set([...n].filter(([, k]) => k > 1).map(([s]) => s));
+});
+/** A short label for chips: the nickname, or the subject from the teacher's name for the class. */
 export const courseShort = (c: Course | null | undefined) => {
   if (!c) return 'Personal';
-  const n = c.nickname || c.name.replace(/\s*[-–(].*$/, '').replace(/\s+(S[12]|Semester\s*[12])$/i, '');
-  return n.length > 18 ? n.slice(0, 17) + '…' : n;
+  const n = c.nickname || shortName(c.name);
+  return !c.nickname && sharedShort.value.has(n) ? c.name : fit(n);
 };
 /** A class's color as drawn right now (a brighter twin in dark mode). */
 export const courseColor = (id: string | null) => shade((id ? courseById.value.get(id)?.color : null) ?? '#6b6560', dark.value);
