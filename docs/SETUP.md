@@ -63,7 +63,7 @@ Secrets (private):
 | `SUPABASE_ACCESS_TOKEN` | the token from 3.3 |
 | `SUPABASE_DB_PASSWORD` | the database password from 1.2 |
 | `GOOGLE_CLIENT_SECRET` | the client secret from 2.7 |
-| `RESEND_API_KEY` | optional: a sending key from resend.com, with inklein.app verified there. Turns on the weekly recap email; without it nothing is emailed |
+| `RESEND_API_KEY` | optional: a sending key from resend.com, with inklein.app verified there. For the weekly recap email, which is on hold: it also needs `RECAP_EMAIL` = `on` passed by the deploy |
 | `TOKEN_ENCRYPTION_KEY` | optional: any long random string. If unset, a key is derived from the project's service key. Don't change it later or connected accounts must reconnect. |
 
 Variables (public):
