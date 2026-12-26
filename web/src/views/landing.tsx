@@ -395,6 +395,7 @@ export function Landing() {
         <a href="/about">About Inklein</a>
         <a href="/grade-calculator">Grade calculator</a>
         <a href="/gpa-calculator">GPA calculator</a>
+        <a href="/rotating-schedule">Rotating schedule maker</a>
         <a href="/google-classroom-calendar">Classroom calendar help</a>
         <a href="/google-classroom-missing-assignments">Missing assignments help</a>
         <a href="/organize-google-classroom">Organize Google Classroom</a>
