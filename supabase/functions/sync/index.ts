@@ -10,7 +10,7 @@ import { connect, logError } from '../_shared/db.ts';
 import { checkGradebooks } from '../_shared/sheets.ts';
 import { docsBusy, findClassDocs, readClassDocs, recheckDocs, settleDepartments, sortUncategorized } from '../_shared/coursedocs.ts';
 import { background } from '../_shared/env.ts';
-import { sendRecaps } from '../_shared/weekly.ts';
+import { mailRecaps, sendRecaps } from '../_shared/weekly.ts';
 import { refreshClassTimes } from '../_shared/classtimes.ts';
 
 const windowOf = () => [new Date(Date.now() - 7 * 864e5), new Date(Date.now() + 35 * 864e5)] as const;
@@ -30,6 +30,7 @@ serve('sync', async (req, sql, path) => {
     await sql`delete from sync_runs where started_at < now() - interval '90 days'`.catch(() => {});
     // Sunday evening's recap, before the slow work so it goes out on time.
     const recaps = await sendRecaps(sql, { until: started + 20_000 }).catch(async e => { await logError(sql, { category: 'job', service: 'recap', message: (e as Error).message }); return 0; });
+    const mailed = await mailRecaps(sql, { until: started + 20_000 }).catch(async e => { await logError(sql, { category: 'job', service: 'recap', message: (e as Error).message }); return 0; });
     const due = await sql`select i.user_id, i.service from integrations i join profiles p on p.id = i.user_id
       where i.status = 'connected' and p.status = 'active' and i.service in ('classroom', 'calendar')
         and (i.last_success_at is null or i.last_success_at < now() - make_interval(mins => ${minutes}))

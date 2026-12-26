@@ -36,7 +36,7 @@ Google Cloud is used for OAuth and the official Classroom, Calendar and Drive AP
 - `grade_history`: every insert, update and delete of a grade, with who made it (`student` or `sync`).
 - `changes`: deadline changes, renames, removals, new grades, turn-ins. Feeds notifications and the assignment history.
 - `study_sessions`, `calendars`, `calendar_events`.
-- `integrations`, `sync_runs` (status, stats, checkpoint), `notifications` (deduped per user), `push_devices` and `push_key` (Web Push; server only). The tick sends the weekly recap on Sunday from 5 PM local time (`_shared/weekly.ts`).
+- `integrations`, `sync_runs` (status, stats, checkpoint), `notifications` (deduped per user), `push_devices` and `push_key` (Web Push; server only). The tick sends the weekly recap on Sunday from 5 PM local time and emails it on Monday at 7 AM (`_shared/weekly.ts`); `recap_mail` holds who unsubscribed.
 - Operations: `app_events`, `error_logs`, `audit_logs`, `app_settings` (feature flags, maintenance, sync interval).
 
 ## Sync rules

@@ -1,10 +1,10 @@
 import postgres from 'postgres';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { heatOf, recapWeeks, recapWords } from '../../supabase/functions/_shared/core/recap';
 import { resetKeyForTests } from '../../supabase/functions/_shared/crypto';
 import { b64u, encrypt, pushHost, pushKeys, pushTo, unb64u, validDevice } from '../../supabase/functions/_shared/webpush';
 import { recapMail } from '../../supabase/functions/_shared/recapmail';
-import { dueNow, sendRecaps } from '../../supabase/functions/_shared/weekly';
+import { dueNow, mailDue, mailRecaps, sendRecaps, stopMail } from '../../supabase/functions/_shared/weekly';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 resetKeyForTests();
@@ -28,7 +28,7 @@ beforeAll(async () => {
   const add = (title: string, due: string, status: string, est: number) => q`insert into assignments (user_id, course_id, source, title, due_date, status, est_minutes) values (${U}, ${c.id}, 'manual', ${title}, ${due}, ${status}, ${est})`;
   await add('Essay', '2026-12-16', 'done', 600); await add('Reading', '2026-12-20', 'todo', 500); await add('Next', '2026-12-22', 'todo', 60);
 });
-beforeEach(async () => { await q`delete from notifications where user_id = ${U}`; await q`delete from push_devices where user_id = ${U}`; await q`update profiles set prefs = '{}'::jsonb where id = ${U}`; });
+beforeEach(async () => { await q`delete from notifications where user_id = ${U}`; await q`delete from push_devices where user_id = ${U}`; await q`delete from recap_mail where user_id = ${U}`; await q`update profiles set prefs = '{}'::jsonb where id = ${U}`; });
 afterAll(async () => { await q`delete from auth.users where id = ${U}`; await q.end(); });
 
 describe('how heavy a week is', () => {
@@ -97,16 +97,43 @@ describe('Sunday evening', () => {
     await q`update profiles set prefs = '{"notifications":{"recap":false}}'::jsonb where id = ${U}`;
     await sendRecaps(sql, { now: SUN, fetch: none }); expect(await got()).toBe(0);
   });
-  it('emails only students who asked, and only once a key is set', async () => {
-    const to: unknown[] = []; const f = (async (u: string, i: RequestInit) => { if (String(u).includes('resend')) to.push(JSON.parse(String(i.body)).to); return new Response('{}'); }) as typeof fetch;
-    const again = async () => { await q`delete from notifications where user_id = ${U}`; await sendRecaps(sql, { now: SUN, fetch: f }); };
-    process.env.RESEND_API_KEY = 'k'; await again(); expect(to).toEqual([]);
-    await q`update profiles set prefs = '{"recapEmail":true}'::jsonb where id = ${U}`;
-    delete process.env.RESEND_API_KEY; await again(); expect(to).toEqual([]);
-    process.env.RESEND_API_KEY = 'k'; await again(); expect(to).toEqual([['week@x.edu']]); delete process.env.RESEND_API_KEY;
-  });
   it('says clear, not low, for a week with nothing due', () => {
     const w = { days: [0, 0, 0, 0, 0, 0, 0], nextDays: [0, 0, 0, 0, 0, 0, 0], finished: 0, due: 0, heat: 0 as const, nextDue: 0, nextHeat: 0 as const };
-    expect(recapWords(w).body).toBe('Nothing due next week so far.'); expect(recapMail(w).html).toContain('Clear'); 
+    expect(recapWords(w).body).toBe('Nothing due next week so far.'); expect(recapMail(w, 'x').html).toContain('Clear');
+  });
+});
+
+describe('Monday email', () => {
+  const MON = SUN + 14 * 36e5;   // 7:10 AM Monday in New York
+  let to: string[], bodies: { html: string; subject: string; headers: Record<string, string> }[], status = 200;
+  const f = (async (_: string, i: RequestInit) => { const b = JSON.parse(String(i.body)); if (status === 200) { to.push(...b.to); bodies.push(b); } return new Response(JSON.stringify({ name: 'daily_quota_exceeded' }), { status }); }) as typeof fetch;
+  const run = (now = MON) => mailRecaps(sql, { now, fetch: f, gap: 0 });
+  beforeEach(() => { to = []; bodies = []; status = 200; process.env.RESEND_API_KEY = 'k'; process.env.SUPABASE_URL = 'https://x.supabase.co'; });
+  afterEach(() => { delete process.env.RESEND_API_KEY; });
+  it('starts at 7 AM on Monday where the student is, and not after noon', () => {
+    expect(mailDue(MON, 'America/New_York')).toBe(true); expect(mailDue(MON - 15 * 6e4, 'America/New_York')).toBe(false); expect(mailDue(MON + 5 * 36e5, 'America/New_York')).toBe(false);
+    expect(mailDue(MON, 'America/Los_Angeles')).toBe(false); expect(mailDue(MON + 864e5, 'America/New_York')).toBe(false);
+  });
+  it('goes to everyone once, without asking, and not before a key is set', async () => {
+    delete process.env.RESEND_API_KEY; await run(); expect(to).toEqual([]);
+    process.env.RESEND_API_KEY = 'k'; await Promise.all([run(), run()]); await run(MON + 36e5);
+    expect(to).toEqual(['week@x.edu']);
+    expect((await q`select last_week::text w from recap_mail where user_id = ${U}`)[0].w).toBe('2026-12-21');
+  });
+  it('carries no class names or titles, and stops from its own link for good', async () => {
+    await run();
+    const [{ html, subject, headers }] = bodies, titles = await q`select title from assignments where user_id = ${U}`;
+    for (const { title } of titles) expect(html + subject).not.toContain(title);
+    expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+    const token = /unsubscribe\.html#([0-9a-f-]{36})/.exec(html)![1]; expect(headers['List-Unsubscribe']).toContain(token);
+    expect(await stopMail(sql, 'nope')).toBe(false); expect(await stopMail(sql, crypto.randomUUID())).toBe(false); expect(await stopMail(sql, token)).toBe(true);
+    await q`update recap_mail set last_week = null where user_id = ${U}`; await run(); expect(to).toHaveLength(1);
+  });
+  it('tries again later when the day\'s limit is reached', async () => {
+    status = 429; await run(); expect(to).toEqual([]);
+    status = 200; await run(MON + 36e5); expect(to).toEqual(['week@x.edu']);
+  });
+  it('is out of reach of the app', async () => {
+    expect((await q`select has_table_privilege('authenticated', 'recap_mail', 'select') a, has_table_privilege('anon', 'recap_mail', 'update') b`)[0]).toEqual({ a: false, b: false });
   });
 });

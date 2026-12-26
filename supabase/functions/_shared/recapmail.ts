@@ -1,11 +1,13 @@
-/** The end-of-week email: both weeks' shapes and how heavy each is. Class names and grades stay in the app. */
-import { HEAT, recapWords, type WeekFacts } from './core/recap.ts';
+/** The Monday morning email: both weeks' shapes and how heavy each is. Class names and grades stay in the app. */
+import { HEAT, type WeekFacts } from './core/recap.ts';
 
 const SITE = 'https://inklein.app';
 const FACE = "'Barlow Condensed','Arial Narrow',Impact,Arial,sans-serif", TEXT = "Inter,-apple-system,'Segoe UI',Arial,sans-serif";
 
-export function recapMail(w: WeekFacts): { subject: string; html: string; text: string } {
-  const { title, body } = recapWords(w), n = (x: number) => `${x} due`;
+export function recapMail(w: WeekFacts, stop: string): { subject: string; html: string; text: string } {
+  const n = (x: number) => `${x} due`, things = (x: number) => `${x} ${x === 1 ? 'thing' : 'things'}`;
+  const title = w.nextDue ? `Your week: ${HEAT[w.nextHeat].toLowerCase()}, ${things(w.nextDue)} due` : 'Your week: nothing due so far';
+  const body = w.finished ? `You finished ${things(w.finished)} last week.` : 'Here is how it looks.';
   // Tables, because mail apps draw little else: seven bars, each with a cap, as in the app.
   const H = 104, bars = (days: number[], stem: string) => { const top = Math.max(...days, 1); return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:18px 0 6px"><tr>${days.map((m, i) => {
     const h = Math.round(m / top * H), block = (px: number, color: string) => `<div style="width:15px;height:${px}px;line-height:${px}px;font-size:1px;background:${color}">&nbsp;</div>`;
@@ -18,12 +20,12 @@ export function recapMail(w: WeekFacts): { subject: string; html: string; text: 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#000000"><tr><td align="center" style="padding:0 0 32px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#000000">
 <tr><td colspan="2" style="padding:22px 24px;background:#9e1631"><img src="${SITE}/media/recap/wordmark.png" width="112" alt="Inklein" style="display:block;border:0"></td></tr>
-<tr><td colspan="2" style="padding:26px 24px 0;font:800 50px/.98 ${FACE};color:#ffffff;text-transform:uppercase">${title}</td></tr>
-<tr><td colspan="2" style="padding:12px 24px 0;font:400 16px/1.5 ${TEXT};color:#f4f2f1">${w.finished ? `You finished <b>${w.finished} ${w.finished === 1 ? 'thing' : 'things'}</b>.` : 'Here is how it looks from here.'}</td></tr>
-<tr>${half('This week', w.heat, w.due, w.days)}${half('Next week', w.nextHeat, w.nextDue, w.nextDays)}</tr>
+<tr><td colspan="2" style="padding:26px 24px 0;font:800 50px/.98 ${FACE};color:#ffffff;text-transform:uppercase">Your week</td></tr>
+<tr><td colspan="2" style="padding:12px 24px 0;font:400 16px/1.5 ${TEXT};color:#f4f2f1">${body}</td></tr>
+<tr>${half('This week', w.nextHeat, w.nextDue, w.nextDays)}${half('Last week', w.heat, w.due, w.days)}</tr>
 <tr><td colspan="2" style="padding:22px 24px 34px"><a href="${SITE}/#/recap/play" style="display:inline-block;padding:15px 26px;background:#9e1631;color:#ffffff;font:700 16px/1 ${TEXT};text-decoration:none;border-radius:4px">Watch your week</a></td></tr>
-<tr><td colspan="2" style="padding:18px 24px 26px;border-top:1px solid #2a2625;font:400 12px/1.6 ${TEXT};color:#8f8782">You asked for this in Inklein. Turn it off in <a href="${SITE}/#/settings/notifications" style="color:#c9c2be">Settings, Notifications</a>.</td></tr>
+<tr><td colspan="2" style="padding:18px 24px 26px;border-top:1px solid #2a2625;font:400 12px/1.6 ${TEXT};color:#8f8782">You get this on Mondays because you use Inklein. <a href="${stop}" style="color:#c9c2be">Unsubscribe</a></td></tr>
 </table></td></tr></table></body></html>`;
-  const text = `${title}\n\n${body}\n\nWatch your week: ${SITE}/#/recap/play\n\nTurn this off in Settings, Notifications: ${SITE}/#/settings/notifications`;
+  const text = `${title}\n\n${body}\n\nWatch your week: ${SITE}/#/recap/play\n\nStop this email: ${stop}`;
   return { subject: title, html, text };
 }

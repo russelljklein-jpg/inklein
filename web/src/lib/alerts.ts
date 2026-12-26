@@ -9,6 +9,8 @@ export type AlertState = 'no' | 'install' | 'blocked' | 'off' | 'on';
 export const alerts = signal<AlertState>('no');
 /** Whether the server can send email yet. */
 export const emailReady = signal(false);
+/** Whether this student gets the Monday email. The server keeps this one, since the email's own link can change it. */
+export const emailOn = signal(true);
 export const alertsBusy = signal(false);
 
 const can = () => !isDesktop && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -22,7 +24,12 @@ export async function checkAlerts(): Promise<void> {
   alerts.value = sub && Notification.permission === 'granted' ? 'on' : 'off';
 }
 export async function checkEmail(): Promise<void> {
-  try { emailReady.value = !!(await backend.fn<{ email?: boolean }>('account', '/alerts')).email; } catch { /* stays hidden */ }
+  try { const r = await backend.fn<{ email?: boolean; emailOn?: boolean }>('account', '/alerts'); emailOn.value = r.emailOn !== false; emailReady.value = !!r.email; } catch { /* stays hidden */ }
+}
+
+export async function setEmail(on: boolean): Promise<void> {
+  emailOn.value = on;
+  try { await backend.fn('account', '/recap-email', { on }); } catch (e) { emailOn.value = !on; toast(`Couldn't change that. ${(e as Error).message}`, { tone: 'error' }); }
 }
 
 const bytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));

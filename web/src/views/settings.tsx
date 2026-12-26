@@ -17,7 +17,7 @@ import { DONE_STYLES, doneStyle, finish, type DoneStyle } from '../lib/finish';
 import { haptic } from '../lib/haptics';
 import { reduced } from '../lib/motion';
 import { Hero } from '../ui/bits';
-import { alerts, checkAlerts, checkEmail, emailReady, turnOffAlerts, turnOnAlerts } from '../lib/alerts';
+import { alerts, checkAlerts, checkEmail, emailOn, emailReady, setEmail, turnOffAlerts, turnOnAlerts } from '../lib/alerts';
 import { ago, mins } from '../lib/format';
 import { ACCENTS, COURSE_COLORS } from './colors';
 import { DEFAULT_PREFS } from '@core/plan';
@@ -359,13 +359,13 @@ const NOTIF_KINDS: [string, string, string][] = [
 ];
 /** This phone or computer: the weekly recap as a real notification, and by email once Inklein can send it. */
 function DeviceAlerts() {
-  const a = alerts.value, p = profile.value!.prefs ?? {};
+  const a = alerts.value;
   useEffect(() => { checkAlerts(); checkEmail(); }, []);
   const why: Record<string, string> = { install: 'On iPhone and iPad, add Inklein to your Home Screen first, then turn this on from there.', blocked: 'Blocked in this browser. Allow notifications for inklein.app in its settings.', no: 'This browser can\'t show them. Try Chrome, Edge or Safari.' };
   return <>
     <div class="set-row"><div class="grow"><b>Notify this device</b><p class="small muted">{why[a] ?? 'Your weekly recap arrives here on Sunday evening, even with Inklein closed.'}</p></div>
       {a === 'install' ? <button class="btn small" onClick={turnOnAlerts}>Show me how</button> : (a === 'on' || a === 'off') && <Switch label="Notify this device" on={a === 'on'} onChange={v => (v ? turnOnAlerts() : turnOffAlerts())} />}</div>
-    {emailReady.value && <div class="set-row"><div class="grow"><b>Email my weekly recap</b><p class="small muted">To {profile.value!.email}. No class names or grades in it.</p></div><Switch label="Email my weekly recap" on={p.recapEmail === true} onChange={v => updatePrefs({ recapEmail: v })} /></div>}
+    {emailReady.value && <div class="set-row"><div class="grow"><b>Email my weekly recap</b><p class="small muted">Monday at 7 AM, to {profile.value!.email}. No class names or grades in it.</p></div><Switch label="Email my weekly recap" on={emailOn.value} onChange={setEmail} /></div>}
   </>;
 }
 function Notifs() {
