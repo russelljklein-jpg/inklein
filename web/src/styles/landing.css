@@ -322,7 +322,7 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 
 /* Headline slam (views/intros.tsx HeadlineSlam). Word k is on screen from 0.12 + k * 0.34 s for 0.34 s. */
 .hs { background: transparent; }
-.hs::before { content: ''; position: absolute; inset: 0; background: #0e0306; animation: hs-lift .55s cubic-bezier(.4, 0, .2, 1) 2.05s forwards; }
+.hs::before, .ix::before { content: ''; position: absolute; inset: 0; background: #0e0306; animation: hs-lift .55s cubic-bezier(.4, 0, .2, 1) calc(var(--F) + .2s) forwards; }
 @keyframes hs-lift { to { opacity: 0; } }
 .hs-word { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; white-space: nowrap; text-transform: uppercase; letter-spacing: var(--display-tracking);
   font: var(--display-weight) min(calc(220vw / (var(--len) + .6)), 62vh)/.86 var(--font-display); color: transparent;
@@ -336,14 +336,101 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
   100% { opacity: 0; transform: scale(.97); }
 }
 .hs-final { position: fixed; color: #fff; text-transform: uppercase; letter-spacing: var(--display-tracking); font: var(--display-weight) clamp(58px, 8.6vw, 136px)/.86 var(--font-display); max-width: 9ch; transform-origin: 50% 50%;
-  animation: hs-final .75s cubic-bezier(.65, 0, .2, 1) 1.85s both, hs-handoff 0s linear 2.62s forwards; }
+  animation: hs-final .75s cubic-bezier(.65, 0, .2, 1) var(--F) both, hs-handoff 0s linear calc(var(--F) + .77s) forwards; }
 /* The real headline takes over in the same frame the copy leaves, instead of rising in. */
-.lp.entering.intro-slam .lp-w > span { animation: none; }
-.lp.entering.intro-slam .lp-hero h1 { animation: hs-h1 0s linear 2.62s both; }
+.lp.entering.land .lp-w > span { animation: none; }
+.lp.entering.land .lp-hero h1 { animation: hs-h1 0s linear var(--hand) both; }
 @keyframes hs-h1 { from { visibility: hidden; } to { visibility: visible; } }
 @keyframes hs-final { 0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(calc(var(--s) * 1.08)); }
   12% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(var(--s)); } 35% { transform: translate(var(--dx), var(--dy)) scale(var(--s)); } 100% { opacity: 1; transform: none; } }
 @keyframes hs-handoff { to { opacity: 0; } }
+
+/* The other openings to compare (views/intros.tsx, /?intro=<name>). Each plays its scene on black, which fades
+   out at --F as the shared ending (.hs-final) takes over. --ti / --tn: when a piece appears / goes. */
+.ix-scene { position: absolute; inset: 0; display: grid; place-items: center; animation: ix-out .22s ease-in var(--F) forwards; }
+@keyframes ix-out { to { opacity: 0; transform: scale(.97); filter: blur(6px); } }
+@keyframes ix-on { from { visibility: hidden; } to { visibility: visible; } }
+@keyframes ix-off { to { visibility: hidden; } }
+
+/* Departure board */
+.bd { --cw: min(6.1vw, 9.5vh); display: grid; gap: calc(var(--cw) * .16); font: var(--display-weight) calc(var(--cw) * 1.02)/1 var(--font-display); color: #f6eef0; text-transform: uppercase;
+  animation: bd-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes bd-in { from { opacity: 0; transform: scale(1.04); } }
+.bd-row { display: flex; gap: calc(var(--cw) * .07); }
+.bd-cell { position: relative; width: var(--cw); height: calc(var(--cw) * 1.4); perspective: calc(var(--cw) * 6); border-radius: calc(var(--cw) * .09);
+  box-shadow: 0 calc(var(--cw) * .08) calc(var(--cw) * .2) rgba(0, 0, 0, .5); }
+.bd-cell::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - .5px); height: 1px; background: rgba(0, 0, 0, .7); z-index: 300; }
+.bd-flap { position: absolute; inset: 0; animation: ix-on .001s step-end var(--ti) both; }
+.bd-top, .bd-bot { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; backface-visibility: hidden; }
+.bd-top { top: 0; border-radius: calc(var(--cw) * .09) calc(var(--cw) * .09) 0 0; background: linear-gradient(#2d1117, #240d12); transform-origin: 50% 100%;
+  z-index: calc(200 - var(--z)); animation: bd-fall .075s ease-in var(--tn) forwards; }
+.bd-bot { bottom: 0; border-radius: 0 0 calc(var(--cw) * .09) calc(var(--cw) * .09); background: linear-gradient(#200b10, #1b090d); transform-origin: 50% 0;
+  z-index: var(--z); animation: bd-rise .075s ease-out calc(var(--ti) + .05s) both; }
+.bd-top > span, .bd-bot > span { position: absolute; left: 0; right: 0; height: 200%; display: grid; place-items: center; }
+.bd-bot > span { top: -100%; }
+@keyframes bd-fall { 99% { transform: rotateX(-90deg); } 100% { transform: rotateX(-90deg); visibility: hidden; } }
+@keyframes bd-rise { from { transform: rotateX(90deg); } }
+
+/* Count down to one */
+.ct { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.6vh; color: #fff;
+  animation: ix-on .001s step-end var(--ti) both, ix-off .001s step-end var(--tn) forwards; }
+.ct-num { display: grid; font: var(--display-weight) min(40vw, 56vh)/.8 var(--font-display); letter-spacing: var(--display-tracking); font-variant-numeric: tabular-nums;
+  animation: ct-in .45s cubic-bezier(.2, .8, .2, 1) var(--ti) both; }
+.ct-num > * { grid-area: 1 / 1; text-align: center; }
+.ct-sizer { visibility: hidden; }
+.ct-v { animation: ix-on .001s step-end var(--ti) both, ix-off .001s step-end var(--tn) forwards; }
+.ct-label { font: 700 clamp(15px, 2.2vw, 28px)/1 var(--font-body, system-ui); letter-spacing: .34em; text-transform: uppercase; color: rgba(255, 255, 255, .72);
+  animation: ct-label .5s cubic-bezier(.2, .8, .2, 1) calc(var(--ti) + .12s) both; }
+@keyframes ct-in { from { opacity: 0; transform: translateY(5vh) scale(.94); filter: blur(10px); } }
+@keyframes ct-label { from { opacity: 0; transform: translateY(1.2em); letter-spacing: .6em; } }
+.ct-one .ct-num { font-size: min(64vw, 72vh); color: transparent; animation-name: ct-one;
+  background: linear-gradient(rgba(255, 70, 105, .5), rgba(255, 140, 160, .35)), url(/photos/angular-roof.webp) center / cover; -webkit-background-clip: text; background-clip: text; }
+.ct-one .ct-label { font: var(--display-weight) min(9vw, 11vh)/1 var(--font-display); letter-spacing: var(--display-tracking); color: #fff; margin-top: -2vh; }
+@keyframes ct-one { from { transform: scale(1.5); filter: blur(14px); opacity: 0; } 30% { opacity: 1; } }
+
+/* The week folds */
+.wk { position: absolute; inset: 0; }
+.wk-day { position: absolute; top: 8vh; bottom: 6vh; left: calc(10vw + var(--x) * 18vw); width: 16vw; border-radius: clamp(8px, 1vw, 14px); background: rgba(255, 255, 255, .045);
+  font: 700 clamp(10px, 1.1vw, 14px)/1 var(--font-body, system-ui); letter-spacing: .2em; text-transform: uppercase; color: rgba(255, 255, 255, .55); text-align: center; padding-top: 2.6vh;
+  animation: wk-col .5s cubic-bezier(.2, .8, .2, 1) calc(var(--x) * 40ms) both, wk-colfold .4s cubic-bezier(.7, 0, .3, 1) var(--fold) forwards; }
+@keyframes wk-col { from { opacity: 0; transform: translateY(2vh); } }
+@keyframes wk-colfold { to { opacity: 0; transform: scaleX(.2) scaleY(.6); } }
+.wk-b { position: absolute; left: calc(10vw + var(--x) * 18vw + .5vw); width: 15vw; top: calc(16vh + var(--top) * .78vh); height: calc(var(--h) * .78vh); box-sizing: border-box;
+  border-radius: clamp(6px, .7vw, 10px); background: var(--c); color: #fff; padding: .8vh .8vw; overflow: hidden; white-space: nowrap;
+  font: 700 clamp(9px, 1.15vw, 16px)/1.1 var(--font-body, system-ui); box-shadow: 0 .6vh 1.6vh rgba(0, 0, 0, .35);
+  animation: wk-drop .4s cubic-bezier(.3, 1.45, .5, 1) var(--ti) both, wk-fold .42s cubic-bezier(.7, 0, .3, 1) var(--fold) forwards; }
+@keyframes wk-drop { from { opacity: 0; transform: translateY(-3vh) scale(1.1); } }
+@keyframes wk-fold { 80% { opacity: 1; } to { transform: translate(var(--mx), var(--my)) scale(.04); opacity: 0; } }
+
+/* Reels */
+.rl { display: grid; justify-items: center; gap: .06em; font: var(--display-weight) min(14vw, 19vh)/1 var(--font-display); letter-spacing: var(--display-tracking); text-transform: uppercase; color: #fff; }
+.rl-line { display: flex; gap: .2em; }
+.rl-reel { position: relative; display: inline-grid; height: 1em; overflow: hidden; padding: 0 .02em;
+  mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+  animation: rl-land .3s ease var(--stop) forwards; }
+@keyframes rl-land { to { mask-image: none; -webkit-mask-image: none; } }
+.rl-sizer { visibility: hidden; }
+.rl-strip { position: absolute; left: 50%; top: 0; display: grid; justify-items: center; white-space: nowrap;
+  animation: rl-spin var(--stop) cubic-bezier(.2, .6, .3, 1.06) both, rl-blur var(--stop) ease-in both; }
+.rl-strip > span { height: 1em; }
+.rl-line:last-child .rl-strip > span:last-child { color: transparent; background: linear-gradient(rgba(255, 70, 105, .5), rgba(255, 140, 160, .35)), url(/photos/angular-roof.webp) center / cover;
+  -webkit-background-clip: text; background-clip: text; }
+@keyframes rl-spin { from { transform: translate(-50%, 0); } to { transform: translate(-50%, -9em); } }
+@keyframes rl-blur { from { filter: blur(.05em); opacity: .7; } 85% { filter: blur(.02em); opacity: 1; } to { filter: none; } }
+
+/* Pull back */
+.ix-pull .ix-scene { display: block; }
+.pb-photo { position: absolute; inset: 0; background: linear-gradient(rgba(158, 22, 49, .45), rgba(70, 8, 24, .55)), url(/photos/angular-roof.webp) center / cover;
+  animation: pb-photo 2.1s cubic-bezier(.3, 0, .2, 1) both; }
+@keyframes pb-photo { from { transform: scale(1.35); } }
+.pb { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pb text { font: var(--display-weight) var(--fs)/1 var(--font-display); letter-spacing: var(--display-tracking); }
+.pb-zoom { transform-box: view-box; transform-origin: var(--ox) var(--oy); animation: pb-zoom 1.4s cubic-bezier(.8, 0, .15, 1) .05s both; }
+@keyframes pb-zoom { from { transform: scale(70); } }
+.pb-top { position: absolute; left: 0; right: 0; top: calc(50% - var(--fs) * .5 - 1.15em); text-align: center; color: #fff; text-transform: uppercase;
+  font: var(--display-weight) calc(var(--fs) * .4)/1 var(--font-display); letter-spacing: var(--display-tracking);
+  animation: pb-top .55s cubic-bezier(.2, .8, .2, 1) 1.4s both; }
+@keyframes pb-top { from { opacity: 0; transform: translateY(.5em); filter: blur(8px); } }
 
 /* Before the opening (views/landing.tsx Gate): the slam's black, so the tap flows straight into it. */
 .lp-gate { position: fixed; inset: 0; z-index: 210; background: #0e0306; display: grid; place-content: center; justify-items: center; gap: clamp(18px, 3vh, 28px); color: #fff; outline: none; }
@@ -355,3 +442,5 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 .lp-gate:focus-visible .lp-gate-cta { color: #fff; text-decoration: underline; text-underline-offset: 6px; }
 @keyframes lp-gate-in { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
 @keyframes lp-gate-breathe { 50% { opacity: .45; } }
+/* Reels on a phone: one word per line, so the words stay big */
+@media (max-aspect-ratio: 3/4) { .rl { font-size: min(24vw, 13vh); gap: 0; } .rl-line { flex-direction: column; align-items: center; gap: 0; } }
