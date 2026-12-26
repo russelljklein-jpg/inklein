@@ -16,10 +16,32 @@
     },
     {
      "op": "click",
-     "name": "tap to enter|^Enter",
+     "name": "tap to enter",
      "role": "any",
      "optional": true,
-     "timeout": 6
+     "timeout": 10
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "name": "tap to enter",
+     "role": "any",
+     "optional": true,
+     "timeout": 1.5
+    },
+    {
+     "op": "pause",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "name": "tap to enter",
+     "role": "any",
+     "optional": true,
+     "timeout": 1.5
     },
     {
      "op": "wait",

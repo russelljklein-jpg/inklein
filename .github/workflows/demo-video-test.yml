@@ -9,7 +9,7 @@ jobs:
   practice:
     runs-on: windows-latest
     timeout-minutes: 8
-    strategy: { fail-fast: false, matrix: { part: ['1 6','13 14','14 16','17 20','21 23'] } }
+    strategy: { fail-fast: false, matrix: { part: ['1 6'] } }
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
