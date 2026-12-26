@@ -392,6 +392,10 @@ html[data-look="bold"] .st-ico, html[data-look="data"] .st-ico { border-radius: 
 .imp-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 .count { font-variant-numeric: tabular-nums; }
 .onb-tabs b { display: inline-block; min-width: 64px; }
+.onb-guides { display: flex; align-items: center; gap: 12px; color: var(--ink); }
+.onb-guides .grow { display: grid; gap: 2px; }
+.onb-guides small { font-size: var(--t-sm); color: var(--ink-2); }
+.onb-guides svg { flex: none; color: var(--accent-text); }
 .perms { display: grid; gap: 14px; }
 .perms > div { display: flex; gap: 12px; align-items: flex-start; }
 .perms > div > svg { width: 22px; height: 22px; flex: none; margin-top: 2px; color: var(--accent-text); }

@@ -25,7 +25,8 @@ import { FolderPage, NotesButton, NotesWindow, newNote, notesOpen } from './view
 import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, Terms, needsTerms } from './views/onboarding';
 import { Landing } from './views/landing';
-import { HELP, ReportHost, SupportLink, openReport, supportMail } from './views/report';
+import { HELP, guideFor } from './views/guides';
+import { ReportHost, SupportLink, openReport, supportMail } from './views/report';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
 import { Admin } from './views/admin';
@@ -151,11 +152,14 @@ function Shell() {
   const idx = TABS.findIndex(([p]) => p === top || (p === '/' && top === '/assignments') || (p === '/insights' && top === '/recap'));
   const facts = tabFacts();
   const title = r.parts[0] === 'dashboard' ? 'Home' : r.parts[0] === 'recap' ? 'Weekly recap' : { today: 'Today', calendar: 'Calendar', grades: 'Grades', insights: 'Insights', notes: 'Notes', settings: 'You' }[page.value];
+  const guide = guideFor(tourKey());
   const help = (e: MouseEvent) => openMenu(e, [
-    ...(tourKey() ? [{ label: 'Show me this page', icon: 'help', run: () => startTour() }] : []),
+    ...(guide ? [{ label: `Guide: ${guide.title}`, icon: 'doc', href: guide.path, external: true }] : []),
+    { label: 'All guides and answers', icon: 'help', href: HELP, external: true },
+    { sep: true, label: '' },
+    ...(tourKey() ? [{ label: 'Show me this page', icon: 'sparkle', run: () => startTour() }] : []),
     toursOff() ? { label: 'Turn page tutorials on', icon: 'check', run: replayAll } : { label: 'Turn page tutorials off', icon: 'close', run: turnToursOff },
     { sep: true, label: '' },
-    { label: 'Help and guides', icon: 'doc', href: HELP, external: true },
     { label: 'Report a problem', icon: 'flag', run: () => openReport() },
     { label: 'Email support', icon: 'mail', href: supportMail() },
   ]);

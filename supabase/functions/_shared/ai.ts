@@ -7,7 +7,8 @@
  *   gemini     GEMINI_API_KEY      free tier; reads PDFs directly. The default and first choice.
  *   openai     OPENAI_API_KEY      gpt-4.1-mini by default (AI_OPENAI_MODEL). Text only here.
  *   anthropic  ANTHROPIC_API_KEY   claude-haiku-5-5 by default (AI_ANTHROPIC_MODEL). Reads PDFs.
- *   groq       GROQ_API_KEY        an open model on Groq (AI_GROQ_MODEL). Text only, fast, free tier.
+ *   groq       GROQ_API_KEY        an open model on Groq (AI_GROQ_MODEL). Text only. Not used unless AI_PROVIDERS names it
+ *                                  (the privacy policy doesn't list it; its free tier's data terms don't fit Google's rules).
  * AI_PROVIDERS (comma list) changes the order or leaves some out. Swapping providers needs no code change.
  */
 import type { Sql } from './db.ts';
@@ -36,7 +37,7 @@ export function estimateCost(model: string, inChars: number, outChars: number): 
 
 /** Providers that have a key, in the configured order. */
 export function providers(): Provider[] {
-  const order = (optEnv('AI_PROVIDERS') ?? 'gemini,anthropic,openai,groq').split(',').map(s => s.trim()) as Provider[];
+  const order = (optEnv('AI_PROVIDERS') ?? 'gemini,anthropic,openai').split(',').map(s => s.trim()) as Provider[];
   const key: Record<Provider, string> = { gemini: 'GEMINI_API_KEY', openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', groq: 'GROQ_API_KEY' };
   return order.filter(p => key[p] && optEnv(key[p]));
 }

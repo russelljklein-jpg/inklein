@@ -104,7 +104,11 @@ function Show() {
   }, []);
   useEffect(() => { fire.current?.heat(s.heat); }, [i]);
   // Sound only where the browser already allows it: after the tap that opened this, not from a notification.
-  useEffect(() => { if (quiet || still) return; let on = true; sound.ready(500).then(() => { if (on) sound.play(s.hit); }); return () => { on = false; }; }, [i]);
+  useEffect(() => { if (quiet || still) return; let on = true; const began = performance.now();
+    sound.unlock();
+    // The words are already landing while the sounds load: play each hit when its word does, and skip any that's past.
+    sound.ready(900).then(() => { const late = (performance.now() - began) / 1000; if (on) sound.play(s.hit.filter(h => h[1] > late - .06).map(([f, at, g]) => [f, at - late, g])); });
+    return () => { on = false; }; }, [i]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') go('/recap');

@@ -9,7 +9,14 @@ export interface SortOpts {
   check: (id: string, day: string) => string | null;
   label: (day: string) => string;
   onDrop: (d: Drop) => void;
+  /** Open a closed week (its data-week) that the task is being held over. */
+  openWeek?: (k: string) => void;
 }
+
+/** How long to hold a task over a closed week before it opens. */
+const HOLD = 350;
+/** Where an element sits on the page, leaving out any transform on it. */
+const pageTop = (n: HTMLElement) => { let t = 0; for (let e: HTMLElement | null = n; e; e = e.offsetParent as HTMLElement | null) t += e.offsetTop; return t; };
 
 export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
   const down = (e: PointerEvent) => {
@@ -20,17 +27,25 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
     e.preventDefault();
     try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic events have no live pointer */ }
     const id = row.dataset.id!;
-    const startX = e.clientX, startY = e.clientY, startScroll = scrollY;
+    const startX = e.clientX, startY = e.clientY, startTop = pageTop(row) - scrollY;
     let x = e.clientX, y = e.clientY, sideways = false, moved = false, raf = 0, target: Drop | null = null, warn: string | null = null;
+    let over: string | null = null, overSince = 0;
     const line = document.createElement('div'); line.className = 'drop-line'; line.style.opacity = '0';
     const tag = document.createElement('div'); tag.className = 'drop-tag'; tag.style.opacity = '0';
 
-    // A day inside a week that's folded shut can't be aimed at.
-    const days = () => [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null && !d.closest('.week.shut'));
+    const shown = () => [...root.querySelectorAll<HTMLElement>('[data-drop]')].filter(d => d.offsetParent !== null);
+    // A day inside a week that's folded shut can't be aimed at until the week opens.
+    const days = () => shown().filter(d => !d.closest('.week.shut'));
+    const peek = (now: number) => {
+      const week = [...root.querySelectorAll<HTMLElement>('.week.shut[data-week]')].find(w => { const r = w.getBoundingClientRect(); return y >= r.top && y <= r.bottom && (!sideways || (x >= r.left && x <= r.right)); });
+      const k = week?.dataset.week ?? null;
+      if (k !== over) { over = k; overSince = now; }
+      else if (k && now - overSince > HOLD) { over = null; haptic(); opts.openWeek?.(k); }
+    };
     const start = () => {
       moved = true;
       // Days side by side (a wide window): the row follows the pointer across as well as up and down.
-      sideways = new Set(days().map(d => Math.round(d.getBoundingClientRect().left))).size > 1;
+      sideways = new Set(shown().map(d => Math.round(d.getBoundingClientRect().left))).size > 1;
       document.body.append(line, tag);
       row.classList.add('lifted'); root.classList.add('dragging'); document.body.classList.add('dragging');
       haptic();
@@ -61,10 +76,11 @@ export function attachSortable(root: HTMLElement, opts: SortOpts): () => void {
       const ids = items.map(n => n.dataset.id!); ids.splice(k, 0, id);
       target = { id, day, ids };
     };
-    const tick = () => {
+    const tick = (now: number) => {
       if (y < 90) scrollBy(0, -Math.ceil((90 - y) / 6));
       else if (y > innerHeight - 150) scrollBy(0, Math.ceil((y - innerHeight + 150) / 6));
-      row.style.transform = `translate(${sideways ? x - startX : 0}px, ${y - startY + scrollY - startScroll}px) scale(1.02)`;
+      row.style.transform = `translate(${sideways ? x - startX : 0}px, ${y - startY + startTop - (pageTop(row) - scrollY)}px) scale(1.02)`;
+      peek(now);
       place();
       raf = requestAnimationFrame(tick);
     };

@@ -61,7 +61,7 @@
 @keyframes fire-breathe { from { transform: scale(1); } to { transform: scale(1.12, 1.35); } }
 .fire-line > * { position: relative; }
 .fire-line a, .fire-line .iconbtn, .fire-line svg { color: #fff; }
-.fire-line b { font: 800 25px/1 "Barlow Condensed", sans-serif; text-transform: uppercase; }
+.fire-line b { font: 800 24px/22px "Barlow Condensed", sans-serif; text-transform: uppercase; }
 .fire-line small { color: rgba(255, 255, 255, .92); text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
 .fire-line .wf-flame { fill: #fff; animation: none; }
 .recap-watch { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; }

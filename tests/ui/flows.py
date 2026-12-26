@@ -8,6 +8,9 @@ results = []
 PAGE = None
 ONLY = [a.lower() for a in sys.argv[1:]]   # run just the steps whose names contain these words
 
+# Today's sections start closed. Most steps work on tasks inside them, so they start with everything but Completed opened.
+OPEN = "localStorage.getItem('inklein.shut') ?? localStorage.setItem('inklein.shut', JSON.stringify({ 'w:this': false, 'w:next': false, later: false, nodate: false }))"
+
 async def step(name, coro):
   if ONLY and not any(w in name.lower() for w in ONLY):
     coro.close(); return
@@ -23,6 +26,7 @@ async def main():
   async with async_playwright() as p:
     b = await p.chromium.launch()
     ctx = await b.new_context(viewport={'width': 1360, 'height': 900})
+    await ctx.add_init_script(OPEN)
     pg = await ctx.new_page()
     global PAGE; PAGE = pg
     errs = []
@@ -124,6 +128,33 @@ async def main():
       await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
       await expect(pg.locator('.toast', has_text='Moved to tomorrow')).to_be_visible()
     await step('drag a task to another day; its deadline stays', drag_to_day())
+
+    async def sections_closed():
+      for size in [{'width': 1360, 'height': 1000}, {'width': 900, 'height': 1500}]:   # beside today, and under it
+        c = await b.new_context(viewport=size); q = await c.new_page()
+        await q.goto(BASE + '#/'); await q.wait_for_selector('#splash', state='detached'); await q.wait_for_timeout(400)
+        heads = q.locator('.week-title'); n = await heads.count(); assert n >= 4, n
+        await expect(q.locator('.week-title[aria-expanded=false]')).to_have_count(n)
+        await expect(q.locator('.day.today .task').first).to_be_visible()
+        # Hold a task over a closed week and it opens, so it can be dropped on a day inside.
+        week = q.locator('.week[data-week="w:this"]'); src = q.locator('.day.today .task', has_text='Problem set 9')
+        hb = await src.locator('[data-handle]').bounding_box(); wb = await week.locator('.week-head').bounding_box()
+        await q.mouse.move(hb['x'] + 5, hb['y'] + 10); await q.mouse.down()
+        await q.mouse.move(wb['x'] + 60, wb['y'] + 12, steps=12)
+        await expect(week).not_to_have_class(re.compile('shut')); await q.wait_for_timeout(500)
+        db = await q.locator('[data-drop="2026-12-02"] .day-head').bounding_box()
+        await q.mouse.move(db['x'] + 60, db['y'] + 12, steps=8); await q.wait_for_timeout(150)
+        lb = await q.locator('.task.lifted').bounding_box(); assert lb['y'] < db['y'] + 12 < lb['y'] + lb['height'], (lb, db)   # still under the pointer
+        await q.mouse.up(); await q.wait_for_timeout(600)
+        await expect(q.locator('[data-drop="2026-12-02"] .task', has_text='Problem set 9')).to_be_visible()
+        await q.reload(); await q.wait_for_timeout(600)
+        await expect(week).to_have_class(re.compile('shut'))   # only the drag opened it
+        # One you open yourself stays open.
+        await week.locator('.week-title').click(); await expect(week.locator('.task').first).to_be_visible()
+        await q.reload(); await q.wait_for_timeout(600)
+        await expect(q.locator('.week-title[aria-expanded=true]')).to_have_count(1); await expect(week.locator('.task').first).to_be_visible()
+        await c.close()
+    await step('Today: every section below today starts closed, a drag opens a week, and one you open stays open', sections_closed())
 
     async def drag_reorder():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
@@ -929,9 +960,27 @@ async def main():
         await c.close()
     await step('page tutorials: one per page, first open only, replay, skip one, turn all off', page_tutorials())
 
+    async def guides():
+      c = await b.new_context(viewport={'width': 390, 'height': 844}); q = await c.new_page(); line = q.locator('.recap-line', has_text='Not sure how something works?')
+      # The line about guides waits for the tutorial and the recap's line, then goes for good once closed.
+      await q.goto(BASE.replace('&notips', '') + '#/'); await expect(q.locator('.tour-tip')).to_be_visible(timeout=5000); await expect(line).to_have_count(0)
+      while await q.locator('.tour-tip button', has_text='Next').count(): await q.locator('.tour-tip button.primary').click(); await q.wait_for_timeout(500)
+      await expect(q.locator('.tour-tip a')).to_have_attribute('href', '/help/plan-your-work')
+      await q.locator('.tour-tip button', has_text='Done').click()
+      if await q.locator('[aria-label="Hide until next week"]').count(): await expect(line).to_have_count(0); await q.locator('[aria-label="Hide until next week"]').click()
+      await expect(line).to_be_visible(); await line.locator('button').click(); await expect(line).to_have_count(0)
+      # The ? menu offers the open page's guide first, and search finds one.
+      await q.evaluate("location.hash = '/calendar'"); await q.wait_for_timeout(400)
+      await q.locator('.tour-skip').click(timeout=5000)
+      await q.locator('[aria-label="Help and tips"]').click()
+      await expect(q.locator('.menu a').first).to_have_attribute('href', '/help/calendar'); await q.keyboard.press('Escape')
+      await q.locator('[aria-label="Search"]').click(); await q.wait_for_timeout(300); await q.locator('.search-in input').fill('wrong grade')
+      await expect(q.locator('.result', has_text='Fix a grade')).to_be_visible(); await c.close()
+    await step('guides: a line on Today once, the page\'s own in the ? menu, and in search', guides())
+
     async def recap():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
-      await pg.locator('.recap-line a').click()
+      await pg.locator('.recap-line a[href$="/recap/play"]').click()
       await expect(pg.locator('.wf-body')).to_contain_text('burned')
       await pg.keyboard.press('ArrowRight'); await expect(pg.locator('.s-heat .wf-slam')).to_have_text(re.compile('^(Low|Mid|High)$'))
       for _ in range(6): await pg.keyboard.press('ArrowRight')
@@ -946,12 +995,13 @@ async def main():
       await pg.locator('.recap-back .seg button', has_text='Year').click(); await expect(when).to_contain_text('This school year')
       await pg.locator('.rm:not(:disabled)').first.click(); await expect(pg.locator('.panel')).to_be_visible(); await pg.keyboard.press('Escape')
       await pg.evaluate("location.hash = '#/'"); await pg.wait_for_timeout(400)
-      await expect(pg.locator('.recap-line')).to_have_count(0)   # opened once: gone until next week
+      await expect(pg.locator('.fire-line')).to_have_count(0)   # opened once: gone until next week
       await pg.evaluate("location.hash = '#/insights'"); await pg.locator('.recap-link').click(); await expect(pg.locator('.recap-back')).to_be_visible()
     await step('weekly recap: from Today, look back, then gone for the week', recap())
 
     async def phone():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      await m.add_init_script(OPEN)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
       row = mp.locator('.task', has_text='Problem set 9')
       await row.locator('.t-body').tap()
@@ -963,6 +1013,7 @@ async def main():
 
     async def finger():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      await m.add_init_script(OPEN)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(600)
       cdp = await m.new_cdp_session(mp)
       src = mp.locator('.task', has_text='Lab report')

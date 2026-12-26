@@ -39,7 +39,7 @@ describe('AI providers', () => {
   it('uses only providers that have a key, in the configured order', () => {
     expect(providers()).toEqual(['gemini']);
     process.env.ANTHROPIC_API_KEY = 'a'; process.env.GROQ_API_KEY = 'q';
-    expect(providers()).toEqual(['gemini', 'anthropic', 'groq']);
+    expect(providers()).toEqual(['gemini', 'anthropic']);
     process.env.AI_PROVIDERS = 'groq,gemini';
     expect(providers()).toEqual(['groq', 'gemini']);
   });

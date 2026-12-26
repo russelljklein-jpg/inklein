@@ -1,0 +1,26 @@
+/* The rotating schedule maker and the zero calculator. Adds to gpa-calculator.css and guide.css. */
+.hero h1 { font-size: clamp(48px, 7vw, 78px); max-width: 11ch; }
+.score b { min-width: 0; white-space: nowrap; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.form[hidden] { display: none; }
+.form label, #off label { display: grid; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); min-width: 0; }
+.form input, .form select, #off input { font-size: 16px; font-weight: 400; }
+.sub { font-size: 26px; margin: 28px 0 0; }
+.note { margin: 10px 0 0; font-size: 14px; color: var(--ink-2); }
+.note:empty { display: none; }
+#off { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+#off li { display: grid; grid-template-columns: 1fr 1fr 44px; gap: 10px; align-items: end; max-width: 520px; }
+.boxed { background: var(--field); color: var(--ink); }
+.main-btn { background: var(--red); color: #fff; font-weight: 650; padding: 0 22px; }
+.main-btn:disabled { opacity: .5; cursor: default; }
+#preview { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+#preview:empty { display: none; }
+#preview li { background: var(--field); border-radius: 12px; padding: 12px; display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+#preview b { color: var(--ink); font-size: 17px; }
+.card table { width: 100%; border-collapse: collapse; margin-top: 20px; font-variant-numeric: tabular-nums; }
+.card caption { text-align: left; font-size: 13px; font-weight: 600; color: var(--ink-2); padding-bottom: 6px; }
+.card th, .card td { text-align: left; padding: 12px 8px 12px 0; border-top: 1px solid var(--line); font-weight: 400; }
+.card thead th { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.card td:nth-child(2) { font-weight: 650; }
+@media (max-width: 640px) { .form { grid-template-columns: 1fr 1fr; } #preview { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { #off li { grid-template-columns: 1fr 1fr 32px; gap: 8px; } #off input, .form input[type=date] { padding: 0 6px 0 10px; font-size: 16px; letter-spacing: -.02em; } }

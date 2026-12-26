@@ -31,10 +31,15 @@ const byDue = (x: Row, y: Row) => (x.dueMs ?? 0) - (y.dueMs ?? 0);
 const dueIn = (from: string, to: string) => rows.value.filter(r => r.a.status !== 'done' && !r.missing && !r.overdue && r.due && r.due >= from && r.due <= to).sort(byDue);
 const onDay = (d: string, t: string) => d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : daysBetween(t, d) < 7 ? `on ${weekdayLong(d)}` : `on ${weekdayLong(d)}, ${monthDay(d)}`;
 
-/** On Today, Sunday to Wednesday: one line that plays the week. Gone until the next one once it's opened or closed. */
+/** Whether Today has the line below: Sunday to Wednesday, until that week's is opened or closed. */
+export const recapShowing = () => {
+  const wd = weekdayIndex(today.value);
+  return (wd <= 2 || wd === 6) && profile.value?.prefs?.recapSeen !== seenKey(today.value) && liveAssignments.value.length > 0;
+};
+/** On Today: one line that plays the week. */
 export function RecapLine() {
   const t = today.value, wd = weekdayIndex(t), key = seenKey(t);
-  if ((wd > 2 && wd < 6) || profile.value?.prefs?.recapSeen === key || !liveAssignments.value.length) return null;
+  if (!recapShowing()) return null;
   const s = storyOf(t, profile.value?.prefs?.planning?.dailyBudget);
   const next = wd === 6 ? 'Next week' : 'This week';
   return (

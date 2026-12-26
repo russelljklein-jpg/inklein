@@ -21,6 +21,7 @@ import { doneStyle, finish } from '../lib/finish';
 import { capture, play } from '../lib/motion';
 import { buildPlan, dayLoad, daysLoad, naturalDay, rows, type Plan, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
+import { GuideLine } from './guides';
 import { Icon } from '../ui/icons';
 import { Panel, openMenu, useLongPress, type MenuItem } from '../ui/kit';
 import { href } from '../ui/router';
@@ -35,7 +36,10 @@ import { RecapLine } from './recap';
 const lsGet = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } };
 const lsSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* fine */ } };
 export const filters = signal<string[]>(lsGet('inklein.filters', []));
-const shut = signal<Record<string, boolean>>(lsGet('inklein.shut', { done: true, later: true }));
+// Every section below today starts closed; one that someone opens stays open on this device.
+const shut = signal<Record<string, boolean>>({ 'w:this': true, 'w:next': true, later: true, nodate: true, done: true, ...lsGet<Record<string, boolean>>('inklein.shut', {}) });
+/** Closed weeks that a drag opened, so a task can be dropped inside. Not remembered. */
+const peeked = signal<string[]>([]);
 const openFolders = signal<Set<string>>(new Set());
 const toggleShut = (k: string) => { shut.value = { ...shut.value, [k]: !shut.value[k] }; lsSet('inklein.shut', shut.value); };
 const setFilters = (f: string[]) => { filters.value = f; lsSet('inklein.filters', f); };
@@ -122,6 +126,7 @@ export function Today() {
       const go = () => { capture(root.current); moveTo(r, day, ids.filter(x => !x.startsWith('f:'))); };
       if (r.due && day > r.due) okAfterDue([r.a], day).then(ok => ok && go()); else go();
     },
+    openWeek: k => { if (!peeked.value.includes(k)) peeked.value = [...peeked.value, k]; },
   }), []);
 
   const left = plan.today.length;
@@ -150,7 +155,7 @@ export function Today() {
       </Hero>
       <div class={'page' + (wide.value ? '' : ' narrow')} ref={root}>
         {banner}
-        <RecapLine />
+        <RecapLine /><GuideLine />
         <Filters />
         {missing}
         {wide.value
@@ -285,13 +290,14 @@ function GetAhead({ plan, t }: { plan: Plan; t: string }) {
 }
 
 function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: string; days: string[]; plan: Plan; t: string; onSpread: () => void }) {
-  const isShut = !!shut.value[k];
+  const peek = peeked.value.includes(k), isShut = !!shut.value[k] && !peek;
+  const toggle = () => { if (peek) peeked.value = peeked.value.filter(x => x !== k); if (!peek || !shut.value[k]) toggleShut(k); };
   const inWeek = days.flatMap(d => plan.byDay.get(d) ?? []);
   const l = daysLoad(inWeek, days);
   return (
-    <section class={'week' + (isShut ? ' shut' : '')} data-flip={k}>
+    <section class={'week' + (isShut ? ' shut' : '')} data-flip={k} data-week={k}>
       <div class="week-head">
-        <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{inWeek.length || ''}</span><Icon name="down" class="chev" /></button>
+        <button class="week-title" onClick={toggle} aria-expanded={!isShut}>{title}<span class="n">{inWeek.length || ''}</span><Icon name="down" class="chev" /></button>
         <span class="week-load"><Meter level={l.level} large /><span><b>{l.label}</b>{l.minutes > 0 && <>, {mins(l.minutes)}</>}</span></span>
         {uneven(plan, days) && <div class="week-tools"><button class="spread-btn" onClick={onSpread}><Icon name="spread" />Spread out<span class="so-long"> this week</span></button></div>}
       </div>
