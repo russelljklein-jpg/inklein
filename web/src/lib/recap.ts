@@ -1,10 +1,11 @@
 /** The weekly recap: what's coming up, and what happened in a past week, month or school year. */
 import { addDays, localDate, monthDay } from './format';
+import { finishedDay, heatOf, recapWeeks, type Heat } from '@core/recap';
 import { schoolYearEnd } from '@core/schooldays';
 import { weekdayIndex, weekStart } from '@core/dates';
 import { assignments, now, tz } from '../data/store';
 import type { Assignment } from '../data/types';
-import { courseTimeline, dueDayOf, gradeByAssignment, liveAssignments, visibleCourses, type GradePoint } from './derive';
+import { courseTimeline, dueDayOf, dueMsOf, gradeByAssignment, liveAssignments, visibleCourses, type GradePoint } from './derive';
 
 export type Kind = 'week' | 'month' | 'year';
 /** Both days are included. */
@@ -30,17 +31,6 @@ export function spanOf(kind: Kind, back: number, day: string): Span {
 /** The days "coming up" covers: through this Sunday, or from Friday on, through the next one. */
 export function aheadSpan(day: string): { from: string; to: string } {
   return { from: day, to: addDays(weekStart(day), weekdayIndex(day) >= 4 ? 13 : 6) };
-}
-
-/**
- * The day work was finished. Classroom can only say when it last changed, which for returned work is the day the
- * teacher returned it, so work that wasn't late counts on its due date at the latest.
- */
-export function finishedDay(a: Assignment, due: string | null, zone: string): string | null {
-  if (a.status !== 'done') return null;
-  const at = a.completed_at ? localDate(a.completed_at, zone) : null;
-  if (!at) return due;
-  return a.source === 'classroom' && !a.late && due && at > due ? due : at;
 }
 
 export interface Move { courseId: string; itemId: string; title: string; day: string; change: number }
@@ -82,3 +72,43 @@ export function firstDay(): string | null {
   const days = assignments.value.map(dueDayOf).filter((d): d is string => !!d).sort();
   return days[0] ?? null;
 }
+
+// ---------- the week as a story (views/weekfire) ----------
+
+export interface Story {
+  over: Span; next: Span;
+  /** How heavy the week was and the next one is, from the work due in each. */
+  heat: Heat; due: number; minutes: number; nextHeat: Heat; nextDue: number; nextMinutes: number;
+  /** This week's work against the usual week's (the four before it that had any). Null with fewer than two of those. */
+  vsUsual: number | null;
+  /** The day with the most work due. */
+  fullest: { day: string; n: number } | null;
+  recap: Recap;
+  /** Weeks in a row, up to this one, with nothing left missing. */
+  streak: number;
+}
+export function storyOf(day: string, budget: number[] | null | undefined): Story {
+  const w = recapWeeks(day), week = (from: string): Span => ({ from, to: addDays(from, 6), label: `${monthDay(from)} to ${monthDay(addDays(from, 6))}` });
+  const all = liveAssignments.value.map(a => ({ a, due: dueDayOf(a) })).filter((x): x is { a: Assignment; due: string } => !!x.due);
+  const dueIn = (s: Span) => all.filter(x => x.due >= s.from && x.due <= s.to), mins = (l: typeof all) => l.reduce((m, x) => m + (x.a.est_minutes ?? 30), 0);
+  const over = week(w.over), next = week(w.next), mine = dueIn(over), coming = dueIn(next), minutes = mins(mine);
+  const before = [1, 2, 3, 4].map(i => mins(dueIn(week(addDays(w.over, -7 * i))))).filter(m => m > 0);
+  const byDay = new Map<string, number>();
+  for (const x of mine) byDay.set(x.due, (byDay.get(x.due) ?? 0) + 1);
+  const top = [...byDay].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  const gm = gradeByAssignment.value, start = firstDay();
+  let streak = 0;
+  for (let from = w.over; start && addDays(from, 6) >= start; from = addDays(from, -7)) {
+    const list = dueIn(week(from));
+    if (!list.length) continue;   // a week off neither breaks it nor counts
+    if (list.some(x => x.a.status !== 'done' && (gm.get(x.a.id)?.state === 'missing' || (dueMsOf(x.a) ?? Infinity) < now.value))) break;
+    if (list.some(x => x.a.status === 'done')) streak++;
+  }
+  return {
+    over, next, minutes, due: mine.length, heat: heatOf(minutes, budget), nextDue: coming.length, nextMinutes: mins(coming), nextHeat: heatOf(mins(coming), budget),
+    vsUsual: before.length >= 2 && minutes ? minutes / (before.reduce((a, b) => a + b, 0) / before.length) : null,
+    fullest: top && top[1] > 1 ? { day: top[0], n: top[1] } : null, recap: recapOf(over), streak,
+  };
+}
+/** The Monday a recap is "seen" for. Sunday's belongs to the week it leads into, so opening it then covers Monday too. */
+export const seenKey = (day: string) => recapWeeks(day).next;

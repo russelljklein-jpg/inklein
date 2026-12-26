@@ -17,6 +17,7 @@ import { DONE_STYLES, doneStyle, finish, type DoneStyle } from '../lib/finish';
 import { haptic } from '../lib/haptics';
 import { reduced } from '../lib/motion';
 import { Hero } from '../ui/bits';
+import { alerts, checkAlerts, checkEmail, emailReady, turnOffAlerts, turnOnAlerts } from '../lib/alerts';
 import { ago, mins } from '../lib/format';
 import { ACCENTS, COURSE_COLORS } from './colors';
 import { DEFAULT_PREFS } from '@core/plan';
@@ -353,13 +354,26 @@ const NOTIF_KINDS: [string, string, string][] = [
   ['new_assignment', 'New assignments', 'When a teacher posts new work in Classroom.'],
   ['due_changed', 'Changed deadlines', 'When a teacher moves a due date.'],
   ['graded', 'New grades', 'When a grade appears or changes in Classroom.'],
+  ['recap', 'Weekly recap', 'Sunday evening: how heavy your week was, and the next one.'],
   ['sync_problem', 'Sync problems', 'When Inklein can\'t reach Classroom and needs you to reconnect.'],
 ];
+/** This phone or computer: the weekly recap as a real notification, and by email once Inklein can send it. */
+function DeviceAlerts() {
+  const a = alerts.value, p = profile.value!.prefs ?? {};
+  useEffect(() => { checkAlerts(); checkEmail(); }, []);
+  const why: Record<string, string> = { install: 'On iPhone and iPad, add Inklein to your Home Screen first, then turn this on from there.', blocked: 'Blocked in this browser. Allow notifications for inklein.app in its settings.', no: 'This browser can\'t show them. Try Chrome, Edge or Safari.' };
+  return <>
+    <div class="set-row"><div class="grow"><b>Notify this device</b><p class="small muted">{why[a] ?? 'Your weekly recap arrives here on Sunday evening, even with Inklein closed.'}</p></div>
+      {a === 'install' ? <button class="btn small" onClick={turnOnAlerts}>Show me how</button> : (a === 'on' || a === 'off') && <Switch label="Notify this device" on={a === 'on'} onChange={v => (v ? turnOnAlerts() : turnOffAlerts())} />}</div>
+    {emailReady.value && <div class="set-row"><div class="grow"><b>Email my weekly recap</b><p class="small muted">To {profile.value!.email}. No class names or grades in it.</p></div><Switch label="Email my weekly recap" on={p.recapEmail === true} onChange={v => updatePrefs({ recapEmail: v })} /></div>}
+  </>;
+}
 function Notifs() {
   const p = profile.value!, n = p.prefs?.notifications ?? {};
   return (
     <div class="card pad">
-      <p class="small muted">Updates appear on your dashboard. Turn off the ones you don't want.</p>
+      <DeviceAlerts />
+      <p class="small muted notif-note">These appear under the bell in Inklein. Turn off the ones you don't want.</p>
       {NOTIF_KINDS.map(([k, l, d]) => <div key={k} class="set-row"><div class="grow"><b>{l}</b><p class="small muted">{d}</p></div><Switch label={l} on={n[k] !== false} onChange={v => updatePrefs({ notifications: { ...n, [k]: v } })} /></div>)}
     </div>
   );

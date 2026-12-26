@@ -44,9 +44,10 @@ jobs:
           V_TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
           V_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           V_GOOGLE_PICKER_API_KEY: ${{ vars.GOOGLE_PICKER_API_KEY }}
+          V_RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           set --
-          for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET APP_URL TOKEN_ENCRYPTION_KEY GEMINI_API_KEY GOOGLE_PICKER_API_KEY; do
+          for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET APP_URL TOKEN_ENCRYPTION_KEY GEMINI_API_KEY GOOGLE_PICKER_API_KEY RESEND_API_KEY; do
             v="$(printenv "V_$n" || true)"
             if [ -n "$v" ]; then set -- "$@" "$n=$v"; fi
           done

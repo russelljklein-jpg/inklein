@@ -1,0 +1,73 @@
+/* ===== The week as a story over a fire (views/weekfire.tsx). Always dark, whatever the look. ===== */
+.wf { position: fixed; inset: 0; z-index: 95; overflow: hidden; color: #fff; background: radial-gradient(120% 70% at 50% 110%, #c23a1c, #7a1128 38%, #1c0408 70%, #000); outline: 0; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; animation: wf-in .35s ease-out; }
+@keyframes wf-in { from { opacity: 0; } }
+.wf-fire { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Keeps the words readable however high it burns. */
+.wf::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(rgba(0, 0, 0, .5), rgba(0, 0, 0, .28) 55%, transparent 82%); pointer-events: none; }
+.wf-top { position: absolute; z-index: 3; top: 0; left: 0; right: 0; padding: calc(12px + env(safe-area-inset-top)) clamp(16px, 4vw, 48px) 0; }
+.wf-bars { display: flex; gap: 5px; }
+.wf-bars i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .28); overflow: hidden; }
+.wf-bars u { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; }
+.wf-bars .done u { transform: none; }
+.wf-bars .on u { animation: wf-bar linear both; }
+.wf-bars .on:last-child u { animation: none; transform: none; }
+@keyframes wf-bar { to { transform: scaleX(1); } }
+.wf.hold .wf-bars u { animation-play-state: paused; }
+.wf-tools { display: flex; align-items: center; margin: 10px -10px 0 0; }
+.wf-tools .ik-word { height: 22px; width: auto; --logo-cap: currentColor; }
+.wf .iconbtn { color: #fff; }
+.wf-nav { position: absolute; z-index: 3; bottom: calc(14px + env(safe-area-inset-bottom)); left: clamp(10px, 3.4vw, 40px); right: clamp(10px, 3.4vw, 40px); display: flex; pointer-events: none; }
+.wf-nav .iconbtn { pointer-events: auto; width: 48px; height: 48px; background: rgba(0, 0, 0, .5); }
+.wf .flip-x { transform: scaleX(-1); }
+
+.wf-body { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 96px clamp(20px, 7vw, 120px) 92px; text-shadow: 0 2px 18px rgba(0, 0, 0, .55); }
+.wf-slam { display: block; font: 800 clamp(104px, min(31vw, 27vh), 330px)/.86 "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: -.02em; text-transform: uppercase; transform-origin: 0 60%; animation: wf-slam .42s cubic-bezier(.16, 1, .3, 1) var(--at) both; }
+.s-open .wf-slam { font-size: clamp(84px, min(27vw, 23vh), 290px); }
+.s-end .wf-slam { font-size: clamp(76px, min(22vw, 24vh), 250px); }
+@keyframes wf-slam { from { opacity: 0; transform: scale(1.9); filter: blur(10px); } 45% { opacity: 1; filter: none; } 70% { transform: scale(.985); } }
+.wf-slam:is(.ember, .h2, .h1) { color: transparent; background: linear-gradient(#fff3c9 12%, #ffb03b 42%, #ff4a22 78%); -webkit-background-clip: text; background-clip: text; text-shadow: none; filter: drop-shadow(0 0 26px rgba(255, 74, 34, .5)); padding-right: .06em; }
+.wf-slam.h1 { background-image: linear-gradient(#ffe9b8 5%, #ffa24a 60%, #e8632c); }
+.wf-slam.h0, .wf-slam.cold { color: #cfe0ea; }
+.wf-up { animation: wf-up .55s cubic-bezier(.2, .8, .2, 1) var(--at) both; max-width: min(100%, 760px); }
+@keyframes wf-up { from { opacity: 0; transform: translateY(22px); } }
+.wf-kick { font-size: clamp(17px, 2.1vh + .3vw, 25px); font-weight: 700; margin-bottom: 8px; }
+.wf-kick.sub { margin: 20px 0 6px; font-size: 16px; }
+.wf-title { font-size: clamp(25px, 3.8vh, 42px); font-weight: 750; line-height: 1.14; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wf-line { margin-top: 12px; font-size: clamp(19px, 2.7vh, 28px); line-height: 1.3; }
+.wf-note { margin-top: 8px; font-size: clamp(15px, 2vh, 20px); color: rgba(255, 255, 255, .86); }
+.wf-list { display: grid; gap: 7px; width: 100%; margin-top: 18px; }
+.wf-list.big { margin-top: 0; }
+.wf-list > span { display: flex; align-items: center; gap: 12px; padding: 11px 15px; border-radius: 6px; background: rgba(0, 0, 0, .62); text-shadow: none; }
+.wf-list i { flex: none; width: 5px; align-self: stretch; border-radius: 3px; background: var(--c); }
+.wf-list em { flex: 1; min-width: 0; font-style: normal; font-weight: 650; overflow-wrap: anywhere; }
+.wf-list small { display: block; font-size: 13px; font-weight: 450; color: rgba(255, 255, 255, .8); }
+.wf-list b { flex: none; text-align: right; font: 800 23px/1 "Barlow Condensed", sans-serif; }
+.wf-list b small { font: 500 11.5px/1.3 var(--font); }
+.wf-streak { display: flex; align-items: center; gap: 10px; margin-top: 20px; padding: 10px 18px 10px 12px; border-radius: 6px; background: rgba(0, 0, 0, .62); font-size: 16px; text-shadow: none; }
+.wf-streak b { font: 800 34px/1 "Barlow Condensed", sans-serif; }
+.wf-flame { width: 30px !important; height: 30px !important; fill: #ff6a2b; transform-origin: 50% 100%; animation: wf-flick 1.1s ease-in-out infinite alternate; }
+@keyframes wf-flick { 0% { transform: scale(1, 1) rotate(-2deg); } 50% { transform: scale(.94, 1.08) rotate(2deg); fill: #ff8a33; } 100% { transform: scale(1.04, .97) rotate(-1deg); } }
+.wf-word .ik-word { height: clamp(26px, 4vh, 40px); width: auto; --logo-cap: currentColor; margin-bottom: 14px; display: block; }
+.s-end .wf-word { display: none; }
+.wf-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 26px; }
+.wf-acts .btn { text-shadow: none; }
+.wf-acts .btn.primary { background: #fff; color: #14090b; border-color: #fff; }
+.wf-ghost { background: rgba(0, 0, 0, .55); color: #fff; border-color: rgba(255, 255, 255, .5); }
+@media (max-height: 640px) { .wf-slam { font-size: clamp(64px, 22vh, 150px) !important; } .wf-body { padding: 82px clamp(20px, 7vw, 120px) 66px; } .wf-list.big > span:nth-child(3) { display: none; } }
+
+/* Ways in: the line on Today and the button on the recap page. */
+.fire-line { position: relative; overflow: hidden; color: #fff; background: #14060a; box-shadow: none; }
+.fire-line::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 150% at 8% 130%, #ffb03b, transparent 60%), radial-gradient(70% 160% at 32% 150%, #ff4a22, transparent 62%), radial-gradient(90% 190% at 70% 160%, #9e1631, transparent 70%), #2a0610; animation: fire-breathe 2.8s ease-in-out infinite alternate; transform-origin: 30% 100%; }
+@keyframes fire-breathe { from { transform: scale(1); } to { transform: scale(1.12, 1.35); } }
+.fire-line > * { position: relative; }
+.fire-line a, .fire-line .iconbtn, .fire-line svg { color: #fff; }
+.fire-line b { font: 800 25px/1 "Barlow Condensed", sans-serif; text-transform: uppercase; }
+.fire-line small { color: rgba(255, 255, 255, .92); text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
+.fire-line .wf-flame { fill: #fff; animation: none; }
+.recap-watch { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; }
+.recap-watch .wf-flame { width: 18px !important; height: 18px !important; fill: currentColor; animation: none; }
+/* The opening words reach down into the flames, so they stand on their own shade. */
+.s-open::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(75% 46% at 22% 54%, rgba(0, 0, 0, .8), transparent); }
+.s-open .wf-slam.ember { background-image: linear-gradient(#fffbe8 15%, #ffd278 50%, #ff9a3c 86%); filter: drop-shadow(0 4px 16px rgba(0, 0, 0, .85)); }
+@media (prefers-reduced-motion: reduce) { .wf, .wf *, .fire-line::before { animation: none !important; } }
+.notif-note { margin-top: 14px; }

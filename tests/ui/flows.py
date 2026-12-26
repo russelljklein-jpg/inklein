@@ -932,6 +932,10 @@ async def main():
     async def recap():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       await pg.locator('.recap-line a').click()
+      await expect(pg.locator('.wf-body')).to_contain_text('burned')
+      await pg.keyboard.press('ArrowRight'); await expect(pg.locator('.s-heat .wf-slam')).to_have_text(re.compile('^(Low|Mid|High)$'))
+      for _ in range(6): await pg.keyboard.press('ArrowRight')
+      await pg.locator('.s-end button', has_text='See the full recap').click(); await expect(pg.locator('.wf')).to_have_count(0)
       await expect(pg.locator('.recap-ahead')).to_contain_text('things due')
       n = await pg.locator('.recap-ahead .help').count(); await pg.locator('.recap-ahead .more-row').click()
       assert await pg.locator('.recap-ahead .help').count() > n

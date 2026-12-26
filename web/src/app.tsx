@@ -141,7 +141,7 @@ function Shell() {
     case 'calendar': view = <CalendarView />; break;
     case 'grades': view = <Grades courseId={r.parts[1]} />; break;
     case 'insights': view = <Insights />; break;
-    case 'recap': view = <RecapPage />; break;
+    case 'recap': view = <RecapPage play={r.parts[1] === 'play'} />; break;
     case 'notes': view = r.parts[1] ? <FolderPage folderId={r.parts[1]} /> : <Today />; break;
     case 'settings': view = <Settings section={r.parts[1]} onClose={() => go(lastPage.value)} />; break;
     case 'admin': view = profile.value?.role === 'admin' ? <Admin section={r.parts[1]} /> : <div class="page"><div class="empty" style={{ marginTop: 40 }}><h3>Admins only</h3></div></div>; break;
@@ -207,7 +207,7 @@ function Updates({ onClose }: { onClose: () => void }) {
     return last && last.change != null && Math.abs(last.change) >= 0.3 && +new Date(last.at) > now.value - 14 * 864e5
       ? [{ id: 'g' + c.id, title: `${courseShort(c)} ${last.change > 0 ? 'up' : 'down'} ${Math.abs(last.change).toFixed(1)}, now ${last.percent?.toFixed(1)}%`, body: last.why, at: last.at, url: `/grades/${c.id}`, read: true, icon: last.change > 0 ? 'up' : 'down' }] : [];
   });
-  const items = [...notifications.value.map(n => ({ id: n.id, title: n.title, body: n.body, at: n.created_at, url: n.url, read: !!n.read_at, icon: n.kind === 'graded' ? 'grades' : n.kind === 'due_changed' ? 'clock' : n.kind === 'new_assignment' ? 'plus' : 'bell' })), ...moves]
+  const items = [...notifications.value.map(n => ({ id: n.id, title: n.title, body: n.body, at: n.created_at, url: n.url, read: !!n.read_at, icon: n.kind === 'graded' ? 'grades' : n.kind === 'due_changed' ? 'clock' : n.kind === 'new_assignment' ? 'plus' : n.kind === 'recap' ? 'insights' : 'bell' })), ...moves]
     .sort((a, b) => b.at.localeCompare(a.at));
   const unread = items.filter(i => !i.read).map(i => i.id);
   return (

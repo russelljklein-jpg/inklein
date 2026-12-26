@@ -11,6 +11,22 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('inklein-shell-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+/* A notification from Inklein (supabase/functions/_shared/webpush.ts). Tapping it opens its page in the app. */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* shown without details */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'Inklein', { body: d.body || '', tag: d.tag, icon: SHELL + 'icon-192.png', data: { url: d.url || '/' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const to = SHELL + '#' + e.notification.data.url;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+    const c = list.find(x => x.url.split('#')[0] === SHELL);
+    if (!c) return self.clients.openWindow(to);
+    await c.focus().catch(() => {});
+    return c.navigate(to).catch(() => self.clients.openWindow(to));
+  }));
+});
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET') return;

@@ -33,6 +33,8 @@ export interface Prefs {
   dismissed?: Record<string, boolean>;
   /** The Monday of the last week whose recap was opened or closed. */
   recapSeen?: string;
+  /** Also send the end-of-week recap by email (off unless turned on). */
+  recapEmail?: boolean;
   look?: Partial<import('../lib/look').LookPrefs>;
   /** Looks the student saved by name, to switch between. */
   themes?: { id: string; name: string; look: import('../lib/look').LookPrefs }[];

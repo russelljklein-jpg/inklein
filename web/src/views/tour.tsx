@@ -73,7 +73,7 @@ export const toursOff = () => !!tips().off || !!tips().tutorial;
 /** The tutorial for the page that's open, if it has one. */
 export const tourKey = (): TourKey | null => {
   const [top, sub] = route.value.parts;
-  if (top === 'admin') return null;
+  if (top === 'admin' || (top === 'recap' && sub)) return null;
   if (top === 'dashboard' || top === 'recap') return top;
   return top === 'grades' && sub ? 'class' : page.value;
 };

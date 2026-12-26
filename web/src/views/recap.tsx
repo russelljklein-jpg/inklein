@@ -1,16 +1,17 @@
 /**
  * The weekly recap: what's known to be coming up and what to do about it, beside a look back at a past week, month
- * or school year. A line on Today offers it at the start of each week; Insights links to it any time.
+ * or school year. A line on Today plays it as a story (views/weekfire) as each week turns; Insights links here any time.
  */
 import { useEffect, useState } from 'preact/hooks';
 import { dayLabelOf } from '@core/schooldays';
-import { daysBetween, weekdayIndex, weekStart } from '@core/dates';
+import { daysBetween, weekdayIndex } from '@core/dates';
+import { HEAT } from '@core/recap';
 import { pctText } from '@core/priority';
 import { updatePrefs } from '../data/actions';
 import { assignments, events, periods, profile, sessions } from '../data/store';
 import { courseById, courseColor, courseShort, liveAssignments, today } from '../lib/derive';
 import { addDays, dayLabel, mins, monthDay, weekdayLong } from '../lib/format';
-import { aheadSpan, firstDay, recapOf, spanOf, type Kind, type Move } from '../lib/recap';
+import { aheadSpan, firstDay, recapOf, seenKey, spanOf, storyOf, type Kind, type Move } from '../lib/recap';
 import { dayLoad, rows, type Row } from '../lib/work';
 import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
@@ -19,39 +20,42 @@ import { href } from '../ui/router';
 import { openAssignment } from './assignment';
 import { Spread } from './planning';
 import { needLine } from './today';
+import { Flame, WeekFire } from './weekfire';
 
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 /** Kinds of work that matter even when the class doesn't say how much each one counts. */
 const BIG: Record<string, number> = { test: .12, project: .1, essay: .1, quiz: .05 };
-const weight = (r: Row) => Math.max(r.worth ?? 0, BIG[r.a.kind] ?? 0);
+export const weight = (r: Row) => Math.max(r.worth ?? 0, BIG[r.a.kind] ?? 0);
 const isTest = (r: Row) => r.a.kind === 'test' || r.a.kind === 'quiz';
 const byDue = (x: Row, y: Row) => (x.dueMs ?? 0) - (y.dueMs ?? 0);
 const dueIn = (from: string, to: string) => rows.value.filter(r => r.a.status !== 'done' && !r.missing && !r.overdue && r.due && r.due >= from && r.due <= to).sort(byDue);
 const onDay = (d: string, t: string) => d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : daysBetween(t, d) < 7 ? `on ${weekdayLong(d)}` : `on ${weekdayLong(d)}, ${monthDay(d)}`;
 
-/** On Today, Monday to Wednesday: one line that opens the recap. Gone for the week once it's opened or closed. */
+/** On Today, Sunday to Wednesday: one line that plays the week. Gone until the next one once it's opened or closed. */
 export function RecapLine() {
-  const t = today.value, week = weekStart(t);
-  if (weekdayIndex(t) > 2 || profile.value?.prefs?.recapSeen === week || !liveAssignments.value.length) return null;
-  const s = aheadSpan(t), due = dueIn(s.from, s.to), tests = due.filter(isTest).length;
+  const t = today.value, wd = weekdayIndex(t), key = seenKey(t);
+  if ((wd > 2 && wd < 6) || profile.value?.prefs?.recapSeen === key || !liveAssignments.value.length) return null;
+  const s = storyOf(t, profile.value?.prefs?.planning?.dailyBudget);
+  const next = wd === 6 ? 'Next week' : 'This week';
   return (
-    <div class="recap-line">
-      <a href={href('/recap')}><Icon name="calendar" /><span class="grow"><b>Your week ahead</b><small>{due.length ? `${due.length} due${tests ? `, ${plural(tests, 'test or quiz', 'tests and quizzes')}` : ''}` : 'Nothing due yet'}, and how last week went</small></span><Icon name="chevron" /></a>
-      <button class="iconbtn" aria-label="Hide until next week" onClick={() => updatePrefs({ recapSeen: week })}><Icon name="close" /></button>
+    <div class="recap-line fire-line">
+      <a href={href('/recap/play')}><Flame /><span class="grow"><b>Your week, burned</b><small>{s.due ? `${wd === 6 ? 'This' : 'Last'} week: ${HEAT[s.heat].toLowerCase()}. ` : ''}{next}: {s.nextDue ? `${HEAT[s.nextHeat].toLowerCase()}, ${s.nextDue} due` : 'nothing due yet'}</small></span><Icon name="chevron" /></a>
+      <button class="iconbtn" aria-label="Hide until next week" onClick={() => updatePrefs({ recapSeen: key })}><Icon name="close" /></button>
     </div>
   );
 }
 
-export function RecapPage() {
-  const week = weekStart(today.value);
-  useEffect(() => { if (profile.value?.prefs?.recapSeen !== week) updatePrefs({ recapSeen: week }); }, [week]);
+export function RecapPage({ play }: { play: boolean }) {
+  const key = seenKey(today.value);
+  useEffect(() => { if (profile.value?.prefs?.recapSeen !== key) updatePrefs({ recapSeen: key }); }, [key]);
   return (
     <div class="recap-page">
-      <Hero page="insights" title="Weekly recap" />
+      <Hero page="insights" title="Weekly recap"><a class="btn recap-watch" href={href('/recap/play')}><Flame />Watch your week</a></Hero>
       <div class="page stagger recap">
         <Ahead />
         <Back />
       </div>
+      {play && <WeekFire />}
     </div>
   );
 }

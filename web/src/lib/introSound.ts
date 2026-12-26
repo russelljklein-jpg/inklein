@@ -37,14 +37,19 @@ export function cues(kindAndSound: string): Cue[] {
  * (Safari 17+) lets it play like a video would.
  */
 export function createIntroSound(kindAndSound: string) {
-  const list = cues(kindAndSound);
-  const files = [...new Set(list.map(c => c[0]))];
+  const list = cues(kindAndSound), s = createSound(list.map(c => c[0]), { loud: true });
+  return { ...s, play: () => s.play(list) };
+}
+/** loud: play even when an iPhone's ring switch is on silent. */
+export function createSound(names: string[], { loud }: { loud: boolean }) {
+  const files = [...new Set(names)];
+  let playing: AudioBufferSourceNode[] = [];
   const raw = Promise.all(files.map(f => fetch(`/media/sounds/${f}.mp3`).then(r => r.arrayBuffer()).then(b => [f, b] as const)));
   const AC: typeof AudioContext | undefined = typeof window !== 'undefined' ? (window.AudioContext || (window as any).webkitAudioContext) : undefined;
   let ctx: AudioContext | null = null, bufs: Map<string, AudioBuffer> | null = null, decoding: Promise<void> | null = null;
   const context = () => {
     if (!ctx && AC) {
-      try { const as = (navigator as any).audioSession; if (as) as.type = 'playback'; } catch { /* older browsers */ }
+      try { const as = (navigator as any).audioSession; if (as) as.type = loud ? 'playback' : 'ambient'; } catch { /* older browsers */ }
       ctx = new AC();
     }
     return ctx;
@@ -74,7 +79,7 @@ export function createIntroSound(kindAndSound: string) {
       return Promise.race([decode(), new Promise<void>(r => setTimeout(r, maxMs))]);
     },
     /** Plays every cue from now. Anything not loaded yet is left out rather than played late. */
-    play() {
+    play(list: Cue[]) {
       const c = ctx; if (!c || c.state === 'closed') return;
       const go = () => {
         if (c.state !== 'running' || !bufs) return;
@@ -85,10 +90,14 @@ export function createIntroSound(kindAndSound: string) {
           const src = c.createBufferSource(); src.buffer = buf;
           const gain = c.createGain(); gain.gain.value = g;
           src.connect(gain).connect(out); src.start(now + Math.max(0, at - SYNC[f]));
+          playing.push(src); src.onended = () => { playing = playing.filter(x => x !== src); };
         }
       };
       if (c.state === 'running') go(); else c.resume().then(go, () => {});
     },
+    /** Stops whatever is playing. */
+    hush() { for (const x of playing) { try { x.stop(); } catch { /* already over */ } } playing = []; },
+    close() { ctx?.close().catch(() => {}); ctx = null; },
   };
 }
 export type IntroSound = ReturnType<typeof createIntroSound>;
