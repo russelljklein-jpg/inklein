@@ -19,7 +19,8 @@ html[data-look="glass"] .btn:not(.primary):not(.ghost) { background: var(--surfa
 
 /* ---------- form controls ---------- */
 .field { display: grid; gap: 6px; }
-.field > span, .label { font-size: var(--t-xs); font-weight: 700; color: var(--ink-2); }
+.field > .hint { margin: 0; font-size: var(--t-xs); font-weight: 400; color: var(--ink-2); }
+.field > span:not(.hint), .label { font-size: var(--t-xs); font-weight: 700; color: var(--ink-2); }
 .input, select.input, textarea.input { width: 100%; height: 42px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface-solid, var(--surface)); transition: border-color .2s, box-shadow .2s; }
 textarea.input { height: auto; min-height: 84px; padding: 10px 12px; resize: vertical; }
 .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -171,7 +172,7 @@ html[data-look="bold"] .choice { border-radius: var(--r-sm); }
 .qa.go { background: var(--accent); color: var(--accent-ink); }
 html[data-look="bold"] .qa { border-radius: var(--r-sm); }
 .facts3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.facts3 > div { padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); display: grid; gap: 2px; }
+.facts3 > div { padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); display: grid; align-content: start; gap: 2px; }
 .facts3 b { font-size: 15px; font-weight: 750; line-height: 1.2; }
 .facts3 b.sk-for { font-size: 13.5px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .facts3 span { font-size: 12px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 4px; }
@@ -334,5 +335,6 @@ html[data-look="glass"] .ios-install { bottom: calc(var(--tabbar-h) + env(safe-a
 
 /* The standards a grade counts under, in the assignment panel. */
 .counts-under { margin-top: 8px; align-items: flex-start; }
+.kv.counts-under > span:first-child { line-height: 42px; }
 .std-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .std-pick .chip { height: 30px; padding: 0 11px; font-size: 13px; }

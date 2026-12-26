@@ -7,6 +7,7 @@ import { skippedPrefs, startTour } from './tour';
 import { courseColor, courseName, gradYear, liveAssignments, setupOf, visibleCourses, classroom } from '../lib/derive';
 import { Wordmark } from '../ui/brand';
 import { Icon } from '../ui/icons';
+import { zoneName } from '../lib/format';
 import { Callout, Switch } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
 import { GradYearField } from './gpa';
@@ -63,7 +64,7 @@ function About({ next }: { next: () => void }) {
       <div class="stack" style={{ gap: 6 }}><h1>Welcome to Inklein</h1><p class="muted">Your classes, work and grades in one place, set up and kept current for you. This takes about a minute.</p></div>
       <div class="card pad stack">
         <label class="field"><span>What should we call you?</span><input class="input" value={name} onInput={e => setName((e.target as HTMLInputElement).value)} /></label>
-        <p class="small muted">Time zone: {tz}. Deadlines show in this time zone.</p>
+        <p class="small muted">Time zone: {zoneName(tz)}. Deadlines show in this time zone.</p>
       </div>
       <div class="row"><span class="grow" /><button class="btn primary" onClick={async () => { await updateProfile({ display_name: name.trim() || p.display_name, timezone: tz }); next(); }}>Continue</button></div>
     </>

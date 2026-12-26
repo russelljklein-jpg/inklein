@@ -115,6 +115,7 @@ html[data-look="glass"] .check, html[data-look="classic"] .check { border-radius
 .t-cls.none { color: var(--ink-2); }
 .t-due.late { color: var(--bad); font-weight: 650; }
 .t-flag { display: inline-block; padding: 0 6px; line-height: 1.55; border-radius: 4px; font-size: 11.5px; font-weight: 700; background: var(--bad); color: #fff; }
+html[data-mode="dark"] .t-flag:not(.soft, .plan, .late) { background: #c9203f; }
 .t-flag.soft { background: var(--surface-2); color: var(--ink-2); }
 .t-flag.plan { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1.3px currentColor; }
 .t-flag.late { background: none; color: color-mix(in oklab, var(--warn) 70%, var(--ink)); box-shadow: inset 0 0 0 1.3px currentColor; }
@@ -137,6 +138,8 @@ html[data-look="glass"] .check, html[data-look="classic"] .check { border-radius
 .task.no-handle { grid-template-columns: 28px minmax(0, 1fr) auto; padding-right: 14px; }
 @media (max-width: 600px) {
   .t-meta .hide-sm { display: none; }
+  .t-when { display: inline-block; }
+  .t-when::first-letter { text-transform: uppercase; }
 }
 
 /* expanded row: the reasons and quick actions */
@@ -255,8 +258,8 @@ html[data-look="glass"] .selectbar { bottom: calc(var(--tabbar-h) + env(safe-are
 /* Phones and tablets can't hover: the Classroom link sits under the row instead. */
 @media (hover: none), (pointer: coarse) {
   .t-hover { display: none; }
-  .t-hover.has-link { display: flex; position: static; grid-column: 2 / 4; grid-row: 2; transform: none; opacity: 1; pointer-events: auto; padding: 2px 0 0; margin-left: -4px; background: none; }
-  .t-hover.has-link .hbtn { height: 30px; padding: 0 6px; gap: 4px; background: none; color: var(--accent-text); font-size: 13px; font-weight: 650; }
+  .t-hover.has-link { display: flex; position: static; grid-column: 2 / 4; grid-row: 2; transform: none; opacity: 1; pointer-events: auto; padding: 4px 0 0; margin-left: 0; background: none; box-shadow: none; }
+  .t-hover.has-link .hbtn { height: 32px; padding: 0; gap: 5px; background: none; box-shadow: none; color: var(--accent-text); font-size: 13px; font-weight: 650; }
   .t-hover.has-link .hbtn svg { width: 14px; height: 14px; }
   .t-hover.has-link .hbtn:not(a) { display: none; }
   .task.done:not(.done-now) .t-hover, .dragging .t-hover { display: none; }

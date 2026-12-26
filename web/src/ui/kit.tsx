@@ -49,11 +49,13 @@ export function Modal({ title, onClose, children, foot, wide }: { title: string;
 // Menu: right-click on desktop, the ⋯ button or long-press on touch. Same items either way.
 // ---------------------------------------------------------------------------
 export interface MenuItem { label: string; icon?: string; run?: () => void; href?: string; danger?: boolean; on?: boolean; sep?: boolean; heading?: boolean; external?: boolean; /** Rarer choices: picking this swaps the menu for these. */ more?: MenuItem[] }
-export const menu = signal<{ x: number; y: number; items: MenuItem[]; sheet: boolean } | null>(null);
+export const menu = signal<{ x: number; y: number; items: MenuItem[]; sheet: boolean; from: DOMRect | null } | null>(null);
 
-export function openMenu(e: { clientX: number; clientY: number; preventDefault?: () => void }, items: MenuItem[], sheet = matchMedia('(max-width: 959px)').matches) {
+export function openMenu(e: { clientX: number; clientY: number; preventDefault?: () => void; type?: string; currentTarget?: EventTarget | null }, items: MenuItem[], sheet = matchMedia('(max-width: 959px)').matches) {
   e.preventDefault?.();
-  menu.value = { x: e.clientX, y: e.clientY, items, sheet };
+  // From a button, the menu hangs off the button. From a right-click or a long press, it opens where you pointed.
+  const b = e.type === 'click' && e.currentTarget instanceof HTMLButtonElement ? e.currentTarget.getBoundingClientRect() : null;
+  menu.value = { x: e.clientX, y: e.clientY, items, sheet, from: b && b.width < 300 ? b : null };
 }
 
 export function MenuHost() {
@@ -63,9 +65,11 @@ export function MenuHost() {
     if (!m) return;
     const el = ref.current!;
     if (!m.sheet) {
-      const r = el.getBoundingClientRect();
-      el.style.left = Math.min(m.x, innerWidth - r.width - 8) + 'px';
-      el.style.top = Math.min(m.y, innerHeight - r.height - 8) + 'px';
+      const w = el.offsetWidth, h = el.offsetHeight, b = m.from;   // offset sizes, so the opening animation's scale doesn't count
+      const x = !b ? m.x : b.left + w > innerWidth - 8 ? b.right - w : b.left;
+      const y = !b ? m.y : b.bottom + 6 + h > innerHeight - 8 && b.top - 6 - h >= 8 ? b.top - 6 - h : b.bottom + 6;
+      el.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
+      el.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
     }
     el.querySelector<HTMLElement>('button, a')?.focus();
     const close = (e: Event) => { if (!el.contains(e.target as Node)) menu.value = null; };

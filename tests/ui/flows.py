@@ -190,7 +190,7 @@ async def main():
       moved = DAY('2026-12-03').locator('.task', has_text='Read Act III')
       await expect(moved).to_be_visible()
       await expect(moved.locator('.t-flag.late')).to_have_text('After due date')
-      await expect(moved.locator('.t-due')).to_contain_text('Today')
+      await expect(moved.locator('.t-due')).to_contain_text('today')
       await pg.reload(); await pg.wait_for_timeout(500)
       await pg.set_viewport_size({'width': 1360, 'height': 900})
     await step("dragging work past its due date asks first and keeps the deadline", drag_blocked())

@@ -18,7 +18,7 @@ import { haptic } from '../lib/haptics';
 import { reduced } from '../lib/motion';
 import { Hero } from '../ui/bits';
 import { alerts, checkAlerts, checkEmail, emailOn, emailReady, setEmail, turnOffAlerts, turnOnAlerts } from '../lib/alerts';
-import { ago, mins } from '../lib/format';
+import { ago, mins, zoneName } from '../lib/format';
 import { ACCENTS, COURSE_COLORS } from './colors';
 import { DEFAULT_PREFS } from '@core/plan';
 import { Icon } from '../ui/icons';
@@ -49,7 +49,7 @@ function sectionNow(k: string): string {
 
 /** A computer shows the sections beside the open one. A phone opens on the list, then one section at a time. */
 export function Settings({ section: at, onClose }: { section?: string; onClose?: () => void }) {
-  const section = at ?? 'look';
+  const section = SECTIONS.some(([k]) => k === at) || at === 'display' ? at! : 'look';   // an old or mistyped address opens Look, not a blank page
   const q = route.value.query;
   return (
     <div class="set-page">
@@ -118,7 +118,7 @@ function ProfileSec() {
         <div style={{ width: 210 }}><GradYearField value={gradYear.value} onChange={y => updateProfile({ grad_year: y })} /></div>
         <label class="field grow"><span>School (optional)</span><input class="input" value={p.school_name ?? ''} onChange={e => updateProfile({ school_name: (e.target as HTMLInputElement).value || null })} /></label>
       </div>
-      <label class="field"><span>Time zone</span><select class="input" value={p.timezone} onChange={e => updateProfile({ timezone: (e.target as HTMLSelectElement).value })}>{zones.map(z => <option key={z}>{z}</option>)}</select>
+      <label class="field"><span>Time zone</span><select class="input" value={p.timezone} onChange={e => updateProfile({ timezone: (e.target as HTMLSelectElement).value })}>{zones.map(z => <option key={z} value={z}>{zoneName(z)}</option>)}</select>
         <span class="hint">Deadlines land on the right day using this.</span></label>
       <p class="small muted">Signed in as {p.email}.</p>
     </div>
