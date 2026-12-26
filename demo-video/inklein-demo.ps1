@@ -172,7 +172,7 @@ function Matches($s) {
     if ($r.IsEmpty -or $r.Width -lt 2 -or $r.Height -lt 2) { continue }
     # Skip Chrome's own tabs and address bar.
     if (-not $s.chrome -and $r.Top -lt ([Demo]::Rect($script:win).T + 60)) { continue }
-    [pscustomobject]@{ Name = $n; X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height }
+    [pscustomobject]@{ Name = $n; X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height; El = $e }
   }
 }
 function Pick($s) {
@@ -265,6 +265,17 @@ function Run($s) {
           [System.Media.SystemSounds]::Exclamation.Play(); Note "Couldn't reach: $($s.name)"; return
         }
         Go $r; [Demo]::Click(); [Demo]::Wait(350 / [Demo]::Speed)
+      }
+    }
+    'open' {
+      # Today's sections start closed: click each closed one, a few at most, so everything in the list is on the page.
+      [Demo]::Wait(600)
+      for ($i = 0; $i -lt 6; $i++) {
+        $r = @(Matches $s | Where-Object { try { $_.El.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Collapsed' } catch { $false } })[0]
+        if (-not $r) { break }
+        Note "Opening $($r.Name)"
+        $q = [pscustomobject]@{ op = 'click'; role = 'button'; name = '^' + [regex]::Escape($r.Name) + '$' }
+        Go (Reveal $q $r); [Demo]::Click(); [Demo]::Wait(700)
       }
     }
     'scroll' { $w = [Demo]::Rect($script:win); [Demo]::Move($w.L + ($w.R - $w.L) * 0.45, $w.T + ($w.B - $w.T) * 0.55); [Demo]::Scroll([double]$s.amount) }

@@ -864,6 +864,11 @@
      "ms": 1500
     },
     {
+     "op": "open",
+     "name": "^(Rest of this week|Next week|Later|No due date)\\s*\\d*$",
+     "role": "button"
+    },
+    {
      "op": "say",
      "text": "Each homework item on that slide is now in the student's list, with the same due date."
     },
@@ -1047,6 +1052,15 @@
     {
      "op": "pause",
      "ms": 1200
+    },
+    {
+     "op": "open",
+     "name": "^(Rest of this week|Next week|Later|No due date)\\s*\\d*$",
+     "role": "button"
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
     },
     {
      "op": "say",
@@ -1673,6 +1687,19 @@
     {
      "op": "pause",
      "ms": 1500
+    },
+    {
+     "op": "open",
+     "name": "^(Rest of this week|Next week|Later|No due date)\\s*\\d*$",
+     "role": "button"
+    },
+    {
+     "op": "scroll",
+     "amount": -3000
+    },
+    {
+     "op": "pause",
+     "ms": 500
     },
     {
      "op": "say",
