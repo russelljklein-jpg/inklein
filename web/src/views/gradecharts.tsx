@@ -5,6 +5,7 @@ import { courseColor, courseGrades, courseShort, courseTimeline, type GradePoint
 import { dayLabel, localDate, monthDay, pct } from '../lib/format';
 import { DEFAULT_SCALE, fmt } from '@core/grades';
 import { gradeScale } from '../lib/gradescale';
+import { nudge, spreadTime, type Flat } from '../lib/spread';
 
 const ms = (p: GradePoint) => +new Date(p.at);
 
@@ -36,7 +37,7 @@ export function GradesOverTime({ ids, since }: { ids: string[]; since: number | 
   );
 }
 
-/** Dashed parts were worked out afterwards from dates, solid parts recorded as they happened. Lines hold their value until the next grade (a step) and sit on the letter cutoffs. */
+/** Lines hold their value until the next grade (a step) and sit on the letter cutoffs. */
 function Chart({ series, since }: { series: Series[]; since: number | null }) {
   const svg = useRef<SVGSVGElement>(null), box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
@@ -51,42 +52,31 @@ function Chart({ series, since }: { series: Series[]; since: number | null }) {
   const t0 = since ?? Math.min(...all.map(ms)), t1 = Math.max(now.value, t0 + 864e5);
   const vals = [...all.map(p => p.percent!), ...series.flatMap(s => (s.before ? [s.before.percent!] : []))];
   const scale = series.every(s => JSON.stringify(s.scale) === JSON.stringify(series[0].scale)) ? series[0].scale : DEFAULT_SCALE;
-  const L = 52, R = 14, T = 12, B = 26, H0 = W < 560 ? 220 : 260;
+  const L = 52, R = 14, T = 12, B = 26, wide = W >= 560, H0 = wide ? 380 : 340;
   const flat = gradeScale(vals, scale, T, H0 - B);
   // Very low and normal grades together need more height to keep the letters apart.
   const own = H0 + (flat.bend != null ? 44 : 0), H = Math.max(own, room);
   const { y, ticks, bend } = H !== H0 ? gradeScale(vals, scale, T, H - B) : flat;
-  const x = (m: number) => L + ((m - t0) / (t1 - t0)) * (W - L - R);
   // Every moment a grade changed, for snapping.
   const events = [...new Set(all.map(ms))].sort((a, b) => a - b);
+  const time = spreadTime(events, t0, t1, m => series.filter(s => s.before || ms(s.pts[0]) <= m).length), x = (m: number) => L + time.to(m) * (W - L - R);
   const valueAt = (s: Series, m: number) => s.pts.filter(p => ms(p) <= m).pop() ?? s.before ?? null;
-  // Each line in runs: dashed up to when Inklein had the grades it stands on, solid from there.
-  const runs = (s: Series) => {
+  // Each line as flat pieces. Every class starts at the left edge: thin until its first grade.
+  const lines = series.map(s => {
     const steps = [...(s.before ? [{ m: t0, p: s.before }] : []), ...s.pts.map(p => ({ m: ms(p), p }))];
-    const out: { dashed: boolean; d: string }[] = [];
-    let known = -Infinity, lastY = y(steps[0].p.percent!);
-    const go = (dashed: boolean, from: number, to: number, rise: string) => {
-      const run = out[out.length - 1];
-      if (run?.dashed === dashed) run.d += `${rise} H${x(to)}`; else out.push({ dashed, d: `M${x(from)},${lastY}${rise} H${x(to)}` });
-    };
-    steps.forEach(({ m, p }, i) => {
-      if (p.until) known = Math.max(known, +new Date(p.until));
-      const end = i + 1 < steps.length ? steps[i + 1].m : t1, mid = Math.max(m, Math.min(end, known)), ny = y(p.percent!);
-      const rise = ny === lastY ? '' : ` V${ny}`;
-      if (mid > m) { go(true, m, mid, rise); lastY = ny; if (end > mid) go(false, mid, end, ''); }
-      else { go(false, m, end, rise); lastY = ny; }
-    });
-    return out;
-  };
-  const lines = series.map(s => ({ s, runs: runs(s) })), dashed = lines.some(l => l.runs.some(r => r.dashed));
-  // Every class starts at the left edge: dotted until its first grade.
-  const wait = (s: Series) => !s.before && x(ms(s.pts[0])) > L + 1;
+    return { s, flat: steps.map(({ m, p }, i) => [x(m), x(steps[i + 1]?.m ?? t1), y(p.percent!)]) as Flat };
+  });
+  const off = nudge(lines.map(l => [[L, l.flat[0][0], l.flat[0][2]], ...l.flat] as Flat), scale.filter(c => c.min > 0).map(c => y(c.min)));
+  const wait = (f: Flat) => f[0][0] > L + 1;
+  const path = (f: Flat, d: number) => f.map(([, to, v], i) => `${i ? 'V' : `M${f[0][0]},`}${v + d}H${to}`).join('');
+  // Dates along the bottom, where there's room.
+  const dates = events.reduce<number[]>((a, e) => (x(e) - (a.length ? x(a[a.length - 1]) : L) > 74 && W - R - x(e) > 74 ? [...a, e] : a), []);
   const cur = at ?? events[events.length - 1] ?? t1;
   const pick = (clientX: number) => {
     const r = svg.current!.getBoundingClientRect(), vx = ((clientX - r.left) / r.width) * W;
-    const m = t0 + ((vx - L) / (W - L - R)) * (t1 - t0);
+    const m = time.from(Math.max(0, Math.min(1, (vx - L) / (W - L - R))));
     let best = events[0] ?? m; for (const e of events) if (Math.abs(x(e) - vx) < Math.abs(x(best) - vx)) best = e;
-    setAt(Math.abs(x(best) - vx) < 24 ? best : Math.max(t0, Math.min(t1, m)));
+    setAt(Math.abs(x(best) - vx) < 24 ? best : m);
   };
   const step = (dir: number) => { const next = dir < 0 ? events.filter(e => e < cur - 1).pop() : events.find(e => e > cur + 1); if (next != null) setAt(next); };
   const curDay = localDate(cur, tz.value);
@@ -101,16 +91,14 @@ function Chart({ series, since }: { series: Series[]; since: number | null }) {
         {ticks.map(k => <g key={k.v} class={'cut' + (k.major ? ' major' : '')}><line x1={L} x2={W - R} y1={k.y} y2={k.y} /><text x={L - 8} y={k.y + 4} text-anchor="end">{k.letter && <tspan class="cl">{k.letter}</tspan>} {fmt(k.v)}</text></g>)}
         <text class="axis" x={L} y={H - 6}>{monthDay(localDate(t0, tz.value))}</text>
         <text class="axis" x={W - R} y={H - 6} text-anchor="end">Today</text>
-        {series.filter(wait).map(s => <line key={s.id} class="wait" stroke={courseColor(s.id)} x1={L} x2={x(ms(s.pts[0]))} y1={y(s.pts[0].percent!)} y2={y(s.pts[0].percent!)} />)}
-        {lines.map(({ s, runs }) => runs.map((r, i) => <path key={s.id + i} class={'line' + (r.dashed ? ' past' : '')} pathLength={r.dashed ? undefined : 1} stroke={courseColor(s.id)} d={r.d} />))}
+        {dates.map(d => <text key={d} class="axis" x={x(d)} y={H - 6} text-anchor="middle">{monthDay(localDate(d, tz.value))}</text>)}
+        {lines.map(({ s, flat }, i) => wait(flat) && <line key={s.id} class="wait" stroke={courseColor(s.id)} x1={L} x2={flat[0][0]} y1={flat[0][2] + off[i]} y2={flat[0][2] + off[i]} />)}
+        {lines.map(({ s, flat }, i) => <path key={s.id} class="line" pathLength={1} stroke={courseColor(s.id)} d={path(flat, off[i])} />)}
         <line class="scrub" x1={x(cur)} x2={x(cur)} y1={T} y2={H - B} />
-        {rowsAt.map(({ s, p, hits }) => p && <circle key={s.id} class="pt" cx={x(cur)} cy={y(p.percent!)} r={hits.length ? 7 : 4} fill={courseColor(s.id)} />)}
+        {rowsAt.map(({ s, p, hits }, i) => p && <circle key={s.id} class="pt" cx={x(cur)} cy={y(p.percent!) + off[i]} r={hits.length ? 7 : 4} fill={courseColor(s.id)} />)}
       </svg></div>
-      {(dashed || series.some(wait)) && <p class="chart-key">
-        {dashed && <span><svg width="26" height="4" aria-hidden="true"><line class="past" x1="0" x2="26" y1="2" y2="2" /></svg>Worked out later from dates</span>}
-        {series.some(wait) && <span><svg width="26" height="4" aria-hidden="true"><line class="wait" x1="1" x2="26" y1="2" y2="2" stroke="currentColor" /></svg>No grades yet</span>}
-      </p>}
-      <div class="readout" style={{ minHeight: 76 + series.length * 29 }}>
+      {lines.some(l => wait(l.flat)) && <p class="chart-key"><svg width="26" height="4" aria-hidden="true"><line class="wait" x1="0" x2="26" y1="2" y2="2" stroke="currentColor" /></svg>No grades yet</p>}
+      <div class={'readout' + (wide && series.length > 1 ? ' two' : '')} style={{ minHeight: 76 + (wide ? Math.ceil(series.length / 2) : series.length) * 29 }}>
         <b>{dayLabel(curDay, today.value, { long: true })}</b>
         {rowsAt.filter(r => r.p).sort((a, b) => b.hits.length - a.hits.length).map(({ s, p, hits }) => (
           <div key={s.id} class={'ro' + (hits.length ? ' hit' : '')}>
