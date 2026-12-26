@@ -274,14 +274,15 @@ function useIntro() {
   // gate: waiting for a tap so the sound can play · load: a moment for the sound files · play · done
   const [stage, setStage] = useState<'gate' | 'load' | 'play' | 'done'>(kind ? 'load' : 'done');
   const snd = useRef<IntroSound | null>(null);
-  const start = () => { setStage('load'); snd.current!.ready().then(() => setStage('play')); };
+  // After a tap the opening plays whatever happens; without one, paused audio means asking for a tap first.
+  const start = (tapped: boolean) => { setStage('load'); snd.current!.ready().then(ok => setStage(ok || tapped ? 'play' : 'gate')); };
   useEffect(() => {
     if (!kind) return;
     let sound = ''; try { sound = new URLSearchParams(location.search).get('sound') || ''; } catch { /* none */ }
     snd.current = createIntroSound(sound ? kind + ':' + sound : kind);
-    if (snd.current.canAutoplay()) start(); else setStage('gate');
+    if (snd.current.canAutoplay()) start(false); else setStage('gate');
   }, []);
-  const enter = () => { if (stage !== 'gate') return; snd.current!.unlock(); start(); };
+  const enter = () => { if (stage !== 'gate') return; snd.current!.unlock(); start(true); };
   // Start the sound once the opening is on the page, then move the opening's animations (and the hero's entrance)
   // so their time 0 is the moment the sound's time 0 is heard. Both then run on their own clocks, so a slow first
   // frame or the delay of Bluetooth headphones can't pull them apart.

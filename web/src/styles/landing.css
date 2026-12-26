@@ -346,17 +346,17 @@ html.lp-snapping .lp-hero, html.lp-snapping .lp-film { scroll-snap-align: start;
 @keyframes hs-handoff { to { opacity: 0; } }
 
 /* The scene openings (views/intros.tsx Scene, /?intro=<name>). Each scene plays on black; at --L it lifts away and
-   its wordmark (.sc-word, laid out at the header wordmark's own box and scaled up to the middle) flies into the
+   its wordmark (.os-word, laid out at the header wordmark's own box and scaled up to the middle) flies into the
    page's top-left corner, where the real one takes over. */
-.sc::before { content: ''; position: absolute; inset: 0; background: #0e0306; animation: hs-lift .55s cubic-bezier(.4, 0, .2, 1) calc(var(--L) + .15s) forwards; }
-.sc-scene { position: absolute; inset: 0; overflow: hidden; animation: sc-out .45s cubic-bezier(.4, 0, .2, 1) var(--L) forwards; }
-@keyframes sc-out { to { opacity: 0; transform: scale(1.06); } }
-.sc-word { position: fixed; display: flex; color: #fff; transform-origin: 50% 50%; filter: drop-shadow(0 .4px 1.2px rgba(0, 0, 0, .45));
-  animation: sc-word-in .6s cubic-bezier(.2, .8, .2, 1) calc(var(--L) - .55s) both, sc-word-fly .75s cubic-bezier(.65, 0, .2, 1) var(--L) forwards, hs-handoff 0s linear calc(var(--L) + .77s) forwards; }
-.sc-word .ik-word { width: 100%; height: 100%; }
-@keyframes sc-word-in { from { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(calc(var(--s) * .9)); filter: blur(6px); }
+.os::before { content: ''; position: absolute; inset: 0; background: #0e0306; animation: hs-lift .55s cubic-bezier(.4, 0, .2, 1) calc(var(--L) + .15s) forwards; }
+.os-scene { position: absolute; inset: 0; overflow: hidden; animation: os-out .45s cubic-bezier(.4, 0, .2, 1) var(--L) forwards; }
+@keyframes os-out { to { opacity: 0; transform: scale(1.06); } }
+.os-word { position: fixed; display: flex; color: #fff; transform-origin: 50% 50%; filter: drop-shadow(0 .4px 1.2px rgba(0, 0, 0, .45));
+  animation: os-word-in .6s cubic-bezier(.2, .8, .2, 1) calc(var(--L) - .55s) both, os-word-fly .75s cubic-bezier(.65, 0, .2, 1) var(--L) forwards, hs-handoff 0s linear calc(var(--L) + .77s) forwards; }
+.os-word .ik-word { width: 100%; height: 100%; }
+@keyframes os-word-in { from { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(calc(var(--s) * .9)); filter: blur(6px); }
   to { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(var(--s)); } }
-@keyframes sc-word-fly { from { transform: translate(var(--dx), var(--dy)) scale(var(--s)); } to { transform: none; } }
+@keyframes os-word-fly { from { transform: translate(var(--dx), var(--dy)) scale(var(--s)); } to { transform: none; } }
 .lp.entering.land-brand .lp-brand { animation: hs-h1 0s linear var(--hand) both; }
 
 /* Locker: a bank of maroon lockers, ours in the middle. */

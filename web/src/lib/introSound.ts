@@ -93,9 +93,18 @@ export function createSound(names: string[], { loud }: { loud: boolean }) {
       c.resume().catch(() => {});
       try { const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, 22050); s.connect(c.destination); s.start(0); } catch { /* fine */ }
     },
-    /** Resolves when the sounds are decoded, or after `maxMs`, whichever is first. */
-    ready(maxMs = 900): Promise<void> {
-      return Promise.race([decode(), new Promise<void>(r => setTimeout(r, maxMs))]);
+    /**
+     * Resolves when the sounds are decoded and the audio is running (or after `maxMs`), with whether sound will
+     * really play. Some browsers report that sound is allowed but still start the audio paused, so this tries to
+     * resume it; if it stays paused the page should ask for a tap instead of playing the opening silently.
+     */
+    async ready(maxMs = 900): Promise<boolean> {
+      const until = new Promise<void>(r => setTimeout(r, maxMs));
+      await Promise.race([decode(), until]);
+      const c = ctx;
+      if (!c || !bufs) return false;
+      if (c.state !== 'running') await Promise.race([c.resume().catch(() => {}), new Promise<void>(r => setTimeout(r, 300))]);
+      return c.state === 'running';
     },
     /**
      * Plays every cue, and returns the moment (on the page's clock, like performance.now()) that the opening's
