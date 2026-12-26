@@ -44,13 +44,16 @@ jobs:
           V_TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
           V_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           V_GOOGLE_PICKER_API_KEY: ${{ vars.GOOGLE_PICKER_API_KEY }}
+          V_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
-          set --
-          for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET APP_URL TOKEN_ENCRYPTION_KEY GEMINI_API_KEY GOOGLE_PICKER_API_KEY; do
+          # Document text goes only to Groq (no training on API data), never to the free Gemini tier:
+          # Google user data must stay under Limited Use. Change this only together with privacy.html.
+          set -- AI_PROVIDERS=groq
+          for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET APP_URL TOKEN_ENCRYPTION_KEY GEMINI_API_KEY GOOGLE_PICKER_API_KEY GROQ_API_KEY; do
             v="$(printenv "V_$n" || true)"
             if [ -n "$v" ]; then set -- "$@" "$n=$v"; fi
           done
-          if [ "$#" -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "$@"; fi
+          supabase secrets set --yes --project-ref "$REF" "$@"
       - name: Deploy edge functions
         if: ${{ !inputs.dry_run }}
         run: supabase functions deploy --yes --project-ref "$REF"
