@@ -7,7 +7,7 @@
  * essentials for anything that reads the page without running scripts.
  */
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { backend } from '../data/store';
 import { isDesktop } from '../lib/desktop';
 import { Wordmark } from '../ui/brand';
@@ -274,7 +274,7 @@ function useIntro() {
   // gate: waiting for a tap so the sound can play · load: a moment for the sound files · play · done
   const [stage, setStage] = useState<'gate' | 'load' | 'play' | 'done'>(kind ? 'load' : 'done');
   const snd = useRef<IntroSound | null>(null);
-  const start = () => { setStage('load'); snd.current!.ready().then(() => { setStage('play'); snd.current!.play(); }); };
+  const start = () => { setStage('load'); snd.current!.ready().then(() => setStage('play')); };
   useEffect(() => {
     if (!kind) return;
     let sound = ''; try { sound = new URLSearchParams(location.search).get('sound') || ''; } catch { /* none */ }
@@ -282,10 +282,25 @@ function useIntro() {
     if (snd.current.canAutoplay()) start(); else setStage('gate');
   }, []);
   const enter = () => { if (stage !== 'gate') return; snd.current!.unlock(); start(); };
+  // Start the sound once the opening is on the page, then move the opening's animations (and the hero's entrance)
+  // so their time 0 is the moment the sound's time 0 is heard. Both then run on their own clocks, so a slow first
+  // frame or the delay of Bluetooth headphones can't pull them apart.
+  const zero = useRef(0);
+  useLayoutEffect(() => {
+    if (stage !== 'play' || !kind) return;
+    const at = snd.current!.play();
+    zero.current = at ?? performance.now();
+    if (at == null) return;
+    const lp = document.querySelector('.lp');
+    for (const a of document.getAnimations()) {
+      const t = (a.effect as KeyframeEffect | null)?.target;
+      if (a instanceof CSSAnimation && t && lp?.contains(t)) a.startTime = at;
+    }
+  }, [stage]);
   useEffect(() => {
     if (stage !== 'play' || !kind) return;
     const end = () => setStage('done');
-    const t = setTimeout(end, INTROS[kind].ms);
+    const t = setTimeout(end, INTROS[kind].ms + Math.max(0, zero.current - performance.now()));
     addEventListener('pointerdown', end, true); addEventListener('keydown', end, true);
     return () => { clearTimeout(t); removeEventListener('pointerdown', end, true); removeEventListener('keydown', end, true); };
   }, [stage]);

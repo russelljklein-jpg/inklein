@@ -73,11 +73,15 @@ export function createIntroSound(kindAndSound: string) {
     ready(maxMs = 900): Promise<void> {
       return Promise.race([decode(), new Promise<void>(r => setTimeout(r, maxMs))]);
     },
-    /** Plays every cue from now. Anything not loaded yet is left out rather than played late. */
-    play() {
-      const c = ctx; if (!c || c.state === 'closed') return;
-      const go = () => {
-        if (c.state !== 'running' || !bufs) return;
+    /**
+     * Plays every cue, and returns the moment (on the page's clock, like performance.now()) that the opening's
+     * time 0 will actually be heard, or null when no sound plays. That includes the speakers' delay, which is large
+     * on Bluetooth headphones (often 0.15 to 0.3 s), so the page can start its animation at that moment and stay in
+     * step. Anything not loaded yet is left out rather than played late.
+     */
+    play(): number | null {
+      const c = ctx; if (!c || c.state !== 'running' || !bufs) return null;
+      {
         const out = c.createGain(); out.gain.value = 1.6; out.connect(c.destination);
         const now = c.currentTime + .03;
         for (const [f, at, g] of list) {
@@ -86,12 +90,23 @@ export function createIntroSound(kindAndSound: string) {
           const gain = c.createGain(); gain.gain.value = g;
           src.connect(gain).connect(out); src.start(now + Math.max(0, at - SYNC[f]));
         }
-      };
-      if (c.state === 'running') go(); else c.resume().then(go, () => {});
+        return heardAt(c, now);
+      }
     },
   };
 }
 export type IntroSound = ReturnType<typeof createIntroSound>;
+
+/** When audio scheduled for context time `t` comes out of the speakers, on the performance.now() clock. */
+function heardAt(c: AudioContext, t: number): number {
+  const delay = (c.outputLatency || 0) + (c.baseLatency || 0);
+  let ts: AudioTimestamp | null = null;
+  try { ts = c.getOutputTimestamp(); } catch { /* older browsers */ }
+  // getOutputTimestamp says which context time is coming out of the speakers at which page time, so it already
+  // includes their delay; it reads 0 until they start
+  if (ts && ts.performanceTime && ts.contextTime) return ts.performanceTime + (t - ts.contextTime) * 1000;
+  return performance.now() + (t - c.currentTime + delay) * 1000;
+}
 
 /** For rendering previews offline: each cue's file and start time in seconds. */
 export function timeline(kindAndSound: string) {
