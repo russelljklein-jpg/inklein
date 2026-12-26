@@ -7,7 +7,8 @@ vi.hoisted(() => {
   const el = () => ({ dataset: {}, style: { setProperty: none, removeProperty: none }, classList: { toggle: none, add: none, remove: none }, setAttribute: none, append: none, appendChild: none, remove: none });
   g.document ??= { addEventListener: none, documentElement: el(), head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' };
 });
-import { aheadSpan, biggest, datedIn, finishedDay, spanOf, type Move } from '../../web/src/lib/recap';
+import { aheadSpan, biggest, datedIn, spanOf, type Move } from '../../web/src/lib/recap';
+import { finishedDay } from '@core/recap';
 import type { GradePoint } from '../../web/src/lib/derive';
 import type { Assignment } from '../../web/src/data/types';
 

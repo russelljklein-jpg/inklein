@@ -126,6 +126,8 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
         return { sent: [...now].filter(k => !before.has(k)).length, updated: 0, cancelled: [...before].filter(k => !now.has(k)).length, failed: 0 } as T;
       }
       if (name === 'calendar' && path === '/refresh') return { calendars: snap.calendars.length, events: snap.events.length } as T;
+      if (name === 'account' && path === '/recap-email') return { ok: true } as T;
+      if (name === 'account' && path === '/alerts') return { key: '', email: new URLSearchParams(location.search).has('email') } as T;
       if (name === 'account' && path === '/export') return structuredClone(snap) as T;
       if (name === 'account' && path === '/delete') { signedIn = false; return { ok: true } as T; }
       if (name === 'docs') return mockDocs(snap, path, b) as T;
