@@ -1,6 +1,6 @@
 # INKLEIN demo video: moves the real mouse through the demo in the Chrome window that is already open.
 # Everything it does is listed in steps.json. It finds things by their names on the page, not by position.
-param([switch]$Auto, [switch]$Practice, [double]$Speed = 1.0, [int]$From = 1, [int]$To = 99)
+param([switch]$Auto, [switch]$Film, [switch]$Practice, [double]$Speed = 1.0, [int]$From = 1, [int]$To = 99)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Show any error in a window, because the program's own console is hidden.
@@ -42,6 +42,8 @@ public static class Demo {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
   public static double Speed = 1.0;
+  // When this is set, only a window of that Chrome counts (the separate one used for filming).
+  public static uint OnlyPid = 0;
   public static void Init() { timeBeginPeriod(1); try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { } }
 
   // The Chrome window that is in front of the other Chrome windows.
@@ -52,6 +54,7 @@ public static class Demo {
       StringBuilder c = new StringBuilder(64); GetClassName(h, c, 64);
       if (c.ToString() != "Chrome_WidgetWin_1" || Title(h).Length == 0) return true;
       uint pid; GetWindowThreadProcessId(h, out pid);
+      if (OnlyPid != 0 && pid != OnlyPid) return true;
       try { if (!Process.GetProcessById((int)pid).ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)) return true; } catch { return true; }
       RECT r; GetWindowRect(h, out r); if (r.R - r.L < 500) return true;
       found = h; return false;
@@ -148,7 +151,7 @@ $script:sayUntil = 0
 
 function Now { if ($script:clock) { $script:clock.Elapsed.TotalSeconds } else { 0 } }
 function Stamp([double]$s) { $t = [TimeSpan]::FromSeconds($s); '{0}:{1:00}' -f [int][Math]::Floor($t.TotalMinutes), $t.Seconds }
-function Note([string]$m) { $l = (Stamp (Now)) + '  ' + $m; [void]$script:log.Add($l); if ($Auto) { Write-Host $l } }
+function Note([string]$m) { $l = (Stamp (Now)) + '  ' + $m; [void]$script:log.Add($l); if ($Auto) { Write-Host $l }; try { [IO.File]::AppendAllText((Join-Path $here 'progress.txt'), $l + "`r`n") } catch { } }
 
 # Every element on the page that matches a step, top to bottom as the page lists them.
 function Matches($s) {
@@ -360,6 +363,18 @@ function Save($result) {
 }
 
 $plan = [IO.File]::ReadAllText((Join-Path $here 'steps.json')) | ConvertFrom-Json
+if ($Film) {
+  # Film the real demo in the separate Chrome window, whose profile folder is next to this program.
+  $c = Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains((Join-Path $here 'chrome profile')) -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1
+  if (-not $c) { throw 'The Chrome window for filming is closed. Tell Claude, and it will open it again.' }
+  [Demo]::OnlyPid = [uint32]$c.ProcessId
+  $script:win = [Demo]::Chrome(); if ($script:win -eq [IntPtr]::Zero) { throw 'The Chrome window for filming is minimized. Click it in the taskbar, then start this again.' }
+  [IO.File]::WriteAllText((Join-Path $here 'progress.txt'), '')
+  [Demo]::Speed = $Speed
+  $r = Play @($plan.scenes | Select-Object -Skip ($From - 1) -First ($To - $From + 1)) ([bool]$Practice)
+  if ($Auto) { Write-Host $r; if ($r -ne 'Finished.') { exit 1 } } else { [void][System.Windows.Forms.MessageBox]::Show("$r Tell Claude it's done.", 'INKLEIN demo') }
+  exit 0
+}
 if ($Auto) {
   $script:win = [Demo]::Chrome(); if ($script:win -eq [IntPtr]::Zero) { throw 'No Chrome window' }
   [Demo]::Speed = $Speed

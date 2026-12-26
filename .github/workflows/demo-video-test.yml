@@ -21,6 +21,11 @@ jobs:
           (Get-Item $chrome).VersionInfo.ProductVersion
           Start-Process $chrome "--force-prefers-no-reduced-motion --no-first-run --no-default-browser-check --start-maximized --user-data-dir=C:\cprof $url"
           Start-Sleep 8
+          $film = @()
+          if ($a -eq '13') {   # the filming start: a separate Chrome with its own profile folder, behind another Chrome window
+            Start-Process $chrome "--force-prefers-no-reduced-motion --no-first-run --no-default-browser-check --start-maximized --user-data-dir=`"$PWD\demo-video\chrome profile`" https://inklein.app/demo/?agreed&notips"; Start-Sleep 8
+            Start-Process $chrome "--user-data-dir=C:\cprof https://inklein.app/privacy.html"; Start-Sleep 4; $film = @('-Film')
+          }
           Start-Process powershell '-NoProfile -ExecutionPolicy Bypass -File demo-video\shots.ps1 C:\shots 420'
           if ($a -eq 'gui') {
             New-Item -ItemType Directory -Force C:\alone | Out-Null; Copy-Item 'demo-video\Start INKLEIN demo.cmd' C:\alone
@@ -33,10 +38,11 @@ jobs:
             foreach ($k in 17,18,83) { [K]::keybd_event($k,0,0,[UIntPtr]::Zero) }; Start-Sleep -Milliseconds 700; foreach ($k in 83,18,17) { [K]::keybd_event($k,0,2,[UIntPtr]::Zero) }
             Start-Sleep 5; Get-Content 'C:\My Files (1)\last run.txt'; exit 0
           }
-          powershell -NoProfile -STA -ExecutionPolicy Bypass -File demo-video\inklein-demo.ps1 -Auto -Practice -From $a -To $b
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File demo-video\inklein-demo.ps1 @film -Auto -Practice -From $a -To $b
           $code = $LASTEXITCODE
           Start-Sleep 2
           Copy-Item 'demo-video\last run.txt','demo-video\captions.srt' C:\shots -ErrorAction SilentlyContinue
+          Get-Content 'demo-video\progress.txt' -ErrorAction SilentlyContinue
           Get-Content 'demo-video\last run.txt' -ErrorAction SilentlyContinue
           exit $code
       - if: always()
