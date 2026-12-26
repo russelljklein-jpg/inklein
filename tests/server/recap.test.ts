@@ -88,7 +88,7 @@ describe('Sunday evening', () => {
     await sendRecaps(sql, { now: SUN + 36e5, fetch: f });
     expect(calls).toBe(1);
     const n = await q`select title, body, url from notifications where user_id = ${U} and kind = 'recap'`;
-    expect(n.map(x => ({ ...x }))).toEqual([{ title: 'This week ran hot 🔥', body: 'You finished 1 thing. Next week: low, 1 thing due.', url: '/recap/play' }]);
+    expect(n.map(x => ({ ...x }))).toEqual([{ title: 'A big week, wrapped', body: 'You finished 1 thing. Next week: low, 1 thing due.', url: '/recap/play' }]);
   });
   it('stays quiet when it is off, on other days, and when there is nothing to say', async () => {
     const got = async () => (await q`select 1 from notifications where user_id = ${U}`).length;
@@ -105,8 +105,8 @@ describe('Sunday evening', () => {
     delete process.env.RESEND_API_KEY; await again(); expect(to).toEqual([]);
     process.env.RESEND_API_KEY = 'k'; await again(); expect(to).toEqual([['week@x.edu']]); delete process.env.RESEND_API_KEY;
   });
-  it('says free, not low, for a week with nothing due', () => {
-    const w = { finished: 0, due: 0, heat: 0 as const, nextDue: 0, nextHeat: 0 as const };
-    expect(recapWords(w).body).toBe('Nothing due next week so far.'); expect(recapMail(w).html).toContain('Free'); 
+  it('says clear, not low, for a week with nothing due', () => {
+    const w = { days: [0, 0, 0, 0, 0, 0, 0], nextDays: [0, 0, 0, 0, 0, 0, 0], finished: 0, due: 0, heat: 0 as const, nextDue: 0, nextHeat: 0 as const };
+    expect(recapWords(w).body).toBe('Nothing due next week so far.'); expect(recapMail(w).html).toContain('Clear'); 
   });
 });

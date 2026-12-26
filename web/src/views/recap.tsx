@@ -1,6 +1,6 @@
 /**
  * The weekly recap: what's known to be coming up and what to do about it, beside a look back at a past week, month
- * or school year. A line on Today plays it as a story (views/weekfire) as each week turns; Insights links here any time.
+ * or school year. A line on Today plays it as a story (views/weekstory) as each week turns; Insights links here any time.
  */
 import { useEffect, useState } from 'preact/hooks';
 import { dayLabelOf } from '@core/schooldays';
@@ -20,7 +20,7 @@ import { href } from '../ui/router';
 import { openAssignment } from './assignment';
 import { Spread } from './planning';
 import { needLine } from './today';
-import { Flame, WeekFire } from './weekfire';
+import { MiniBars, WeekStory } from './weekstory';
 
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 /** Kinds of work that matter even when the class doesn't say how much each one counts. */
@@ -43,24 +43,24 @@ export function RecapLine() {
   const s = storyOf(t, profile.value?.prefs?.planning?.dailyBudget);
   const next = wd === 6 ? 'Next week' : 'This week';
   return (
-    <div class="recap-line fire-line">
-      <a href={href('/recap/play')}><Flame /><span class="grow"><b>Your week, burned</b><small>{s.due ? `${wd === 6 ? 'This' : 'Last'} week: ${HEAT[s.heat].toLowerCase()}. ` : ''}{next}: {s.nextDue ? `${HEAT[s.nextHeat].toLowerCase()}, ${s.nextDue} due` : 'nothing due yet'}</small></span><Icon name="chevron" /></a>
+    <div class="recap-line week-line">
+      <a href={href('/recap/play')}><MiniBars days={s.nextDays} /><span class="grow"><b>Your week</b><small>{s.due ? `${wd === 6 ? 'This' : 'Last'} week: ${HEAT[s.heat].toLowerCase()}. ` : ''}{next}: {s.nextDue ? `${HEAT[s.nextHeat].toLowerCase()}, ${s.nextDue} due` : 'nothing due yet'}</small></span><Icon name="chevron" /></a>
       <button class="iconbtn" aria-label="Hide until next week" onClick={() => updatePrefs({ recapSeen: key })}><Icon name="close" /></button>
     </div>
   );
 }
 
 export function RecapPage({ play }: { play: boolean }) {
-  const key = seenKey(today.value);
+  const key = seenKey(today.value), days = storyOf(today.value, null).nextDays;
   useEffect(() => { if (profile.value?.prefs?.recapSeen !== key) updatePrefs({ recapSeen: key }); }, [key]);
   return (
     <div class="recap-page">
-      <Hero page="insights" title="Weekly recap"><a class="btn recap-watch" href={href('/recap/play')}><Flame />Watch your week</a></Hero>
+      <Hero page="insights" title="Weekly recap"><a class="btn recap-watch" href={href('/recap/play')}><MiniBars days={days} />Watch your week</a></Hero>
       <div class="page stagger recap">
         <Ahead />
         <Back />
       </div>
-      {play && <WeekFire />}
+      {play && <WeekStory />}
     </div>
   );
 }

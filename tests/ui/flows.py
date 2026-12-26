@@ -981,10 +981,10 @@ async def main():
     async def recap():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       await pg.locator('.recap-line a[href$="/recap/play"]').click()
-      await expect(pg.locator('.wf-body')).to_contain_text('burned')
-      await pg.keyboard.press('ArrowRight'); await expect(pg.locator('.s-heat .wf-slam')).to_have_text(re.compile('^(Low|Mid|High)$'))
-      for _ in range(6): await pg.keyboard.press('ArrowRight')
-      await pg.locator('.s-end button', has_text='See the full recap').click(); await expect(pg.locator('.wf')).to_have_count(0)
+      await expect(pg.locator('.ws-body')).to_contain_text('week.')
+      await pg.keyboard.press('ArrowRight'); await expect(pg.locator('.s-heat .ws-slam')).to_have_text(re.compile('^(Low|Mid|High)$'))
+      for _ in range(9): await pg.keyboard.press('ArrowRight')
+      await pg.locator('.s-end button', has_text='week').click(); await expect(pg.locator('.ws')).to_have_count(0)
       await expect(pg.locator('.recap-ahead')).to_contain_text('things due')
       n = await pg.locator('.recap-ahead .help').count(); await pg.locator('.recap-ahead .more-row').click()
       assert await pg.locator('.recap-ahead .help').count() > n
@@ -995,7 +995,7 @@ async def main():
       await pg.locator('.recap-back .seg button', has_text='Year').click(); await expect(when).to_contain_text('This school year')
       await pg.locator('.rm:not(:disabled)').first.click(); await expect(pg.locator('.panel')).to_be_visible(); await pg.keyboard.press('Escape')
       await pg.evaluate("location.hash = '#/'"); await pg.wait_for_timeout(400)
-      await expect(pg.locator('.fire-line')).to_have_count(0)   # opened once: gone until next week
+      await expect(pg.locator('.week-line')).to_have_count(0)   # opened once: gone until next week
       await pg.evaluate("location.hash = '#/insights'"); await pg.locator('.recap-link').click(); await expect(pg.locator('.recap-back')).to_be_visible()
     await step('weekly recap: from Today, look back, then gone for the week', recap())
 

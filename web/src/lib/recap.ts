@@ -73,7 +73,7 @@ export function firstDay(): string | null {
   return days[0] ?? null;
 }
 
-// ---------- the week as a story (views/weekfire) ----------
+// ---------- the week as a story (views/weekstory) ----------
 
 export interface Story {
   over: Span; next: Span;
@@ -81,8 +81,12 @@ export interface Story {
   heat: Heat; due: number; minutes: number; nextHeat: Heat; nextDue: number; nextMinutes: number;
   /** This week's work against the usual week's (the four before it that had any). Null with fewer than two of those. */
   vsUsual: number | null;
-  /** The day with the most work due. */
-  fullest: { day: string; n: number } | null;
+  /** Monday to Sunday: minutes of work due, this week and next, and how much was finished each day. */
+  days: number[]; nextDays: number[]; doneDays: number[];
+  /** How much of this week's due work was done on time. */
+  onTime: number;
+  /** This week's minutes by class, the most first. */
+  classes: { id: string; minutes: number }[];
   recap: Recap;
   /** Weeks in a row, up to this one, with nothing left missing. */
   streak: number;
@@ -93,9 +97,10 @@ export function storyOf(day: string, budget: number[] | null | undefined): Story
   const dueIn = (s: Span) => all.filter(x => x.due >= s.from && x.due <= s.to), mins = (l: typeof all) => l.reduce((m, x) => m + (x.a.est_minutes ?? 30), 0);
   const over = week(w.over), next = week(w.next), mine = dueIn(over), coming = dueIn(next), minutes = mins(mine);
   const before = [1, 2, 3, 4].map(i => mins(dueIn(week(addDays(w.over, -7 * i))))).filter(m => m > 0);
-  const byDay = new Map<string, number>();
-  for (const x of mine) byDay.set(x.due, (byDay.get(x.due) ?? 0) + 1);
-  const top = [...byDay].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  const zone = tz.value, seven = (s: Span) => [0, 1, 2, 3, 4, 5, 6].map(i => addDays(s.from, i));
+  const byClass = new Map<string, number>();
+  for (const x of mine) if (x.a.course_id) byClass.set(x.a.course_id, (byClass.get(x.a.course_id) ?? 0) + (x.a.est_minutes ?? 30));
+  const done = liveAssignments.value.map(a => finishedDay(a, dueDayOf(a), zone));
   const gm = gradeByAssignment.value, start = firstDay();
   let streak = 0;
   for (let from = w.over; start && addDays(from, 6) >= start; from = addDays(from, -7)) {
@@ -107,7 +112,10 @@ export function storyOf(day: string, budget: number[] | null | undefined): Story
   return {
     over, next, minutes, due: mine.length, heat: heatOf(minutes, budget), nextDue: coming.length, nextMinutes: mins(coming), nextHeat: heatOf(mins(coming), budget),
     vsUsual: before.length >= 2 && minutes ? minutes / (before.reduce((a, b) => a + b, 0) / before.length) : null,
-    fullest: top && top[1] > 1 ? { day: top[0], n: top[1] } : null, recap: recapOf(over), streak,
+    days: seven(over).map(d => mins(mine.filter(x => x.due === d))), nextDays: seven(next).map(d => mins(coming.filter(x => x.due === d))),
+    doneDays: seven(over).map(d => done.filter(x => x === d).length),
+    onTime: mine.filter(x => !x.a.late && (finishedDay(x.a, x.due, zone) ?? '9999') <= x.due).length,
+    classes: [...byClass].map(([id, minutes]) => ({ id, minutes })).sort((a, b) => b.minutes - a.minutes), recap: recapOf(over), streak,
   };
 }
 /** The Monday a recap is "seen" for. Sunday's belongs to the week it leads into, so opening it then covers Monday too. */

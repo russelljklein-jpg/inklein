@@ -30,7 +30,8 @@ export async function weekFacts(sql: Sql, userId: string, now: number, tz: strin
   });
   const inWeek = (d: string | null, monday: string) => !!d && d >= monday && d <= addDays(monday, 6);
   const a = rows.filter(r => inWeek(r.due, over)), b = rows.filter(r => inWeek(r.due, next)), sum = (l: typeof rows) => l.reduce((m, r) => m + r.minutes, 0);
-  return { finished: rows.filter(r => inWeek(r.done, over)).length, due: a.length, heat: heatOf(sum(a), budget), nextDue: b.length, nextHeat: heatOf(sum(b), budget) };
+  const days = (l: typeof rows, monday: string) => [0, 1, 2, 3, 4, 5, 6].map(i => sum(l.filter(r => r.due === addDays(monday, i))));
+  return { days: days(a, over), nextDays: days(b, next), finished: rows.filter(r => inWeek(r.done, over)).length, due: a.length, heat: heatOf(sum(a), budget), nextDue: b.length, nextHeat: heatOf(sum(b), budget) };
 }
 
 export async function sendRecaps(sql: Sql, opts: { now?: number; fetch?: typeof fetch; until?: number } = {}): Promise<number> {

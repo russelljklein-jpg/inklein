@@ -1,0 +1,94 @@
+/* ===== The week as a story (views/weekstory.tsx). Black and maroon, whatever the look. ===== */
+.ws { --ease: cubic-bezier(.16, 1, .3, 1); --cap: #c4213f; position: fixed; inset: 0; z-index: 95; overflow: hidden; color: #fff; background: #000; outline: 0; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+/* Maroon rises over the screen on the slant of the wordmark's i, and falls away for the charts. */
+.ws-field { position: absolute; inset: -30vw 0 0; background: #9e1631; clip-path: polygon(0 calc(100% + 30vw), 100% 100%, 100% 100%, 0 calc(100% + 30vw)); transition: clip-path .95s var(--ease); }
+.ws.full .ws-field { clip-path: polygon(0 24vw, 100% 0, 100% 100%, 0 calc(100% + 30vw)); }
+.ws.s-open .ws-field { animation: ws-rise 1s var(--ease) backwards; }
+@keyframes ws-rise { from { clip-path: polygon(0 calc(100% + 30vw), 100% 100%, 100% 100%, 0 calc(100% + 30vw)); } }
+
+.ws-top { position: absolute; z-index: 3; top: 0; left: 0; right: 0; padding: calc(12px + env(safe-area-inset-top)) clamp(16px, 4vw, 48px) 0; }
+.ws-steps { display: flex; gap: 5px; }
+.ws-steps i { flex: 1; height: 3px; background: rgba(255, 255, 255, .28); overflow: hidden; }
+.ws-steps u { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; }
+.ws-steps .done u, .ws-steps .on:last-child u { transform: none; animation: none; }
+.ws-steps .on u { animation: ws-step linear both; }
+@keyframes ws-step { to { transform: scaleX(1); } }
+.ws.hold .ws-steps u { animation-play-state: paused; }
+.ws-tools { display: flex; align-items: center; margin: 10px -10px 0 0; }
+.ws-tools .ik-word { height: 22px; width: auto; --logo-cap: currentColor; transition: opacity .3s; }
+.s-end .ws-tools .ik-word { opacity: 0; }
+.ws .iconbtn { color: #fff; }
+.ws .flip-x { transform: scaleX(-1); }
+.ws-nav { position: absolute; z-index: 3; bottom: calc(6px + env(safe-area-inset-bottom)); left: clamp(6px, 3.2vw, 38px); right: clamp(6px, 3.2vw, 38px); display: flex; pointer-events: none; }
+.ws-nav .iconbtn { pointer-events: auto; width: 48px; height: 48px; }
+
+/* Words on top, chart under them. Side by side on a wide screen. */
+.ws-body { position: absolute; z-index: 2; left: clamp(20px, 7vw, 120px); right: clamp(20px, 7vw, 120px); top: calc(88px + env(safe-area-inset-top)); height: 40vh; height: 40dvh; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+.ws-slam { display: block; font: 800 clamp(76px, min(34vw, 18vh), 330px)/.86 "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: -.02em; text-transform: uppercase; transform-origin: 0 60%; animation: ws-slam .42s var(--ease) var(--at) both; }
+.ws-slam.mid { font-size: clamp(64px, min(26vw, 17vh), 230px); white-space: nowrap; }
+.ws-slam.words { font-size: clamp(38px, min(13vw, 7.2vh), 110px); line-height: .94; letter-spacing: -.01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@keyframes ws-slam { from { opacity: 0; transform: scale(1.7); filter: blur(10px); } 45% { opacity: 1; filter: none; } 70% { transform: scale(.985); } }
+.ws-up { animation: ws-up .6s var(--ease) var(--at) both; }
+@keyframes ws-up { from { opacity: 0; transform: translateY(20px); } }
+.ws-kick { font-size: clamp(17px, 2.5vh, 28px); font-weight: 650; margin-bottom: .35em; }
+.ws-line { margin-top: .6em; font-size: clamp(17px, 2.5vh, 28px); line-height: 1.3; }
+.ws-note { margin-top: .4em; font-size: clamp(14.5px, 2vh, 20px); line-height: 1.35; color: rgba(255, 255, 255, .78); }
+
+/* The bars: a slanted stem with a cut cap floating over it, in the proportions of the wordmark's i. */
+.ws-chart { position: absolute; z-index: 1; left: clamp(20px, 7vw, 120px); right: clamp(20px, 7vw, 120px); bottom: calc(58px + env(safe-area-inset-bottom)); height: 39vh; height: 39dvh; display: flex; align-items: stretch; }
+.ws-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding-right: clamp(6px, 1.1vw, 18px); transition: flex-grow .8s var(--ease), opacity .4s; }
+.ws-col.gone { flex-grow: 0; padding: 0; opacity: 0; }
+.ws-shaft { flex: 1; position: relative; container-type: inline-size; clip-path: inset(-60vh -60px 0 -2px); --w: min(100cqw, 92px); }
+.ws-bar { position: absolute; inset: 40px 0 0; transform: translateY(calc((1 - max(.02, var(--v))) * 100%)); transition: transform .95s var(--ease) calc(var(--i) * 45ms); }
+.ws-bar i { position: absolute; left: 0; width: var(--w); transition: background-color .5s; }
+/* The cap is part of the bar's height, so a bar twice as tall means twice as much. */
+.ws-bar .stem { inset: calc(var(--w) * .593) auto 0 0; background: #f4f2f1; clip-path: polygon(0 calc(var(--w) * .347), 100% 0, 100% 100%, 0 100%); }
+.ws-bar .cap { top: 0; height: calc(var(--w) * .7); background: var(--c, var(--cap)); clip-path: polygon(0 0, 100% 0, 100% 50.4%, 0 100%); }
+.ws-col.dim .stem { background: #57504f; }
+.ws-col.zero .stem { opacity: 0; }
+.ws-col.zero .cap { background: #3b3635; }
+.full .ws-bar .cap, .full .ws-bar .stem { background: #fff; }
+.ws-val { position: absolute; left: 0; bottom: calc(100% + 6px); white-space: nowrap; font: 800 clamp(17px, 2.7vh, 32px)/1 "Barlow Condensed", sans-serif; animation: ws-fade .4s .75s both; }
+.ws-val small { display: block; margin-top: 2px; font: 600 12.5px/1.1 var(--font); color: rgba(255, 255, 255, .8); }
+.ws-col.dim .ws-val { color: rgba(255, 255, 255, .8); }
+.ws-name { height: 38px; padding-top: 8px; font-size: 11.5px; letter-spacing: -.02em; line-height: 1.25; font-weight: 600; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; animation: ws-fade .4s .3s both; }
+.inside .ws-col { position: relative; }
+.inside .ws-name { position: absolute; left: 0; bottom: 12px; height: auto; width: min(100% - clamp(6px, 1.1vw, 18px), 92px); padding: 0; display: flex; align-items: center; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: clamp(14px, 2vh, 19px); color: #14090b; animation-delay: .6s; }
+.inside .dim .ws-name { color: #fff; }
+.ws-col.dim .ws-name { color: rgba(255, 255, 255, .72); font-weight: 500; }
+@keyframes ws-fade { from { opacity: 0; } }
+
+.s-end .ws-body { height: auto; top: 0; bottom: 0; }
+.ws-word .ik-word { width: min(74vw, 620px, 150vh); height: auto; --logo-cap: currentColor; display: block; }
+.ws-acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: clamp(30px, 5vh, 54px); }
+.ws-main { background: #fff; color: #14090b; border-color: #fff; }
+.ws-ghost { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .6); }
+
+@media (min-width: 900px), (orientation: landscape) and (max-height: 520px) {
+  .ws-body { right: 54%; top: 90px; bottom: 76px; height: auto; }
+  .ws-chart { left: 50%; top: 21%; height: auto; bottom: 84px; }
+  .ws-slam { font-size: clamp(60px, min(16vw, 34vh), 330px); }
+  .ws-slam.mid { font-size: clamp(56px, min(12vw, 30vh), 230px); }
+  .ws-slam.words { font-size: clamp(34px, min(6.6vw, 13vh), 120px); -webkit-line-clamp: 3; }
+  .ws-name { font-size: 14.5px; height: 44px; }
+  .s-end .ws-body { right: 7vw; }
+}
+@media (orientation: landscape) and (max-height: 520px) { .inside .ws-name { height: auto; width: 34px; font-size: 13px; } .ws-body { top: 62px; bottom: 44px; } .ws-chart { top: 64px; bottom: 44px; } .ws-bar { inset: 34px 0 0; } .ws-shaft { --w: min(100cqw, 34px); } .ws-name { height: 28px; font-size: 12px; -webkit-line-clamp: 1; } }
+@media (prefers-reduced-motion: reduce) { .ws, .ws *, .mini-bars * { animation: none !important; transition: none !important; } }
+
+/* Ways in: the line on Today and the button on the recap page. */
+.week-line { color: #fff; background: #000; border: 0; }
+.week-line a, .week-line .iconbtn, .week-line svg { color: #fff; }
+.week-line b { font: 800 24px/22px "Barlow Condensed", sans-serif; text-transform: uppercase; }
+.week-line small { color: rgba(255, 255, 255, .8); }
+html[data-mode="dark"] .week-line { background: #9e1631; }
+.mini-bars { flex: none; display: flex; gap: 2.5px; height: 32px; }
+.mini-bars i { position: relative; width: 5px; overflow: hidden; }
+.mini-bars u { position: absolute; inset: 0; background: currentColor; clip-path: polygon(0 1.7px, 100% 0, 100% 100%, 0 100%); transform: translateY(calc((1 - var(--v)) * 100%)); animation: mini-rise .9s cubic-bezier(.16, 1, .3, 1) calc(.2s + var(--i) * 50ms) backwards; }
+@keyframes mini-rise { from { transform: translateY(100%); } }
+.recap-watch { display: inline-flex; align-items: center; gap: 10px; margin-top: 10px; }
+.recap-watch .mini-bars { height: 16px; }
+.recap-watch .mini-bars i { width: 3px; }
+.recap-watch .mini-bars { gap: 1.5px; }
+.notif-note { margin-top: 14px; }
+.ws .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

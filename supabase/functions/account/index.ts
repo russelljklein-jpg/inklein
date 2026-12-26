@@ -30,7 +30,7 @@ serve('account', async (req, sql, path) => {
     await sql`insert into push_devices (user_id, endpoint, p256dh, auth) values (${user.id}, ${d.endpoint}, ${d.p256dh}, ${d.auth})
       on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`;
     await sql`delete from push_devices where user_id = ${user.id} and id not in (select id from push_devices where user_id = ${user.id} order by created_at desc limit 10)`;
-    const sent = await pushTo(sql, user.id, { title: 'Notifications are on 🔥', body: 'Your week arrives here every Sunday evening.', url: RECAP_URL, tag: 'recap' }, fetch, d.endpoint);
+    const sent = await pushTo(sql, user.id, { title: 'Notifications are on', body: 'Your week arrives here every Sunday evening.', url: RECAP_URL, tag: 'recap' }, fetch, d.endpoint);
     return json({ ok: true, sent });
   }
   if (path === '/alerts/off' && req.method === 'POST') {

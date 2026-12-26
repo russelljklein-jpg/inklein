@@ -32,12 +32,13 @@ export function finishedDay(a: Finishable, due: string | null, zone: string): st
   return a.source === 'classroom' && !a.late && due && at > due ? due : at;
 }
 
-export interface WeekFacts { finished: number; heat: Heat; due: number; nextHeat: Heat; nextDue: number }
+/** days: minutes of work due, Monday to Sunday. */
+export interface WeekFacts { finished: number; heat: Heat; due: number; days: number[]; nextHeat: Heat; nextDue: number; nextDays: number[] }
 
 const things = (n: number) => `${n} ${n === 1 ? 'thing' : 'things'}`;
 /** The notification's words. No class names, titles or grades: it shows on a locked screen. */
 export function recapWords(f: WeekFacts): { title: string; body: string } {
-  const title = f.due ? ['An easy burn this week', 'A steady burn this week', 'This week ran hot'][f.heat] : 'Your week, wrapped';
+  const title = f.due ? ['A light week, wrapped', 'A steady week, wrapped', 'A big week, wrapped'][f.heat] : 'Your week, wrapped';
   const did = f.finished ? `You finished ${things(f.finished)}. ` : '';
-  return { title: title + ' 🔥', body: did + (f.nextDue ? `Next week: ${HEAT[f.nextHeat].toLowerCase()}, ${things(f.nextDue)} due.` : 'Nothing due next week so far.') };
+  return { title, body: did + (f.nextDue ? `Next week: ${HEAT[f.nextHeat].toLowerCase()}, ${things(f.nextDue)} due.` : 'Nothing due next week so far.') };
 }
