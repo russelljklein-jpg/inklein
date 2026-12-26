@@ -7,7 +7,7 @@ vi.hoisted(() => {
   const el = () => ({ dataset: {}, style: { setProperty: none, removeProperty: none }, classList: { toggle: none, add: none, remove: none }, setAttribute: none, append: none, appendChild: none, remove: none });
   g.document ??= { addEventListener: none, documentElement: el(), head: el(), body: el(), createElement: el, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' };
 });
-import { bigOnes, curveAt, smooth } from '../../web/src/views/gradecharts';
+import { bigOnes, curveAt, letterBands, smooth } from '../../web/src/views/gradecharts';
 
 describe('the grade curve', () => {
   it('goes through every grade and never swings past the ones it joins', () => {
@@ -35,4 +35,12 @@ describe('which assignments count for a lot', () => {
   });
   it('picks none when everything counts the same, or when nothing is known', () => { expect(pick({ a: 1, b: 1, c: 1 })).toEqual([]); expect(pick({})).toEqual([]); });
   it('ignores work that is bigger than usual but still small', () => { expect(pick(Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['w' + i, i % 3 ? 10 : 20])))).toEqual([]); });
+});
+
+describe('the letter ranges behind a hill', () => {
+  const scale = [['A', 93], ['A-', 90], ['B+', 87], ['B', 83], ['B-', 80], ['C', 70], ['F', 0]].map(([letter, min]) => ({ letter: letter as string, min: min as number }));
+  const of = (lo: number, hi: number, tight: number) => letterBands(scale, lo, hi, tight).map(b => [b.letter, b.from, b.to]);
+  it('covers the row with no gaps', () => { expect(of(85, 96, 1)).toEqual([['A', 93, 96], ['A-', 90, 93], ['B+', 87, 90], ['B', 85, 87]]); });
+  it('uses whole letters when plus and minus would not fit', () => { expect(of(40, 101, 5)).toEqual([['A', 90, 101], ['B', 80, 90], ['C', 70, 80], ['F', 40, 70]]); });
+  it('leaves the scale it was given alone', () => { of(40, 101, 5); expect(scale[0]).toEqual({ letter: 'A', min: 93 }); });
 });

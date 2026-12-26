@@ -155,7 +155,7 @@ html[data-look="bold"] .bar-split { border-radius: var(--r-sm); }
   html[data-look="bold"] .ins-page .hero { padding-top: 18px; padding-bottom: 20px; }
   .ins { display: grid; grid-template-columns: minmax(0, 5fr) minmax(400px, 3fr); grid-template-rows: auto 1fr; column-gap: clamp(26px, 2.4vw, 44px); }
   .ins > * { min-width: 0; }
-  .ins > .ins-chart { grid-row: 1 / span 2; position: sticky; top: 64px; align-self: start; height: calc(100vh - 286px); min-height: 540px; max-height: 960px; }
+  .ins > .ins-chart { grid-row: 1 / span 2; position: sticky; top: 64px; align-self: start; min-height: clamp(540px, calc(100vh - 286px), 960px); }
   .ins > :not(.ins-chart) { grid-column: 2; }
   .ins .section-head { min-height: 50px; align-items: center; }
   .ins .helps { grid-template-columns: minmax(0, 1fr); }
@@ -730,6 +730,17 @@ html .big-grade .letter.two, html[data-look] .big-grade .letter.two { font-size:
 .gc-plot { position: relative; } .gc-ahead { fill: var(--c); opacity: .08; } .gc-next { fill: none; stroke: var(--c); stroke-width: 3px; stroke-linecap: round; stroke-dasharray: .1 8; }
 .gc-pull { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; font-size: 16px; font-weight: 800; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 2px 10px rgb(0 0 0 / .3); }
 .gc-pull:active { cursor: grabbing; } .gc-pull svg { width: 20px; height: 20px; } .gc-pull:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.gc-pull.hint { animation: gc-hint 1.5s ease-in-out infinite; } @keyframes gc-hint { 50% { transform: translateY(-5px); } } @media (prefers-reduced-motion: reduce) { .gc-pull.hint { animation: none; } }
+/* One hill per class. Rows share the card's height; the chosen goal goes under them all (order). */
+.gc-hills { display: flex; flex-direction: column; flex: 1 0 auto; } .gc-hill { position: relative; flex: 1 0 50px; height: 66px; } .gc-hill.small { height: 67px; flex-basis: 67px; }
+.gc-hill > svg { position: absolute; inset: 0; display: block; touch-action: pan-y; cursor: crosshair; } .gc-hill .gc-band text { font-size: 11px; }
+.gc-hill .gc-pull { width: 44px; height: 44px; background: none; box-shadow: none; font-size: 12px; } .gc-hill .gc-pull > span { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--c); box-shadow: 0 2px 8px rgb(0 0 0 / .3); } .gc-hill .gc-pull svg { width: 16px; height: 16px; }
+.gc-hname { position: absolute; left: -8px; top: 50%; translate: 0 -50%; width: 134px; min-height: 40px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: min(8px, var(--radius)); background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.gc-hname:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); } .gc-hname > span:last-child { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+.gc-hnow { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 100px; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 8px; pointer-events: none; } .gc-hnow b { font-size: 22px; font-weight: 800; line-height: 1.1; } .gc-hnow small { font-size: 12px; color: var(--ink-2); white-space: nowrap; text-align: right; } .gc-hnow .gc-move { grid-column: 1 / -1; font-size: 12px; }
+.gc-hill.small .gc-hname { top: 0; translate: none; width: 75%; min-height: 22px; } .gc-hill.small .gc-hname > span:last-child { -webkit-line-clamp: 1; } .gc-hill.small .gc-hnow { top: 1px; translate: none; width: auto; } .gc-hill.small .gc-hnow b { font-size: 15px; }
+.gc-dates { order: 1; display: flex; padding-top: 4px; font-size: 11px; color: var(--ink-3); } .gc-dates b { text-align: center; color: var(--ink); font-size: 12px; } .gc-hills > .gc-read { order: 2; min-height: 58px; } .gc-tip { --c: var(--ink-3); color: var(--ink-2); }
+.gc-sum { flex-wrap: wrap; } .gc-sum > .seg { align-self: center; }
 .gc-after { display: grid; justify-items: end; white-space: nowrap; }
 .gc-key { width: 22px; height: 3px; border-radius: 2px; background: currentColor; } .gc-key.past { opacity: .5; } .gc-key.none { height: 0; border-top: 2px dotted currentColor; border-radius: 0; background: none; }
 .gc-key.score { width: 14px; height: 4px; opacity: .6; }
