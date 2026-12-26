@@ -5,8 +5,11 @@
    A cue is (file, moment, gain): the moment is when, in seconds after the opening starts, the sound's own sync
    point (the instant it "hits", taken from SFX Kit's data) should land. */
 
+import { FINAL, HALL_DOORS, LAND, LOCKER_LATCH, LOCKER_OPEN, NB_COVER, NB_PAGES } from './introTimes';
+
 const SYNC: Record<string, number> = {
-  'impact-heavy-firm': .011, 'cinematic-drum-big': .011,
+  'impact-heavy-firm': .011, 'cinematic-drum-big': .011, 'mechanical-latch-heavy': .078, 'foley-paper-slide': .006, 'props-page-turn': 0,
+  'foley-paper-touch': .022, 'boom-hit-soft': .031, 'bass-rumble-short': .003, 'impact-medium-soft': .013, 'props-book-close': .052,
   'sting-airy-short': .148, 'sting-bold-short': .304, 'sting-bright-short': .139, 'sting-minimal-short': .1, 'sting-warm-short': .107,
 };
 
@@ -17,15 +20,31 @@ export type Cue = [file: string, at: number, gain: number];
 
 const range = (n: number, f: (k: number) => Cue): Cue[] => Array.from({ length: n }, (_, k) => f(k));
 
-/** The cues for the opening ("slam", or "slam:warm" to pick another ending). */
+/** Each opening's own sounds, before its ending chord. */
+const SCENES: Record<string, () => Cue[]> = {
+  // a heavy knock on each word, a big drum on "school." and "place."
+  slam: () => range(5, k => [k === 2 || k === 4 ? 'cinematic-drum-big' : 'impact-heavy-firm', .12 + k * .34, k === 2 || k === 4 ? .55 : .8] as Cue),
+  // the latch catching, then the door's swing landing open with a soft knock
+  locker: () => [['mechanical-latch-heavy', LOCKER_LATCH, .9], ['impact-medium-soft', LOCKER_OPEN + .95, .6]],
+  // a low rumble under the glide, the doors' latch, and a soft boom as they open on the light
+  hallway: () => [['bass-rumble-short', 0, .45], ['mechanical-latch-heavy', HALL_DOORS, .8], ['boom-hit-soft', HALL_DOORS + .2, .7]],
+  // the cover opening, a page turn for each page, and the last page falling flat
+  notebook: () => [['props-book-close', NB_COVER + .3, .55], ...NB_PAGES.map((t, k): Cue => ['props-page-turn', t, .75 - k * .05]), ['foley-paper-touch', NB_PAGES[NB_PAGES.length - 1] + .35, .5]],
+  // paper rustling as the notes peel, thickest in the middle of the wave
+  sticky: () => [
+    ...range(14, k => ['foley-paper-touch', .45 + k * .085, .7 - k * .03] as Cue),
+    ['foley-paper-slide', .5, .5], ['foley-paper-slide', .95, .45],
+  ],
+};
+
+/** The cues for an opening ("slam", or "slam:warm" to pick another ending): its own sounds, then the chord as the
+    headline lands on the page. */
 export function cues(kindAndSound: string): Cue[] {
-  const [, sound] = kindAndSound.split(':');
+  const [kind, sound] = kindAndSound.split(':');
   const end = ENDINGS[(sound in ENDINGS ? sound : 'bold') as keyof typeof ENDINGS];
-  // a heavy knock on each word, a big drum on "school." and "place.", then a drum and chord as it lands
-  return [
-    ...range(5, k => [k === 2 || k === 4 ? 'cinematic-drum-big' : 'impact-heavy-firm', .12 + k * .34, k === 2 || k === 4 ? .55 : .8] as Cue),
-    [end, 2.55, .8],
-  ];
+  const scene = SCENES[kind] ?? SCENES.slam;
+  const t = kind in LAND ? LAND[kind as keyof typeof LAND] : FINAL.slam;
+  return [...scene(), [end, t + .7, .8]];
 }
 
 /**
