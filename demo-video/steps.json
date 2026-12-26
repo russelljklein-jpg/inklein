@@ -763,6 +763,7 @@
      "name": "Course Expectations",
      "role": "link",
      "url": "docs\\.google\\.com",
+     "last": true,
      "timeout": 20,
      "you": "Open the course expectations document"
     },
@@ -819,6 +820,7 @@
      "name": "Homework Calendar",
      "role": "link",
      "url": "docs\\.google\\.com",
+     "last": true,
      "timeout": 20,
      "you": "Open the homework calendar"
     },
@@ -956,13 +958,15 @@
     },
     {
      "op": "scrollto",
-     "name": "Gradebook",
-     "role": "link"
+     "name": "^Gradebook",
+     "role": "link",
+     "last": true
     },
     {
      "op": "point",
-     "name": "Gradebook",
-     "role": "link"
+     "name": "^Gradebook",
+     "role": "link",
+     "last": true
     },
     {
      "op": "pause",
@@ -973,6 +977,7 @@
      "name": "Gradebook",
      "role": "link",
      "url": "docs\\.google\\.com",
+     "last": true,
      "timeout": 20,
      "you": "Open the gradebook"
     },
