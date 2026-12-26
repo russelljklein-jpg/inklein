@@ -331,7 +331,13 @@
      "name": "^Advanced$",
      "role": "any",
      "optional": true,
-     "timeout": 1,
+     "timeout": 6,
+     "unless": "signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 900,
      "only": "live"
     },
     {
@@ -339,7 +345,22 @@
      "name": "^Go to Inklein",
      "role": "any",
      "optional": true,
-     "timeout": 2,
+     "timeout": 8,
+     "unless": "signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
+     "only": "live"
+    },
+    {
+     "op": "pause",
+     "ms": 3500,
+     "only": "live"
+    },
+    {
+     "op": "click",
+     "name": "^Go to Inklein",
+     "role": "any",
+     "optional": true,
+     "timeout": 1.5,
+     "unless": "signing (back )?in to Inklein|Sign in to Inklein|wants (additional )?access|Select what .+ can access",
      "only": "live"
     },
     {
