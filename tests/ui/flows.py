@@ -8,6 +8,9 @@ results = []
 PAGE = None
 ONLY = [a.lower() for a in sys.argv[1:]]   # run just the steps whose names contain these words
 
+# Today's sections start closed. Most steps work on tasks inside them, so they start with everything but Completed opened.
+OPEN = "localStorage.getItem('inklein.shut') ?? localStorage.setItem('inklein.shut', JSON.stringify({ 'w:this': false, 'w:next': false, later: false, nodate: false }))"
+
 async def step(name, coro):
   if ONLY and not any(w in name.lower() for w in ONLY):
     coro.close(); return
@@ -23,6 +26,7 @@ async def main():
   async with async_playwright() as p:
     b = await p.chromium.launch()
     ctx = await b.new_context(viewport={'width': 1360, 'height': 900})
+    await ctx.add_init_script(OPEN)
     pg = await ctx.new_page()
     global PAGE; PAGE = pg
     errs = []
@@ -124,6 +128,33 @@ async def main():
       await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
       await expect(pg.locator('.toast', has_text='Moved to tomorrow')).to_be_visible()
     await step('drag a task to another day; its deadline stays', drag_to_day())
+
+    async def sections_closed():
+      for size in [{'width': 1360, 'height': 1000}, {'width': 900, 'height': 1500}]:   # beside today, and under it
+        c = await b.new_context(viewport=size); q = await c.new_page()
+        await q.goto(BASE + '#/'); await q.wait_for_selector('#splash', state='detached'); await q.wait_for_timeout(400)
+        heads = q.locator('.week-title'); n = await heads.count(); assert n >= 4, n
+        await expect(q.locator('.week-title[aria-expanded=false]')).to_have_count(n)
+        await expect(q.locator('.day.today .task').first).to_be_visible()
+        # Hold a task over a closed week and it opens, so it can be dropped on a day inside.
+        week = q.locator('.week[data-week="w:this"]'); src = q.locator('.day.today .task', has_text='Problem set 9')
+        hb = await src.locator('[data-handle]').bounding_box(); wb = await week.locator('.week-head').bounding_box()
+        await q.mouse.move(hb['x'] + 5, hb['y'] + 10); await q.mouse.down()
+        await q.mouse.move(wb['x'] + 60, wb['y'] + 12, steps=12)
+        await expect(week).not_to_have_class(re.compile('shut')); await q.wait_for_timeout(500)
+        db = await q.locator('[data-drop="2026-12-02"] .day-head').bounding_box()
+        await q.mouse.move(db['x'] + 60, db['y'] + 12, steps=8); await q.wait_for_timeout(150)
+        lb = await q.locator('.task.lifted').bounding_box(); assert lb['y'] < db['y'] + 12 < lb['y'] + lb['height'], (lb, db)   # still under the pointer
+        await q.mouse.up(); await q.wait_for_timeout(600)
+        await expect(q.locator('[data-drop="2026-12-02"] .task', has_text='Problem set 9')).to_be_visible()
+        await q.reload(); await q.wait_for_timeout(600)
+        await expect(week).to_have_class(re.compile('shut'))   # only the drag opened it
+        # One you open yourself stays open.
+        await week.locator('.week-title').click(); await expect(week.locator('.task').first).to_be_visible()
+        await q.reload(); await q.wait_for_timeout(600)
+        await expect(q.locator('.week-title[aria-expanded=true]')).to_have_count(1); await expect(week.locator('.task').first).to_be_visible()
+        await c.close()
+    await step('Today: every section below today starts closed, a drag opens a week, and one you open stays open', sections_closed())
 
     async def drag_reorder():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
@@ -948,6 +979,7 @@ async def main():
 
     async def phone():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      await m.add_init_script(OPEN)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
       row = mp.locator('.task', has_text='Problem set 9')
       await row.locator('.t-body').tap()
@@ -959,6 +991,7 @@ async def main():
 
     async def finger():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+      await m.add_init_script(OPEN)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(600)
       cdp = await m.new_cdp_session(mp)
       src = mp.locator('.task', has_text='Lab report')

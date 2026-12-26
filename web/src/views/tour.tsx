@@ -77,7 +77,7 @@ export const tourKey = (): TourKey | null => {
   if (top === 'dashboard' || top === 'recap') return top;
   return top === 'grades' && sub ? 'class' : page.value;
 };
-const findSel = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].find(n => n.offsetParent !== null || getComputedStyle(n).position === 'fixed') ?? null;
+const findSel = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].find(n => (n.offsetParent !== null && !n.closest('.shut > .collapse')) || getComputedStyle(n).position === 'fixed') ?? null;
 
 /** Show a page's tutorial: only the steps whose thing is on screen (a class with no grades yet has fewer). */
 export function startTour(key: TourKey | null = tourKey()) {
