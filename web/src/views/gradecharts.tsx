@@ -1,11 +1,14 @@
 /** Grades over time: a stepped line for each class. Drag across it to read any day and see which work changed a grade. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { now, tz } from '../data/store';
+import { assignments, now, tz } from '../data/store';
 import { courseColor, courseGrades, courseShort, courseTimeline, type GradePoint, today, visibleCourses } from '../lib/derive';
 import { dayLabel, localDate, monthDay, pct } from '../lib/format';
 import { DEFAULT_SCALE, fmt } from '@core/grades';
 import { gradeScale } from '../lib/gradescale';
 import { nudge, spreadTime, type Flat } from '../lib/spread';
+import { Icon } from '../ui/icons';
+import { href } from '../ui/router';
+import { openAssignment } from './assignment';
 
 const ms = (p: GradePoint) => +new Date(p.at);
 
@@ -20,6 +23,12 @@ type Series = ReturnType<typeof seriesOf>;
 
 /** How a grade's place on the chart was known, when it isn't the day it was given. */
 const placed = (p: GradePoint) => (p.how === 'due' ? ', by due date' : p.how === 'added' ? ', on the day it was added' : p.how === 'undated' && p.itemId !== 'undated' ? ', no date' : '');
+
+/** The work that moved a grade: opens it. A score with no assignment behind it opens its class instead. */
+function Hit({ h, classId }: { h: GradePoint; classId: string }) {
+  const body = <><span>{h.title}{h.change != null && Math.abs(h.change) >= 0.05 && <> <b class={h.change > 0 ? 'up' : 'down'}>{h.change > 0 ? '+' : '−'}{Math.abs(h.change).toFixed(1)}</b></>}{placed(h)}</span><Icon name="chevron" /></>;
+  return assignments.value.some(a => a.id === h.itemId) ? <button class="ro-hit" onClick={() => (openAssignment.value = h.itemId)}>{body}</button> : <a class="ro-hit" href={href(`/grades/${classId}`)}>{body}</a>;
+}
 
 export function GradesOverTime({ ids, since }: { ids: string[]; since: number | null }) {
   const [sel, setSel] = useState('all');
@@ -41,6 +50,8 @@ export function GradesOverTime({ ids, since }: { ids: string[]; since: number | 
 function Chart({ series, since }: { series: Series[]; since: number | null }) {
   const svg = useRef<SVGSVGElement>(null), box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
+  // A click holds the day, so the mouse can cross the chart to the list under it.
+  const held = useRef(false);
   // room: the height the page gives the chart; 0 when the chart sets its own.
   const [{ W, room }, setSize] = useState({ W: 800, room: 0 });
   useLayoutEffect(() => {
@@ -84,8 +95,9 @@ function Chart({ series, since }: { series: Series[]; since: number | null }) {
   return (
     <div class="card pad gchart">
       <div ref={box} class="chart-box" style={{ '--own': own + 'px' }}><svg ref={svg} class="chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="Grade over time. Use arrow keys to move between grades." aria-valuetext={`${dayLabel(curDay, today.value)}: ${rowsAt.map(r => `${courseShort(r.s.c)} ${pct(r.p?.percent ?? null)}${r.hits.map(h => `, ${h.title}`).join('')}`).join(', ')}`}
-        onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); pick(e.clientX); }}
-        onPointerMove={e => { if (e.buttons || e.pointerType === 'mouse') pick(e.clientX); }}
+        onPointerEnter={() => { held.current = false; }}
+        onPointerDown={e => { held.current = true; (e.currentTarget as Element).setPointerCapture(e.pointerId); pick(e.clientX); }}
+        onPointerMove={e => { if (e.buttons || (e.pointerType === 'mouse' && !held.current)) pick(e.clientX); }}
         onKeyDown={e => { if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } }}>
         {bend != null && <rect class="low" x={L} y={y(bend)} width={W - L - R} height={H - B - y(bend)} />}
         {ticks.map(k => <g key={k.v} class={'cut' + (k.major ? ' major' : '')}><line x1={L} x2={W - R} y1={k.y} y2={k.y} /><text x={L - 8} y={k.y + 4} text-anchor="end">{k.letter && <tspan class="cl">{k.letter}</tspan>} {fmt(k.v)}</text></g>)}
@@ -98,12 +110,12 @@ function Chart({ series, since }: { series: Series[]; since: number | null }) {
         {rowsAt.map(({ s, p, hits }, i) => p && <circle key={s.id} class="pt" cx={x(cur)} cy={y(p.percent!) + off[i]} r={hits.length ? 7 : 4} fill={courseColor(s.id)} />)}
       </svg></div>
       {lines.some(l => wait(l.flat)) && <p class="chart-key"><svg width="26" height="4" aria-hidden="true"><line class="wait" x1="0" x2="26" y1="2" y2="2" stroke="currentColor" /></svg>No grades yet</p>}
-      <div class={'readout' + (wide && series.length > 1 ? ' two' : '')} style={{ minHeight: 76 + (wide ? Math.ceil(series.length / 2) : series.length) * 29 }}>
+      <div class={'readout' + (wide && series.length > 1 ? ' two' : '')} style={{ minHeight: 100 + (wide ? Math.ceil(series.length / 2) : series.length) * 29 }}>
         <b>{dayLabel(curDay, today.value, { long: true })}</b>
         {rowsAt.filter(r => r.p).sort((a, b) => b.hits.length - a.hits.length).map(({ s, p, hits }) => (
           <div key={s.id} class={'ro' + (hits.length ? ' hit' : '')}>
             <span class="dot" style={{ '--c': courseColor(s.id) }} />
-            <span class="grow">{courseShort(s.c)}{hits.map(h => <small key={h.itemId}>{h.title}{h.change != null && Math.abs(h.change) >= 0.05 && <> <b class={h.change > 0 ? 'up' : 'down'}>{h.change > 0 ? '+' : '−'}{Math.abs(h.change).toFixed(1)}</b></>}{placed(h)}</small>)}</span>
+            <span class="grow">{courseShort(s.c)}{hits.map(h => <Hit key={h.itemId} h={h} classId={s.id} />)}</span>
             <b class="num">{p!.letter ?? ''} {pct(p!.percent)}</b>
           </div>
         ))}
