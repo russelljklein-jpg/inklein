@@ -21,6 +21,7 @@ import { doneStyle, finish } from '../lib/finish';
 import { capture, play } from '../lib/motion';
 import { buildPlan, dayLoad, daysLoad, naturalDay, rows, type Plan, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
+import { GuideLine } from './guides';
 import { Icon } from '../ui/icons';
 import { Panel, openMenu, useLongPress, type MenuItem } from '../ui/kit';
 import { href } from '../ui/router';
@@ -154,7 +155,7 @@ export function Today() {
       </Hero>
       <div class={'page' + (wide.value ? '' : ' narrow')} ref={root}>
         {banner}
-        <RecapLine />
+        <RecapLine /><GuideLine />
         <Filters />
         {missing}
         {wide.value

@@ -15,6 +15,7 @@ import { levelOf } from '@core/skills';
 import { Icon } from '../ui/icons';
 import { Modal, Seg } from '../ui/kit';
 import { go } from '../ui/router';
+import { GUIDES, GuideLink } from './guides';
 import { openAssignment } from './assignment';
 import { PeriodSelect } from './periodpick';
 
@@ -93,6 +94,7 @@ function Start({ courseId, go: to, toWork, onTool, onClose }: { courseId: string
     <p class="fix-also small">
       {c.link && <a class="link" href={c.link} target="_blank" rel="noopener">Open in Classroom</a>}
       <button class="link" onClick={() => { onClose(); go('/settings/classes'); }}>Rename, recolor or hide this class</button>
+      <GuideLink to={GUIDES.fix.path}>Not sure? Read the guide</GuideLink>
     </p>
   </>;
 }

@@ -960,9 +960,27 @@ async def main():
         await c.close()
     await step('page tutorials: one per page, first open only, replay, skip one, turn all off', page_tutorials())
 
+    async def guides():
+      c = await b.new_context(viewport={'width': 390, 'height': 844}); q = await c.new_page(); line = q.locator('.recap-line', has_text='Not sure how something works?')
+      # The line about guides waits for the tutorial and the recap's line, then goes for good once closed.
+      await q.goto(BASE.replace('&notips', '') + '#/'); await expect(q.locator('.tour-tip')).to_be_visible(timeout=5000); await expect(line).to_have_count(0)
+      while await q.locator('.tour-tip button', has_text='Next').count(): await q.locator('.tour-tip button.primary').click(); await q.wait_for_timeout(500)
+      await expect(q.locator('.tour-tip a')).to_have_attribute('href', '/help/plan-your-work')
+      await q.locator('.tour-tip button', has_text='Done').click()
+      if await q.locator('[aria-label="Hide until next week"]').count(): await expect(line).to_have_count(0); await q.locator('[aria-label="Hide until next week"]').click()
+      await expect(line).to_be_visible(); await line.locator('button').click(); await expect(line).to_have_count(0)
+      # The ? menu offers the open page's guide first, and search finds one.
+      await q.evaluate("location.hash = '/calendar'"); await q.wait_for_timeout(400)
+      await q.locator('.tour-skip').click(timeout=5000)
+      await q.locator('[aria-label="Help and tips"]').click()
+      await expect(q.locator('.menu a').first).to_have_attribute('href', '/help/calendar'); await q.keyboard.press('Escape')
+      await q.locator('[aria-label="Search"]').click(); await q.wait_for_timeout(300); await q.locator('.search-in input').fill('wrong grade')
+      await expect(q.locator('.result', has_text='Fix a grade')).to_be_visible(); await c.close()
+    await step('guides: a line on Today once, the page\'s own in the ? menu, and in search', guides())
+
     async def recap():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
-      await pg.locator('.recap-line a').click()
+      await pg.locator('.recap-line a[href$="/recap"]').click()
       await expect(pg.locator('.recap-ahead')).to_contain_text('things due')
       n = await pg.locator('.recap-ahead .help').count(); await pg.locator('.recap-ahead .more-row').click()
       assert await pg.locator('.recap-ahead .help').count() > n
@@ -973,7 +991,7 @@ async def main():
       await pg.locator('.recap-back .seg button', has_text='Year').click(); await expect(when).to_contain_text('This school year')
       await pg.locator('.rm:not(:disabled)').first.click(); await expect(pg.locator('.panel')).to_be_visible(); await pg.keyboard.press('Escape')
       await pg.evaluate("location.hash = '#/'"); await pg.wait_for_timeout(400)
-      await expect(pg.locator('.recap-line')).to_have_count(0)   # opened once: gone until next week
+      await expect(pg.locator('.recap-line', has_text='Your week ahead')).to_have_count(0)   # opened once: gone until next week
       await pg.evaluate("location.hash = '#/insights'"); await pg.locator('.recap-link').click(); await expect(pg.locator('.recap-back')).to_be_visible()
     await step('weekly recap: from Today, look back, then gone for the week', recap())
 
