@@ -38,6 +38,7 @@ a:hover > .avatar { transform: scale(1.06); }
 .hero-in { max-width: calc(1240px - 2 * var(--page-x)); width: 100%; margin: 0 auto; position: relative; }
 .hero-in.narrow { max-width: calc(860px - 2 * var(--page-x)); }
 .hero h1 { font: var(--display-weight) var(--t-3xl)/.95 var(--font-display); letter-spacing: var(--display-tracking); margin: 0; }
+html[data-look="bold"] .hero h1 { padding-bottom: .1em; }   /* room for a y, g or p above the line under it */
 .hero .sub { margin-top: 8px; font-size: var(--t-md); color: var(--ink-2); }
 .hero .summary { margin-top: 12px; font-size: var(--t-lg); line-height: 1.4; max-width: 34em; }
 .hero .summary .bad { color: var(--bad); font-weight: 650; }

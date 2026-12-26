@@ -47,6 +47,9 @@ export function mins(m: number | null | undefined): string {
 export function pct(x: number | null | undefined, dp = 1): string { return x == null ? '–' : `${Number(x.toFixed(dp))}%`; }
 export function num(x: number | null | undefined): string { return x == null ? '–' : String(Number(Number(x).toFixed(2))); }
 
+/** "America/New_York" as people write it: "New York (America)". */
+export const zoneName = (z: string) => { const [area, ...rest] = z.replace(/_/g, ' ').split('/'); return rest.length ? `${rest.reverse().join(', ')} (${area})` : area; };
+
 export const todayIn = (now: number, tz: string) => localDate(now, tz);
 export { addDays, daysBetween, localDate };
 

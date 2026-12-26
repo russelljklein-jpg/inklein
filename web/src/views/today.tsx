@@ -60,18 +60,19 @@ function passes(r: Row) {
 }
 
 // ---------- words ----------
+/** For after "due": "today 8 AM", "tomorrow", "Thu". On phones the "Due" is hidden and the first letter is raised in CSS. */
 export function dueShort(r: Row, t: string): string {
   const a = r.a;
   if (!r.due) return '';
   if (r.missing) return 'Missing';
-  const d = r.due, g = d === t ? 'Today' : d === addDays(t, 1) ? 'Tmrw' : d === addDays(t, -1) ? 'Yesterday' : d > t && d < addDays(t, 7) ? weekdayShort(d) : monthDay(d);
+  const d = r.due, g = d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : d === addDays(t, -1) ? 'yesterday' : d > t && d < addDays(t, 7) ? weekdayShort(d) : monthDay(d);
   return g + (a.due_at ? ' ' + clock(a.due_at, tz.value) : '');
 }
 function testFlag(r: Row, t: string): { text: string; soon: boolean } | null {
   if (r.a.status === 'done' || !r.due || (r.a.kind !== 'test' && r.a.kind !== 'quiz')) return null;
   const n = Math.round((Date.parse(r.due) - Date.parse(t)) / 864e5), what = r.a.kind === 'test' ? 'Test' : 'Quiz';
   if (n < 0) return null;
-  return { text: `${what} ${n === 0 ? 'today' : n === 1 ? 'tmrw' : n + 'd'}`, soon: n <= 2 };
+  return { text: `${what} ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n}d`}`, soon: n <= 2 };
 }
 const dayName = (d: string, t: string) => d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : weekdayLong(d);
 /** For the middle of a sentence: "today", "tomorrow", "Thursday", "Dec 14". */
@@ -391,7 +392,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
           {c ? <span class="t-cls cls-label">{courseShort(c)}</span> : <span class="t-cls none">Personal</span>}
           {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
             : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
-          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing || r.overdue ? '' : 'Due '}</span>{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span>}
+          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing || r.overdue ? '' : 'Due '}</span><span class="t-when">{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span></span>}
           {test && <span class={'t-flag' + (test.soon ? '' : ' soft')}>{test.text}</span>}
           {!done && a.due_time_source === 'unknown' && <span class="t-flag soft" title="The syllabus gives the date but no time. Open it to set the time or add class times.">Time?</span>}
           {done && a.completed_at && <span class="faint hide-sm">Done {doneWhen(a.completed_at, t)}</span>}
@@ -474,5 +475,5 @@ export function addMenu(e: MouseEvent) {
     { label: 'Task', icon: 'plus', run: () => (addOpen.value = {}) },
     { label: 'Note', icon: 'doc', run: () => newNote() },
     { label: 'Folder', icon: 'folder', run: () => (newFolder.value = { ids: [], course_id: null }) },
-  ], true);
+  ]);
 }

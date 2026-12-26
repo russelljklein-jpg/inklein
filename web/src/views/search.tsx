@@ -37,7 +37,7 @@ export function Search() {
     ...notes.value.filter(n => hit(n.title, textOf(n.body))).map(n => ({ key: 'n' + n.id, title: n.title || textOf(n.body).slice(0, 60) || 'Untitled note', sub: 'Note', color: courseColor(n.course_id), icon: 'doc', run: () => showNote(n.id) })),
     ...liveAssignments.value.filter(a => hit(a.title, courseShort(courseById.value.get(a.course_id ?? '')), a.kind))
       .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (dueDayOf(a) ?? 'z').localeCompare(dueDayOf(b) ?? 'z'))
-      .map(a => ({ key: a.id, title: a.title, sub: [courseShort(courseById.value.get(a.course_id ?? '')), dueDayOf(a) ? 'due ' + dayLabel(dueDayOf(a)!, t) : null, a.status === 'done' ? 'done' : null].filter(Boolean).join(', '), color: courseColor(a.course_id), icon: 'check', run: () => (openAssignment.value = a.id) })),
+      .map(a => ({ key: a.id, title: a.title, sub: [courseShort(courseById.value.get(a.course_id ?? '')), dueDayOf(a) ? 'due ' + dayLabel(dueDayOf(a)!, t).replace(/^(Today|Tomorrow|Yesterday)$/, w => w.toLowerCase()) : null, a.status === 'done' ? 'done' : null].filter(Boolean).join(', '), color: courseColor(a.course_id), icon: 'check', run: () => (openAssignment.value = a.id) })),
   ].slice(0, 30);
   // Guides go last, and still show when someone's own work fills the list.
   res.push(...Object.values(GUIDES).filter(g => q.trim().length > 2 && hit(g.title, g.words, 'guide help how to')).map(g => ({ key: g.path, title: g.title, sub: 'Guide', color: 'var(--ink-3)', icon: 'help', run: () => window.open(g.path, '_blank', 'noopener') })));
