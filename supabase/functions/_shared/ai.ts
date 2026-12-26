@@ -4,7 +4,7 @@
  * no student details are logged, and only the document itself is ever sent.
  *
  * Providers (each used only when its key is set as a Supabase secret):
- *   gemini     GEMINI_API_KEY      free tier; reads PDFs directly. The default and first choice.
+ *   gemini     GEMINI_API_KEY      its Cloud project must have billing on (paid terms: no training on the text); reads PDFs directly. The default and first choice.
  *   openai     OPENAI_API_KEY      gpt-4.1-mini by default (AI_OPENAI_MODEL). Text only here.
  *   anthropic  ANTHROPIC_API_KEY   claude-haiku-5-5 by default (AI_ANTHROPIC_MODEL). Reads PDFs.
  *   groq       GROQ_API_KEY        an open model on Groq (AI_GROQ_MODEL). Text only. Not used unless AI_PROVIDERS names it
