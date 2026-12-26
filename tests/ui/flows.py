@@ -66,11 +66,13 @@ async def main():
     async def done_styles():
       await pg.goto(BASE + '#/settings/look'); await pg.reload(); await pg.wait_for_timeout(500)
       await pg.locator('.fine > summary', has_text='Fine-tune').click()
-      chips = pg.locator('.dp-chips .chip'); n = await chips.count(); assert n == 7, n
+      chips = pg.locator('.dp-chips .chip'); n = await chips.count(); assert n == 14, n
       for i in range(n):   # each one plays on the sample and lands in its count
         await chips.nth(i).click()
         await expect(chips.nth(i)).to_have_attribute('aria-pressed', 'true')
         await expect(pg.locator('.dp-foot')).to_contain_text(f'{i + 1} done')
+      await pg.locator('.dp-chips .chip', has_text='Pelican').click()
+      await expect(pg.locator('.dp-foot')).to_contain_text(f'{n + 1} done')
       await pg.evaluate("location.hash = '#/'")   # sample data starts over on reload, so stay in the app
       row = DAY('2026-12-01').locator('.day-body > .task', has_text='Read Act III')
       await row.first.locator('.check').click()

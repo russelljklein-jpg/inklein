@@ -32,17 +32,22 @@ html[data-mode="dark"] { --flood: #2c8a55; --bird: #b8354d; --bird-2: #8a2032; }
 
 /* Everything else floods the card with color from the box. */
 .task[data-done]:not([data-done="pen"]) .t-ink { background-size: 0 1.5px; }
-.task[data-done]:not([data-done="pen"], [data-done="quiet"])::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--over, var(--flood)); pointer-events: none; animation: done-flood var(--over-t, .46s) cubic-bezier(.5, 0, .3, 1) .09s both; }
+.task[data-done]:not([data-done="pen"], [data-done="quiet"], [data-done="file"], [data-done="spark"])::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--over, var(--flood)); pointer-events: none; animation: done-flood var(--over-t, .46s) cubic-bezier(.5, 0, .3, 1) .09s both; }
 @keyframes done-flood { from { clip-path: circle(0 at 28px 26px); } to { clip-path: circle(150% at 28px 26px); } }
 .task[data-done="wash"] { --over: color-mix(in oklab, var(--good) 24%, var(--surface-solid, var(--surface))); --over-t: .6s; animation: done-lift .22s cubic-bezier(.4, 0, 1, 1) .64s forwards; }
 .task[data-done="wash"] .t-title { color: var(--ink); }
 @keyframes done-lift { to { opacity: 0; translate: 0 -8px; } }
 .task[data-done="pelican"] { --over: #8a2032; }
+.task[data-done="spark"] { animation: done-slide .22s cubic-bezier(.4, 0, 1, 1) .54s forwards; }
+@keyframes done-slide { to { opacity: 0; translate: 14px 0; } }
+.task[data-done="fold"] { transform-origin: 100% 50%; animation: done-fold .46s .55s forwards; }
+.task[data-done="fold"] > * { opacity: 0; transition: opacity .16s .48s; }
+@keyframes done-fold { from { scale: 1 1; animation-timing-function: cubic-bezier(.6, 0, .2, 1); } 54% { scale: 1 .05; animation-timing-function: cubic-bezier(.5, 0, .3, 1); } to { scale: 0 .05; } }
 /* On the deep colors the words turn white as the color passes. */
-.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-title, .t-meta, .t-meta *, .t-stats *, .hbtn) { color: #fff !important; transition: color .2s .16s; }
-.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) :is(.t-flag, .t-cls, .hbtn) { background: none; }
-.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) .handle { opacity: 0; transition: opacity .2s; }
-.task:is([data-done="drop"], [data-done="plane"], [data-done="dust"], [data-done="pelican"]) .t-hover { background: none; box-shadow: none; }
+.task[data-done]:not([data-done="pen"], [data-done="quiet"], [data-done="wash"], [data-done="file"], [data-done="spark"]) :is(.t-title, .t-meta, .t-meta *, .t-stats *, .hbtn) { color: #fff !important; transition: color .2s .16s; }
+.task[data-done]:not([data-done="pen"], [data-done="quiet"], [data-done="wash"], [data-done="file"], [data-done="spark"]) :is(.t-flag, .t-cls, .hbtn) { background: none; }
+.task[data-done]:not([data-done="pen"], [data-done="quiet"], [data-done="wash"], [data-done="file"], [data-done="spark"]) .handle { opacity: 0; transition: opacity .2s; }
+.task[data-done]:not([data-done="pen"], [data-done="quiet"], [data-done="wash"], [data-done="file"], [data-done="spark"]) .t-hover { background: none; box-shadow: none; }
 
 /* What carries a task off to the count. Positions are set in lib/finish. */
 .fly-layer { position: fixed; inset: 0; z-index: 75; overflow: hidden; pointer-events: none; contain: strict; }
@@ -51,6 +56,15 @@ html[data-mode="dark"] { --flood: #2c8a55; --bird: #b8354d; --bird-2: #8a2032; }
 .fly-drop svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 .fly-dot { width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--flood); }
 .fly-ring { width: 20px; height: 20px; margin: -10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--good); }
+.fly-coin { width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: #e3a92b; box-shadow: inset 0 0 0 4px #b97c10, inset 0 0 0 5.5px #f8d67a; display: grid; place-items: center; }
+.fly-coin svg { width: 22px; height: 22px; fill: none; stroke: #7a4d05; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.fly-glint { width: 3px; height: 11px; margin: -5.5px -1.5px; border-radius: 2px; background: #e3a92b; }
+.fly-flash { width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: #ffe9a8; }
+/* A copy of the card, already flooded. */
+.fly-funnel { width: 100%; height: 100%; } .fly-funnel > * { position: absolute; left: 0; top: 0; }
+.fly-strip { overflow: hidden; transform-origin: 0 0; }
+.task.fly-ghost { margin: 0; box-sizing: border-box; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.task.fly-ghost, .fly-ghost *, .task.fly-ghost::after { animation: none !important; transition: none !important; }
 .fly-plane > i { position: absolute; inset: 0; background: color-mix(in oklab, var(--flood) 74%, #fff); }
 .fly-plane > i:nth-child(2) { background: var(--flood); }
 .fly-plane > i:nth-child(3) { background: color-mix(in oklab, var(--flood) 62%, #000); }
