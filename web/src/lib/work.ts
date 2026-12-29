@@ -3,6 +3,7 @@
  * else the day before it's due (today if that's passed). Its deadline never changes and is always shown.
  * A day's workload is the time of the tasks sitting on it, so the list and the numbers always agree.
  */
+import { completed } from './completed';
 import { computed } from '@preact/signals';
 import { addDays, weekdayIndex, weekStart } from '@core/dates';
 import { itemWorth } from '@core/grades';
@@ -104,6 +105,6 @@ export function buildPlan(all: Row[], t: string): Plan {
     byDay,
     later: open.filter(r => r.day && r.day > nextEnd).sort((x, y) => (x.dueMs ?? 9e15) - (y.dueMs ?? 9e15)),
     noDate: open.filter(r => !r.day),
-    done: all.filter(r => r.a.status === 'done').sort((x, y) => (y.a.completed_at ?? '').localeCompare(x.a.completed_at ?? '')).slice(0, 30),
+    done: completed(all),
   };
 }

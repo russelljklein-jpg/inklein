@@ -331,13 +331,16 @@ function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
 function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[]; t: string }) {
   const isShut = !!shut.value[k];
   const total = list.reduce((m, r) => m + r.minutes, 0);
+  // Completed holds the whole year, so its rows are only made once it's opened (and stay, so closing still slides).
+  const opened = useRef(false);
+  if (!isShut) opened.current = true;
   return (
     <section class={'week' + (isShut ? ' shut' : '') + (k === 'done' ? ' done-list' : '')} data-flip={k}>
       <div class="week-head">
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{list.length}</span><Icon name="down" class="chev" /></button>
         {k !== 'done' && total > 0 && <span class="week-load">{mins(total)}</span>}
       </div>
-      <div class="collapse"><div class="day-body" style={{ paddingTop: 10 }}>{k === 'done' ? list.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />) : <Items list={list} t={t} />}</div></div>
+      <div class="collapse"><div class="day-body" style={{ paddingTop: 10 }}>{k === 'done' ? opened.current && list.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />) : <Items list={list} t={t} />}</div></div>
     </section>
   );
 }
