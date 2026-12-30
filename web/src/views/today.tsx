@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
 import { pctText } from '@core/priority';
 import { forget, remember, type Change } from '../data/undo';
-import { okAfterDue, planFor, setDone, setManyDone, syncNow, syncing, updateAssignment } from '../data/actions';
+import { okAfterDue, planFor, setDone, setManyDone, setPartDone, syncNow, syncing, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
 import { courseById, courseColor, courseGrades, courseShort, lastSync, skillInfo, syncProblem, today, visibleCourses } from '../lib/derive';
@@ -20,7 +20,8 @@ import { attachSortable } from '../lib/drag';
 import { openBeside } from '../lib/side';
 import { doneStyle, finish } from '../lib/finish';
 import { capture, play } from '../lib/motion';
-import { buildPlan, dayLoad, daysLoad, naturalDay, rows, type Plan, type Row } from '../lib/work';
+import { byDueDay } from '../lib/completed';
+import { buildPlan, dayLoad, daysLoad, naturalDay, workRows, type Plan, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
 import { GuideLine } from './guides';
 import { Icon } from '../ui/icons';
@@ -103,8 +104,8 @@ function group(list: Row[]): Item[] {
 // ---------- the page ----------
 export function Today() {
   const t = today.value;
-  const all = rows.value;
-  const plan = buildPlan(all.filter(r => r.a.status === 'done' || passes(r)), t);
+  const all = workRows.value;
+  const plan = buildPlan(all.filter(r => r.done || passes(r)), t);
   const root = useRef<HTMLDivElement>(null);
   const [spread, setSpread] = useState<string[] | null>(null);
 
@@ -118,13 +119,13 @@ export function Today() {
   }, [wide.value]);
   useEffect(() => attachSortable(root.current!, {
     check: (id, day) => {
-      const r = rows.value.find(x => x.a.id === id);
+      const r = workRows.value.find(x => x.key === id);
       if (r?.due && day > r.due) return `after it's due ${weekdayShort(r.due)}`;
       return null;
     },
     label: day => dayName(day, today.value),
     onDrop: ({ id, day, ids }) => {
-      const r = rows.value.find(x => x.a.id === id); if (!r) return;
+      const r = workRows.value.find(x => x.key === id); if (!r) return;
       const go = () => { capture(root.current); moveTo(r, day, ids.filter(x => !x.startsWith('f:'))); };
       if (r.due && day > r.due) okAfterDue([r.a], day).then(ok => ok && go()); else go();
     },
@@ -227,7 +228,7 @@ function MissingAll({ list }: { list: Row[] }) {
 }
 
 function Items({ list, t }: { list: Row[]; t: string }) {
-  return <>{group(list).map((it, i) => it.kind === 'task' ? <TaskRow key={it.r.a.id} r={it.r} t={t} i={i} /> : <FolderRow key={'f:' + it.f.id} f={it.f} parts={it.parts} t={t} i={i} />)}</>;
+  return <>{group(list).map((it, i) => it.kind === 'task' ? <TaskRow key={it.r.key} r={it.r} t={t} i={i} /> : <FolderRow key={'f:' + it.f.id} f={it.f} parts={it.parts} t={t} i={i} />)}</>;
 }
 
 function TodayBlock({ plan, t }: { plan: Plan; t: string }) {
@@ -261,7 +262,7 @@ function DoneToday({ done, t }: { done: Row[]; t: string }) {
       <button class="done-toggle" onClick={() => { capture(document.querySelector('.page')); toggleShut('done:today:open'); }} aria-expanded={open}>
         <span class="done-pip"><Icon name="check" /></span>{done.length} done today<Icon name="down" class="chev" />
       </button>
-      <div class="collapse"><div class="day-body">{done.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}</div></div>
+      <div class="collapse"><div class="day-body">{done.map((r, i) => <TaskRow key={r.key} r={r} t={t} i={i} />)}</div></div>
     </div>
   );
 }
@@ -283,9 +284,9 @@ function GetAhead({ plan, t }: { plan: Plan; t: string }) {
     <div class="get-ahead" data-flip="ahead">
       <h3>{plan.today.length ? 'Room to get ahead' : 'Get ahead'}</h3>
       <ul>{next.map(r => (
-        <li key={r.a.id} style={{ '--c': courseColor(r.a.course_id) }}>
+        <li key={r.key} style={{ '--c': courseColor(r.a.course_id) }}>
           <button class="ga-name" onClick={() => (openAssignment.value = r.a.id)}><b>{r.a.title}</b><small>{[r.a.course_id ? courseShort(courseById.value.get(r.a.course_id)) : 'Personal', `due ${when(r.due!, t)}`, mins(r.minutes)].join(', ')}</small></button>
-          <button class="btn small" onClick={() => { capture(document.querySelector('.page')); planFor(r.a, t); }}>Do it today</button>
+          <button class="btn small" onClick={() => { capture(document.querySelector('.page')); planFor(r.a, t, r.part?.k); }}>Do it today</button>
         </li>))}</ul>
     </div>
   );
@@ -341,8 +342,22 @@ function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{list.length}</span><Icon name="down" class="chev" /></button>
         {k !== 'done' && total > 0 && <span class="week-load">{mins(total)}</span>}
       </div>
-      <div class="collapse"><div class="day-body" style={{ paddingTop: 10 }}>{k === 'done' ? opened.current && list.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />) : <Items list={list} t={t} />}</div></div>
+      <div class="collapse"><div class="day-body" style={{ paddingTop: 10 }}>{k === 'done' ? opened.current && byDueDay(list).map(g => <DoneDay key={g.day ?? 'none'} day={g.day} list={g.rows} t={t} />) : <Items list={list} t={t} />}</div></div>
     </section>
+  );
+}
+
+/** The finished work that was due on one day. */
+function DoneDay({ day, list, t }: { day: string | null; list: Row[]; t: string }) {
+  return (
+    <div class="day">
+      <div class="day-head">
+        <span class="dinfo"><span class="dline" role="heading" aria-level={3}>
+          <span class="d1">{!day ? 'No due date' : day === addDays(t, -1) ? 'Yesterday' : dayName(day, t)}</span>{day && <span class="ddate">{monthDay(day)}</span>}
+        </span></span>
+      </div>
+      <div class="day-body">{list.map((r, i) => <TaskRow key={r.key} r={r} t={t} i={i} />)}</div>
+    </div>
   );
 }
 
@@ -363,26 +378,27 @@ function Stats({ r }: { r: Row }) {
 }
 
 export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
-  const a = r.a, done = a.status === 'done';
+  const a = r.a, done = r.done, part = r.part;
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   const [leaving, setLeaving] = useState(false);
   const going = useRef<Change | null>(null);
   const row = useRef<HTMLDivElement>(null), stay = useRef(() => {});
-  const lp = useLongPress(e => openMenu(e, assignmentMenu(a), true));
+  const lp = useLongPress(e => openMenu(e, assignmentMenu(a, part?.k), true));
   const test = testFlag(r, t);
   const shown = done || leaving;
-  const late = !done && !!a.planned_on && !!r.day && !!r.due && r.day > r.due && !r.overdue;
+  const late = !done && (!!part || !!a.planned_on) && !!r.day && !!r.due && r.day > r.due && !r.overdue;
   const sel = selected.value.has(a.id);
   const toggle = () => {
     const page = document.querySelector('.page');
-    if (done) { capture(page, a.id); setDone(a, false); return; }
+    const set = (on: boolean) => { capture(page, r.key); if (part) setPartDone(a, part.k, on); else setDone(a, on); };
+    if (done) { set(false); return; }
     // Tapped again before it left: it was a slip, so it stays.
     if (leaving) { forget(going.current); stay.current(); setLeaving(false); return; }
     setLeaving(true);
     haptic('success');
     // ⌘Z while it's still on its way out keeps it too, instead of taking back something older.
     going.current = remember(`Done: ${a.title}`, () => { stay.current(); setLeaving(false); });
-    stay.current = finish(row.current!, doneStyle(), () => { forget(going.current); capture(page, a.id); setDone(a, true); setLeaving(false); });
+    stay.current = finish(row.current!, doneStyle(), () => { forget(going.current); set(true); setLeaving(false); });
   };
   const click = (e: MouseEvent) => {
     if (selecting.value || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggleSelect(a.id); return; }
@@ -390,13 +406,14 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   };
   return (
     <div class={'task' + (shown ? ' done' : '') + (sel ? ' selected' : '') + (r.missing || r.overdue ? ' missing' : '') + (done ? ' no-handle' : '') + (leaving ? ' done-now' : '')}
-      ref={row} data-done={leaving ? doneStyle() : undefined} data-id={a.id} style={{ '--c': courseColor(a.course_id), '--i': Math.min(i, 14) }}
-      onContextMenu={e => openMenu(e, assignmentMenu(a))} {...lp}>
-      <button class="check" role="checkbox" aria-checked={shown} aria-label={`${shown ? 'Mark not done' : 'Mark done'}: ${a.title}`} onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="check" /></button>
+      ref={row} data-done={leaving ? doneStyle() : undefined} data-id={r.key} style={{ '--c': courseColor(a.course_id), '--i': Math.min(i, 14) }}
+      onContextMenu={e => openMenu(e, assignmentMenu(a, part?.k))} {...lp}>
+      <button class="check" role="checkbox" aria-checked={shown} aria-label={`${shown ? 'Mark not done' : 'Mark done'}: ${a.title}${part ? `, part ${part.n} of ${part.of}` : ''}`} onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="check" /></button>
       <button class="t-body" onClick={click} aria-label={`${a.title}. Edit`}>
         <span class="t-title"><span class="t-ink">{a.title}</span></span>
         <span class="t-meta">
           {c ? <span class="t-cls cls-label">{courseShort(c)}</span> : <span class="t-cls none">Personal</span>}
+          {part && <span class="t-flag soft" title="One of its smaller work times">Part {part.n} of {part.of}</span>}
           {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
             : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
           {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing || r.overdue ? '' : 'Due '}</span><span class="t-when">{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span></span>}
@@ -409,7 +426,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
       {!done && <span class="handle" data-handle role="button" aria-label={`Drag ${a.title} to another day`} title="Drag to move"><i /><i /><i /></span>}
       <span class={'t-hover' + (a.link ? ' has-link' : '')}>
         {a.link && <a class="hbtn" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { e.stopPropagation(); if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Classroom</a>}
-        <button class="hbtn" aria-label={`More for ${a.title}`} onClick={e => { e.stopPropagation(); openMenu(e, assignmentMenu(a)); }}><Icon name="more" /></button>
+        <button class="hbtn" aria-label={`More for ${a.title}`} onClick={e => { e.stopPropagation(); openMenu(e, assignmentMenu(a, part?.k)); }}><Icon name="more" /></button>
       </span>
     </div>
   );
@@ -425,10 +442,10 @@ function FolderRow({ f, parts, t, i }: { f: Folder; parts: Row[]; t: string; i: 
   const worth = parts.reduce((m, r) => m + (r.worth ?? 0), 0);
   const first = [...parts].sort((x, y) => (x.dueMs ?? 9e15) - (y.dueMs ?? 9e15))[0];
   const toggle = () => { const s = new Set(openFolders.value); if (s.has(key)) s.delete(key); else s.add(key); capture(document.querySelector('.page')); openFolders.value = s; };
-  const lp = useLongPress(e => openMenu(e, folderMenu(f, parts.map(p => p.a.id)), true));
+  const lp = useLongPress(e => openMenu(e, folderMenu(f, [...new Set(parts.map(p => p.a.id))]), true));
   return (
     <div class={'task folder' + (open ? ' open' : '')} data-id={'f:' + key} style={{ '--c': courseColor(c?.id ?? null), '--i': Math.min(i, 14) }}
-      onContextMenu={e => openMenu(e, folderMenu(f, parts.map(p => p.a.id)))} {...lp}>
+      onContextMenu={e => openMenu(e, folderMenu(f, [...new Set(parts.map(p => p.a.id))]))} {...lp}>
       <span class="f-ico" aria-hidden="true"><Icon name="folder" /><i>{parts.length}</i></span>
       <button class="t-body" onClick={toggle} aria-expanded={open}>
         <span class="t-title">{f.name}</span>
@@ -444,7 +461,7 @@ function FolderRow({ f, parts, t, i }: { f: Folder; parts: Row[]; t: string; i: 
         <span class="stat">{worth > 0 ? <><b>{pctText(worth)}</b><small>of grade</small></> : <b class="faint">–</b>}</span>
       </span>
       <Icon name="down" class="chev f-chev" />
-      <div class="f-parts"><div>{open && parts.map((r, k) => <TaskRow key={r.a.id} r={r} t={t} i={k} />)}</div></div>
+      <div class="f-parts"><div>{open && parts.map((r, k) => <TaskRow key={r.key} r={r} t={t} i={k} />)}</div></div>
     </div>
   );
 }
@@ -468,11 +485,17 @@ function moveTo(r: Row, day: string, ids: string[]) {
   const a = r.a, t = today.value;
   const planned = day === naturalDay(a, t) ? null : day;
   ids.forEach((id, k) => {
-    const x = assignments.value.find(y => y.id === id);
-    if (x && id !== a.id && x.plan_order !== k * 10) { put(assignments, { ...x, plan_order: k * 10 }); backend.update('assignments', { id }, { plan_order: k * 10 }).catch(() => {}); }
+    const x = assignments.value.find(y => y.id === id.split('#')[0]);
+    if (x && x.id !== a.id && x.plan_order !== k * 10) { put(assignments, { ...x, plan_order: k * 10 }); backend.update('assignments', { id: x.id }, { plan_order: k * 10 }).catch(() => {}); }
   });
-  if (planned === a.planned_on && a.plan_order === ids.indexOf(a.id) * 10) return;
-  updateAssignment(a.id, { planned_on: planned, plan_order: ids.indexOf(a.id) * 10 }, { undo: day === (r.day ?? '') ? 'Moved' : `Moved to ${when(day, t)}` });
+  const order = ids.indexOf(r.key) * 10, undo = day === (r.day ?? '') ? 'Moved' : `Moved to ${when(day, t)}`;
+  if (r.part) {
+    updateAssignment(a.id, { work_parts: a.work_parts!.map((p, k) => (k === r.part!.k ? { ...p, day } : p)), plan_order: order }, { undo });
+    backend.track('assignment.dragged');
+    return;
+  }
+  if (planned === a.planned_on && a.plan_order === order) return;
+  updateAssignment(a.id, { planned_on: planned, plan_order: order }, { undo });
   backend.track('assignment.dragged');
 }
 

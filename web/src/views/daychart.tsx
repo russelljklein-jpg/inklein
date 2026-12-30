@@ -47,7 +47,7 @@ export function DayChart({ days }: { days: DayBar[] }) {
     const up = (ev: PointerEvent) => {
       handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
       row.classList.remove('lifted'); row.style.transform = ''; document.body.classList.remove('dragging'); setOver(null);
-      if (moved && day && ev.type === 'pointerup') { setPick(on.d); planFor(r.a, day); }
+      if (moved && day && ev.type === 'pointerup') { setPick(on.d); planFor(r.a, day, r.part?.k); }
     };
     handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
   };
@@ -68,10 +68,10 @@ export function DayChart({ days }: { days: DayBar[] }) {
       {on.list.length ? (
         <ul class="hn-list dc-list">
           {list.map(r => (
-            <li key={r.a.id} style={{ '--c': courseColor(r.a.course_id) }}>
+            <li key={r.key} style={{ '--c': courseColor(r.a.course_id) }}>
               <span class="handle" onPointerDown={e => grab(e, r)} title="Drag onto another day" aria-hidden="true"><i /><i /><i /></span>
-              <button class="hn-name" onClick={() => (openAssignment.value = r.a.id)}>{r.a.title}<small>{[r.a.course_id ? courseShort(courseById.value.get(r.a.course_id)) : 'Personal', mins(r.minutes), r.due ? (r.due < t ? 'overdue' : `due ${dayLabel(r.due, t)}`) : ''].filter(Boolean).join(', ')}</small></button>
-              <button class="btn small" aria-label={`Move ${r.a.title}`} onClick={e => openMenu(e, dayMenu(r.a, on.d))}>Move</button>
+              <button class="hn-name" onClick={() => (openAssignment.value = r.a.id)}>{r.a.title}<small>{[r.a.course_id ? courseShort(courseById.value.get(r.a.course_id)) : 'Personal', r.part ? `part ${r.part.n} of ${r.part.of}` : '', mins(r.minutes), r.due ? (r.due < t ? 'overdue' : `due ${dayLabel(r.due, t)}`) : ''].filter(Boolean).join(', ')}</small></button>
+              <button class="btn small" aria-label={`Move ${r.a.title}`} onClick={e => openMenu(e, dayMenu(r.a, on.d, r.part?.k))}>Move</button>
             </li>
           ))}
           {on.list.length > list.length && <li class="dc-more"><button class="link plain" onClick={() => setAll(true)}>Show {on.list.length - list.length} more</button></li>}

@@ -12,7 +12,7 @@ import { assignments, events, periods, profile, sessions } from '../data/store';
 import { courseById, courseColor, courseShort, liveAssignments, today } from '../lib/derive';
 import { addDays, dayLabel, mins, monthDay, weekdayLong } from '../lib/format';
 import { aheadSpan, firstDay, recapOf, seenKey, spanOf, storyOf, type Kind, type Move } from '../lib/recap';
-import { dayLoad, rows, type Row } from '../lib/work';
+import { dayLoad, rows, workRows, type Row } from '../lib/work';
 import { Hero } from '../ui/bits';
 import { Icon } from '../ui/icons';
 import { Panel, Seg } from '../ui/kit';
@@ -121,7 +121,7 @@ function Pointers({ t, to, due }: { t: string; to: string; due: Row[] }) {
   if (bare) out.push({ key: 's', icon: 'clock', text: `No study time set for ${bare.a.title}.`, act: { label: 'Open it', run: () => (openAssignment.value = bare.a.id) } });
   const miss = rows.value.filter(r => r.a.status !== 'done' && (r.missing || r.overdue)).length;
   if (miss) out.push({ key: 'm', icon: 'alert', text: `${plural(miss, 'thing')} from before ${miss === 1 ? 'is' : 'are'} still missing.`, act: { label: 'See the list', to: '/' } });
-  const loads = days.map(d => ({ d, l: dayLoad(rows.value.filter(r => r.a.status !== 'done' && r.day === d), d) })), full = [...loads].sort((a, b) => b.l.minutes - a.l.minutes)[0];
+  const loads = days.map(d => ({ d, l: dayLoad(workRows.value.filter(r => !r.done && r.day === d), d) })), full = [...loads].sort((a, b) => b.l.minutes - a.l.minutes)[0];
   if (full.l.level >= 3) out.push({ key: 'f', icon: 'spread', text: `Your fullest day is ${dayLabel(full.d, t, { long: true }).replace(/^To/, 'to')}, about ${mins(full.l.minutes)}.`, act: { label: 'Spread it out', run: () => setSpread(true) } });
   const off = new Map(events.value.filter(e => e.all_day && e.starts_on && e.title && !dayLabelOf(e.title) && DAY_OFF.test(e.title) && e.starts_on <= to && (e.ends_on ?? e.starts_on) >= t).map(e => [e.title!, e]));
   for (const e of [...off.values()].slice(0, 1)) out.push({ key: 'o', icon: 'calendar', text: `On your calendar: ${e.title}${e.starts_on! >= t ? `, ${dayLabel(e.starts_on!, t)}` : ''}.` });

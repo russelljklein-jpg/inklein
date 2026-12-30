@@ -62,6 +62,36 @@ async def main():
       await expect(pg.locator('.toast', has_text='Nothing to undo')).to_be_visible()
     await step('undo with the keyboard', undo_keys())
 
+    async def classroom_resize():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
+      await pg.evaluate("localStorage.removeItem('ik.win.classroom')")
+      async def show(q):
+        await q.locator('.task a[title="Instructions and files, inside Inklein"]').first.evaluate('n => n.click()')
+        await q.wait_for_selector('.cwin'); await q.wait_for_timeout(400)
+        return await q.locator('.cwin').bounding_box()
+      async def drag(q, x, y, dx, dy):
+        await q.mouse.move(x, y); await q.mouse.down(); await q.mouse.move(x + dx, y + dy, steps=6); await q.mouse.up(); await q.wait_for_timeout(100)
+        return await q.locator('.cwin').bounding_box()
+      near = lambda a, b: abs(a - b) < 2
+      s = await show(pg)
+      t = await drag(pg, s['x'] + 2, s['y'] + 300, -120, 0)
+      assert near(t['width'], s['width'] + 120) and near(t['x'] + t['width'], s['x'] + s['width']), ('left edge', s, t)
+      u = await drag(pg, t['x'] + t['width'] - 2, t['y'] + 300, 90, 0)
+      assert near(u['width'], t['width'] + 90) and near(u['x'], t['x']), ('right edge', t, u)
+      v = await drag(pg, u['x'] + u['width'] - 9, u['y'] + u['height'] - 9, -150, -140)
+      assert near(v['width'], u['width'] - 150) and near(v['height'], u['height'] - 140), ('corner', u, v)
+      await pg.screenshot(path='/tmp/classroom-window.png')
+      await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
+      w = await show(pg)
+      assert near(w['width'], v['width']) and near(w['height'], v['height']), ('remembered', v, w)
+      m = await b.new_context(viewport={'width': 390, 'height': 844}); await m.add_init_script(OPEN)
+      q = await m.new_page(); await q.goto(BASE + '#/'); await q.wait_for_selector('#splash', state='detached')
+      s = await show(q); t = await drag(q, 60, s['y'] + 20, 0, 250)
+      assert near(t['height'], s['height'] - 250), ('phone sheet', s, t)
+      await q.screenshot(path='/tmp/classroom-phone.png')
+      await m.close()
+    await step('resize the Classroom window', classroom_resize())
+
     async def missing_all():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       await expect(pg.locator('.miss-all')).to_have_count(0)   # one or two missing: no button
@@ -264,6 +294,24 @@ async def main():
       await panel.locator('button[aria-label=Close]').click()
     await step('tap a task to edit it: time, grade share, locked deadline, importance', detail_locked_due())
 
+    async def opens_to_instructions():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(400)
+      await pg.locator('.task', has_text='Lab report: osmosis').locator('.t-body').click()
+      panel = pg.locator('.panel')
+      await expect(panel.locator('.cw-text')).to_contain_text('potato-core osmosis lab')
+      await expect(panel.locator('.cw-mat')).to_have_count(3)
+      await expect(panel.locator('h3', has_text='Plan')).to_have_count(0)
+      await panel.get_by_role('button', name='Edit').click()
+      await expect(panel.locator('h3', has_text='Plan')).to_be_visible()
+      await panel.get_by_role('button', name='Back to instructions').click()
+      await expect(panel.locator('.cw-text')).to_be_visible()
+      await panel.get_by_role('button', name='Edit').click()
+      await panel.locator('button[aria-label=Close]').click()
+      await pg.locator('.task', has_text='Lab report: osmosis').locator('.t-body').click()   # instructions first again
+      await expect(panel.locator('.cw-text')).to_be_visible()
+      await panel.locator('button[aria-label=Close]').click()
+    await step('an assignment opens to its instructions, with Edit there', opens_to_instructions())
+
     async def grade_entry():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(300)
       await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(1200)
@@ -368,6 +416,34 @@ async def main():
       await pg.locator('.move button', has_text='Move it').first.click(); await pg.wait_for_timeout(300)
       await expect(pg.locator('.toast', has_text='Planned for').first).to_be_visible()
     await step('spread out my work: preview on the calendar, then move', balance())
+
+    async def split_work():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      rows = pg.locator('.task', has_text='Essay draft: symbolism'); await expect(rows).to_have_count(1)
+      await rows.locator('.t-body').click()
+      await pg.locator('.split-btn').click()
+      box = pg.locator('.modal'); await expect(box.locator('.split-list li')).to_have_count(3)   # 150 minutes, about 45 each
+      await box.locator('.seg button', has_text='2').click(); await expect(box.locator('.split-list li')).to_have_count(2)
+      await box.locator('.btn.primary').click()
+      await expect(pg.locator('.part-list li')).to_have_count(2)
+      await pg.keyboard.press('Escape')
+      await expect(rows).to_have_count(2)
+      days = await rows.evaluate_all("l => l.map(x => x.closest('[data-drop]').dataset.drop)"); assert len(set(days)) == 2 and max(days) < '2026-12-05', days
+      # Drag one part to another day: only that part moves.
+      box2 = await rows.last.locator('[data-handle]').bounding_box(); to = '2026-12-04' if max(days) != '2026-12-04' else '2026-12-03'
+      await rows.last.locator('[data-handle]').scroll_into_view_if_needed(); box2 = await rows.last.locator('[data-handle]').bounding_box(); tgt = await DAY(to).locator('.day-head').bounding_box()
+      await pg.mouse.move(box2['x'] + 8, box2['y'] + 8); await pg.mouse.down(); await pg.mouse.move(tgt['x'] + 100, tgt['y'] + 20, steps=12); await pg.wait_for_timeout(100); await pg.mouse.up(); await pg.wait_for_timeout(500)
+      await expect(DAY(to).locator('.task', has_text='Essay draft: symbolism')).to_have_count(1)
+      await expect(rows).to_have_count(2)
+      # One part done leaves the other; the last one finishes the assignment, and undo brings that part back.
+      await rows.first.locator('.check').click(); await expect(pg.locator('.toast', has_text='Part 1 of 2 done')).to_be_visible()
+      await expect(pg.locator('.task:not(.done)', has_text='Essay draft: symbolism')).to_have_count(1)
+      await pg.locator('.task:not(.done)', has_text='Essay draft: symbolism').locator('.check').click()
+      await expect(pg.locator('.task:not(.done)', has_text='Essay draft: symbolism')).to_have_count(0)
+      last = pg.locator('.toast', has_text=re.compile('^Done')); await expect(last).to_be_visible()
+      await last.locator('button', has_text='Undo').click()
+      open_ = pg.locator('.task:not(.done)', has_text='Essay draft: symbolism'); await expect(open_).to_have_count(1); await expect(open_).to_contain_text('Part 2 of 2')
+    await step('split a long assignment: parts on their own days, each checked off', split_work())
 
     async def add_assignment():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)

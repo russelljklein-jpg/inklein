@@ -5,7 +5,9 @@ import { now, sessions, tz } from '../data/store';
 import type { Assignment } from '../data/types';
 import { courseGrades, dueDayOf, itemsInPeriod, outOfFor, simulateGrade, today } from '../lib/derive';
 import { addDays, clock, dayLabel, localDate, mins, pct } from '../lib/format';
-import { dayLoad, rows } from '../lib/work';
+import { dayLoad, workRows } from '../lib/work';
+import { LONG, minutesLeft } from '../lib/parts';
+import { splitOpen } from './split';
 import { Icon } from '../ui/icons';
 import { openMenu, type MenuItem } from '../ui/kit';
 import { href } from '../ui/router';
@@ -15,15 +17,16 @@ import { studyTimes } from './planning';
 const num = (n: number) => String(Math.round(n * 100) / 100);
 
 /** The days a task could be worked on, up to its deadline, each with how full it already is. Picking one plans it there. */
-export function dayMenu(a: Assignment, from?: string): MenuItem[] {
+export function dayMenu(a: Assignment, from?: string, part?: number): MenuItem[] {
   const t = today.value, due = dueDayOf(a), last = due && due > t ? due : addDays(t, 6);
-  const open = rows.value.filter(r => r.a.status !== 'done');
+  const open = workRows.value.filter(r => !r.done);
   const out: MenuItem[] = [{ heading: true, label: 'Work on it' }];
   for (let d = t; d <= last && out.length < 11; d = addDays(d, 1)) {
     if (d === from) continue;
-    const l = dayLoad(open.filter(r => r.day === d && r.a.id !== a.id), d);
-    out.push({ label: `${dayLabel(d, t)} (${l.minutes ? `${l.label.toLowerCase()}, ${mins(l.minutes)}` : 'free'})`, icon: 'calendar', on: a.planned_on === d, run: () => planFor(a, d) });
+    const l = dayLoad(open.filter(r => r.day === d && (r.a.id !== a.id || (part != null && r.part?.k !== part))), d);
+    out.push({ label: `${dayLabel(d, t)} (${l.minutes ? `${l.label.toLowerCase()}, ${mins(l.minutes)}` : 'free'})`, icon: 'calendar', on: !a.work_parts && a.planned_on === d, run: () => planFor(a, d, part) });
   }
+  if (!a.work_parts && minutesLeft(a) >= LONG) out.push({ sep: true, label: '' }, { label: 'Split it up…', icon: 'split', run: () => (splitOpen.value = a.id) });
   return out;
 }
 

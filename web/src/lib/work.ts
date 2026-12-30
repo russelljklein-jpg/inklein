@@ -13,9 +13,16 @@ import { now, profile, tz } from '../data/store';
 import type { Assignment } from '../data/types';
 import { courseGrades, dueDayOf, dueMsOf, gradeByAssignment, isOverdue, liveAssignments, today } from './derive';
 import { localDate } from './format';
+import { minutesLeft, nextPart, partNumber, partsOf } from './parts';
 
 export interface Row {
   a: Assignment;
+  /** Its own name in a list: the assignment's id, with the part's place after it when it's one part of split work. */
+  key: string;
+  /** One smaller work time of split work: its place in work_parts, which one it is, and of how many. */
+  part?: { k: number; n: number; of: number };
+  /** Finished: the assignment, or just this part of it. */
+  done: boolean;
   /** The day it sits on in the list. Null: no due date and not planned. */
   day: string | null;
   due: string | null;
@@ -38,10 +45,11 @@ export function naturalDay(a: Assignment, t: string): string | null {
   return before < t ? t : before;
 }
 export function dayOf(a: Assignment, t: string): string | null {
-  if (a.planned_on) return a.planned_on < t ? t : a.planned_on;
+  const parts = partsOf(a), on = parts ? parts[nextPart(parts)].day : a.planned_on;
+  if (on) return on < t ? t : on;
   return naturalDay(a, t);
 }
-export const minutesOf = (a: Assignment) => a.est_minutes ?? 30;
+export const minutesOf = minutesLeft;
 
 /** Share of the class grade each assignment is worth, from the class's grading policy. */
 export const worthById = computed(() => {
@@ -59,12 +67,19 @@ export const rows = computed<Row[]>(() => {
     const day = a.status === 'done' ? (a.completed_at ? localDate(a.completed_at, z) : null) : dayOf(a, t);
     const nat = naturalDay(a, t);
     return {
-      a, day, due: dueDayOf(a), dueMs: dueMsOf(a), missing, overdue, minutes: minutesOf(a), worth,
-      moved: a.status !== 'done' && !!a.planned_on && a.planned_on >= t && a.planned_on !== nat,
+      a, key: a.id, done: a.status === 'done', day, due: dueDayOf(a), dueMs: dueMsOf(a), missing, overdue, minutes: minutesOf(a), worth,
+      moved: a.status !== 'done' && !partsOf(a) && !!a.planned_on && a.planned_on >= t && a.planned_on !== nat,
       prio: priority({ dueMs: dueMsOf(a), overdue, missing, kind: a.kind, importance: a.importance, worth, minutes: a.est_minutes }, n, z),
     };
   });
 });
+
+/** The same list with split work as its parts, each on its own day: for lists of days and how full they are. Once it's late, it's one thing again. */
+export const workRows = computed<Row[]>(() => rows.value.flatMap(r => {
+  const parts = partsOf(r.a), t = today.value;
+  if (!parts || r.overdue || r.missing) return [r];
+  return parts.map((p, k): Row => ({ ...r, key: `${r.a.id}#${k}`, part: { k, n: partNumber(parts, k), of: parts.length }, done: !!p.done_on, day: p.done_on ?? (p.day < t ? t : p.day), minutes: p.minutes }));
+}));
 
 /** Your order first (from dragging), then most important, then soonest due. */
 export function sortRows(list: Row[]): Row[] {
@@ -91,7 +106,7 @@ export interface Plan {
 }
 
 export function buildPlan(all: Row[], t: string): Plan {
-  const open = all.filter(r => r.a.status !== 'done');
+  const open = all.filter(r => !r.done);
   const end = addDays(weekStart(t), 6), nextEnd = addDays(end, 7);
   const byDay = new Map<string, Row[]>();
   for (const r of open) if (r.day && r.day <= nextEnd) { if (!byDay.has(r.day)) byDay.set(r.day, []); byDay.get(r.day)!.push(r); }
@@ -99,7 +114,7 @@ export function buildPlan(all: Row[], t: string): Plan {
   const days = (from: string, to: string) => { const out: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; };
   return {
     today: byDay.get(t) ?? [],
-    doneToday: all.filter(r => r.a.status === 'done' && r.day === t),
+    doneToday: all.filter(r => r.done && r.day === t),
     thisWeek: t < end ? days(addDays(t, 1), end) : [],
     nextWeek: days(addDays(end, 1), nextEnd),
     byDay,
