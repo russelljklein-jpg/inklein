@@ -1,6 +1,6 @@
 /**
- * A small window that floats over the page: drag it by its top bar, resize it from either bottom corner, and it
- * remembers where you left it. On phones it becomes a sheet from the bottom. Used by Notes and the Classroom viewer.
+ * A small window that floats over the page: drag it by its top bar, resize it from any edge or corner, and it
+ * remembers where you left it. On phones it becomes a sheet from the bottom; drag its top to make it taller or shorter. Used by Notes and the Classroom viewer.
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -9,6 +9,25 @@ import { Icon } from './icons';
 type Box = { x: number; y: number; w: number; h: number };
 const phone = () => matchMedia('(max-width: 640px)').matches;
 const MIN_W = 300, MIN_H = 260;
+/** The edges and corners that resize it, named by the sides they move. */
+const GRIPS = ['t', 'b', 'l', 'r', 'tl', 'tr', 'bl', 'br'];
+/** The box after dragging those sides by (dx, dy). The opposite sides stay where they are. */
+function stretch(s: Box, sides: string, dx: number, dy: number): Box {
+  const R = s.x + s.w, B = s.y + s.h, b = { ...s };
+  const mid = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(v, hi));
+  if (sides.includes('l')) { b.x = mid(8, s.x + dx, R - MIN_W); b.w = R - b.x; }
+  if (sides.includes('r')) b.w = mid(MIN_W, s.w + dx, innerWidth - 8 - s.x);
+  if (sides.includes('t')) { b.y = mid(8, s.y + dy, B - MIN_H); b.h = B - b.y; }
+  if (sides.includes('b')) b.h = mid(MIN_H, s.h + dy, innerHeight - 8 - s.y);
+  return b;
+}
+/** How tall the phone sheet is, as a percent of the screen. */
+const SHEET = 82, sheetFit = (v: number) => Math.max(35, Math.min(v, 96));
+const save = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ } };
+function firstSheet(key: string) {
+  try { const v = JSON.parse(localStorage.getItem(key) || 'null'); if (Number.isFinite(v)) return sheetFit(v); } catch { /* none saved */ }
+  return SHEET;
+}
 function fit(b: Box): Box {
   const W = innerWidth, H = innerHeight;
   const w = Math.min(Math.max(b.w, MIN_W), W - 16), h = Math.min(Math.max(b.h, MIN_H), H - 16);
@@ -28,6 +47,7 @@ export function FloatWin({ name, title, icon, label, onClose, tools, below, chil
 }) {
   const key = 'ik.win.' + name;
   const [box, setBox] = useState<Box>(() => firstBox(key, def));
+  const [sheet, setSheet] = useState(() => firstSheet(key + '.sheet'));
   const el = useRef<HTMLDivElement>(null);
   const live = useRef(box); live.current = box;
   useEffect(() => { onWidth?.(box.w); }, [box.w]);
@@ -43,31 +63,50 @@ export function FloatWin({ name, title, icon, label, onClose, tools, below, chil
   }, [onClose]);
 
   // While the pointer is down the box is set straight on the element (no re-render per frame); it's kept when the pointer lets go.
-  const track = (e: PointerEvent, how: 'move' | 'l' | 'r') => {
-    if (phone() || e.button !== 0) return;
+  const track = (e: PointerEvent, how: string) => {
+    if (e.button !== 0) return;
     if (how === 'move' && (e.target as HTMLElement).closest('button, input, a, label, select')) return;
+    if (phone()) { if (how === 'move') trackSheet(e); return; }
     e.preventDefault();
     const n = el.current!; const s = { ...live.current }, x0 = e.clientX, y0 = e.clientY;
     let b = s;
     n.classList.add('moving');
     const move = (m: PointerEvent) => {
       const dx = m.clientX - x0, dy = m.clientY - y0;
-      b = fit(how === 'move' ? { ...s, x: s.x + dx, y: s.y + dy }
-        : how === 'r' ? { ...s, w: s.w + dx, h: s.h + dy }
-        : { ...s, x: s.x + Math.min(dx, s.w - MIN_W), w: s.w - dx, h: s.h + dy });
+      b = how === 'move' ? fit({ ...s, x: s.x + dx, y: s.y + dy }) : stretch(s, how, dx, dy);
       n.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`; n.style.width = b.w + 'px'; n.style.height = b.h + 'px';
     };
     const up = () => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       n.classList.remove('moving');
-      setBox(b); try { localStorage.setItem(key, JSON.stringify(b)); } catch { /* private mode */ }
+      setBox(b); save(key, b);
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   };
 
+  const trackSheet = (e: PointerEvent) => {
+    e.preventDefault();
+    const n = el.current!, y0 = e.clientY; let v = sheet;
+    n.classList.add('moving');
+    const move = (m: PointerEvent) => { v = sheetFit(sheet + (y0 - m.clientY) / innerHeight * 100); n.style.setProperty('--sheet', String(v)); };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      n.classList.remove('moving');
+      setSheet(v); save(key + '.sheet', v);
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  };
+  // The bottom right corner also takes the arrow keys.
+  const onGripKey = (e: KeyboardEvent) => {
+    const d = ({ ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] } as Record<string, number[]>)[e.key];
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = stretch(live.current, 'br', d[0], d[1]); setBox(b); save(key, b);
+  };
+
   return (
     <div ref={el} class={'nwin' + (cls ? ' ' + cls : '')} role="dialog" aria-label={label}
-      style={{ transform: `translate3d(${box.x}px, ${box.y}px, 0)`, width: box.w + 'px', height: box.h + 'px' }}>
+      style={{ transform: `translate3d(${box.x}px, ${box.y}px, 0)`, width: box.w + 'px', height: box.h + 'px', '--sheet': sheet }}>
       <header class="nw-head" onPointerDown={e => track(e, 'move')}>
         {icon && <Icon name={icon} class="nw-ico" />}
         <b class="nw-title">{title}</b>
@@ -77,8 +116,10 @@ export function FloatWin({ name, title, icon, label, onClose, tools, below, chil
       </header>
       {below}
       <div class="nw-body">{children}</div>
-      <span class="nw-grip l" aria-hidden="true" onPointerDown={e => track(e, 'l')} />
-      <span class="nw-grip r" aria-hidden="true" onPointerDown={e => track(e, 'r')} />
+      {GRIPS.map(g => g === 'br'
+        ? <span key={g} class="nw-grip br" role="slider" tabIndex={0} aria-label={`Resize ${label}`} aria-valuenow={Math.round(box.w)} aria-valuetext={`${Math.round(box.w)} by ${Math.round(box.h)}`}
+            title="Drag to resize" onPointerDown={e => track(e, g)} onKeyDown={onGripKey} />
+        : <span key={g} class={'nw-grip ' + g} aria-hidden="true" onPointerDown={e => track(e, g)} />)}
     </div>
   );
 }
