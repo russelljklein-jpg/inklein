@@ -14,15 +14,20 @@ import { guessDifficulty, guessImportance, estimateMinutes } from '@core/work';
 import { zonedTime } from '@core/dates';
 import { Icon } from '../ui/icons';
 import { Modal, Panel, Seg, type MenuItem } from '../ui/kit';
+import { teacherNote } from '../lib/details';
 import { rows } from '../lib/work';
 import { openBeside } from '../lib/side';
-import { viewInApp } from './classroomwin';
+import { Instructions, Materials, viewInApp } from './classroomwin';
 import { folderPick, moveToFolder, newFolder, startSelect } from './folders';
 import { needLine } from './today';
 import { pctText } from '@core/priority';
 import { route } from '../ui/router';
 
 export const openAssignment = signal<string | null>(null);
+/** The assignment whose panel shows its settings rather than its instructions. */
+const editing = signal<string | null>(null);
+/** Open an assignment straight to its settings, for places where changing it is the point. */
+export function editAssignment(id: string) { editing.value = id; openAssignment.value = id; }
 export const addOpen = signal<Partial<Assignment> | null>(null);
 
 const IMP_LABEL: Record<Importance, string> = { normal: 'Normal', high: 'High', critical: 'Critical' };
@@ -31,7 +36,7 @@ const DIFF: Record<Difficulty, string> = { easy: 'easy', moderate: 'medium', cha
 export function assignmentMenu(a: Assignment): MenuItem[] {
   const t = today.value;
   const items: MenuItem[] = [
-    { label: 'Edit', icon: 'edit', run: () => (openAssignment.value = a.id) },
+    { label: 'Edit', icon: 'edit', run: () => editAssignment(a.id) },
     { label: a.status === 'done' ? 'Mark not done' : 'Mark done', icon: 'check', run: () => setDone(a, a.status !== 'done') },
     { sep: true, label: '' }, { heading: true, label: 'Work on it' },
     { label: 'Today', icon: 'calendar', on: a.planned_on === t, run: () => planFor(a, t) },
@@ -59,7 +64,53 @@ export function AssignmentPanel() {
   const id = openAssignment.value;
   const a = id ? assignments.value.find(x => x.id === id) : null;
   if (!a) return null;
+  // The teacher's instructions come first. With none to read, there's only the edit page.
+  if (editing.value !== a.id && (teacherNote(a) || a.materials?.length)) return <Read a={a} key={'read' + a.id} />;
   return <Detail a={a} key={a.id} />;
+}
+
+const closePanel = () => { editing.value = null; openAssignment.value = null; };
+
+/** Mark done and pick a day: the same buttons on both pages. */
+function PlanButtons({ a }: { a: Assignment }) {
+  const t = today.value;
+  const r = rows.value.find(x => x.a.id === a.id);
+  return <>
+    <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
+    {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
+    {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
+  </>;
+}
+
+/** What the teacher wrote and attached, in Classroom or the course document, with Edit one tap away. */
+function Read({ a }: { a: Assignment }) {
+  const c = a.course_id ? courseById.value.get(a.course_id) : null;
+  const g = gradeByAssignment.value.get(a.id);
+  const r = rows.value.find(x => x.a.id === a.id);
+  const note = teacherNote(a);
+  const mats = a.materials ?? [];
+  const graded = !!g && g.state !== 'ungraded';
+  const facts = [dueDayOf(a) ? dueText(a, today.value, tz.value) : 'No due date', a.status !== 'done' && r && mins(r.minutes), a.max_points != null && `${num(a.max_points)} points`].filter(Boolean);
+  return (
+    <Panel onClose={closePanel} title={<h2 style={{ fontSize: 19, lineHeight: 1.25 }}>{a.title}</h2>}
+      sub={<span class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(a.course_id) }} />{courseName(c)}</span>}
+      actions={<button class="btn small" onClick={() => (editing.value = a.id)}><Icon name="edit" />Edit</button>}>
+      <div class="sheet-acts">
+        <PlanButtons a={a} />
+        {a.link && <a class="qa go" href={a.link} target="_blank" rel="noopener" onClick={e => openBeside(a.link!, e)}><Icon name={a.source === 'syllabus' ? 'doc' : 'classroom'} />{a.source === 'syllabus' ? 'Open the document' : 'Open in Classroom'}</a>}
+      </div>
+      <p class="small muted" style={{ marginTop: 14 }}>{facts.join(' · ')}</p>
+      {a.course_id && graded && <p class="small" style={{ marginTop: 4 }}>Grade: <b>{gradeLine(g, a.counts_for_grade, a.counts_for_grade ? skillInfo(a) : null)}</b></p>}
+      {a.source_removed && <RemovedNote a={a} />}
+      {note && <div class="detail-sec" style={{ marginTop: 14 }}><h3>Instructions</h3><Instructions text={note} /></div>}
+      {mats.length > 0 && <div class="detail-sec" style={{ marginTop: 14 }}><h3>Attached</h3><Materials mats={mats} /></div>}
+      {a.source === 'syllabus' && <div class="detail-sec"><p class="xs faint"><DocSource a={a} /></p></div>}
+    </Panel>
+  );
+}
+
+function RemovedNote({ a }: { a: Assignment }) {
+  return <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">{a.source === 'syllabus' ? 'No longer in the course document it came from.' : 'Removed from Google Classroom.'} Kept here so nothing you added is lost.</div></div>;
 }
 
 function Detail({ a }: { a: Assignment }) {
@@ -72,7 +123,8 @@ function Detail({ a }: { a: Assignment }) {
   const est = estimateMinutes({ title: a.title, courseId: a.course_id, kind: a.kind, difficulty: a.difficulty },
     assignments.value.filter(x => x.actual_minutes && x.id !== a.id).map(x => ({ title: x.title, courseId: x.course_id, kind: x.kind, estMinutes: x.est_minutes, actualMinutes: x.actual_minutes })));
   const hist = changes.value.filter(x => x.assignment_id === a.id).slice(0, 6);
-  const close = () => (openAssignment.value = null);
+  const close = closePanel;
+  const hasDetails = !!teacherNote(a) || (a.materials ?? []).length > 0;
   const imported = a.source === 'classroom';
   // Work the student (or a gradebook or course document) added, not Classroom's: everything about it can be edited.
   // Graded and done, it's a grade entry rather than a task, so the planning parts step aside.
@@ -91,15 +143,14 @@ function Detail({ a }: { a: Assignment }) {
       : <input class="title-edit" value={a.title} aria-label="Assignment name" maxLength={500}
           onChange={e => { const v = (e.target as HTMLInputElement).value.trim(); if (v && v !== a.title) updateAssignment(a.id, { title: v }); else (e.target as HTMLInputElement).value = a.title; }} />}
       sub={<span class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(a.course_id) }} />{courseName(c)}</span>}>
+      {hasDetails && <button class="link small" style={{ marginBottom: 12 }} onClick={() => (editing.value = null)}>Back to instructions</button>}
       {!gradeOnly && <div class="sheet-acts">
-        <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
-        {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
-        {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
+        <PlanButtons a={a} />
         {a.link && (a.source === 'syllabus'
           ? <a class="qa go" href={a.link} target="_blank" rel="noopener" onClick={e => openBeside(a.link!, e)}><Icon name="doc" />Open the document</a>
           : <a class="qa go" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Open in Classroom</a>)}
       </div>}
-      {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">{a.source === 'syllabus' ? 'No longer in the course document it came from.' : 'Removed from Google Classroom.'} Kept here so nothing you added is lost.</div></div>}
+      {a.source_removed && <RemovedNote a={a} />}
       {!gradeOnly && <div class="facts3">
         <div><b>{r?.due ? dueText(a, t, tz.value) : 'No due date'}</b><span>{imported ? <><Icon name="lock" />set in Classroom</> : 'due'}</span></div>
         <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
@@ -108,13 +159,6 @@ function Detail({ a }: { a: Assignment }) {
       </div>}
       {a.source === 'syllabus' && a.status !== 'done' && <DueNote a={a} />}
       {need && <p class="small" style={{ marginTop: 10 }}>{need}</p>}
-
-      {(a.description || (a.materials ?? []).length > 0) && (
-        <div class="detail-sec" style={{ marginTop: 14 }}>
-          {a.description && <details><summary class="link">Instructions</summary><p class="small" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>{a.description}</p></details>}
-          {(a.materials ?? []).map((m, i) => m.url && <a key={i} class="row small" href={m.url} target="_blank" rel="noopener"><Icon name={m.type === 'drive' ? 'doc' : 'link'} class="faint" />{m.title}</a>)}
-        </div>
-      )}
 
       {gradeOnly && (
         <div class="detail-sec" style={{ marginTop: 14 }}>
