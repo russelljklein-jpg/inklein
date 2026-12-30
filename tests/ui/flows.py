@@ -274,6 +274,24 @@ async def main():
       await panel.locator('button[aria-label=Close]').click()
     await step('tap a task to edit it: time, grade share, locked deadline, importance', detail_locked_due())
 
+    async def opens_to_instructions():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(400)
+      await pg.locator('.task', has_text='Lab report: osmosis').locator('.t-body').click()
+      panel = pg.locator('.panel')
+      await expect(panel.locator('.cw-text')).to_contain_text('potato-core osmosis lab')
+      await expect(panel.locator('.cw-mat')).to_have_count(3)
+      await expect(panel.locator('h3', has_text='Plan')).to_have_count(0)
+      await panel.get_by_role('button', name='Edit').click()
+      await expect(panel.locator('h3', has_text='Plan')).to_be_visible()
+      await panel.get_by_role('button', name='Back to instructions').click()
+      await expect(panel.locator('.cw-text')).to_be_visible()
+      await panel.get_by_role('button', name='Edit').click()
+      await panel.locator('button[aria-label=Close]').click()
+      await pg.locator('.task', has_text='Lab report: osmosis').locator('.t-body').click()   # instructions first again
+      await expect(panel.locator('.cw-text')).to_be_visible()
+      await panel.locator('button[aria-label=Close]').click()
+    await step('an assignment opens to its instructions, with Edit there', opens_to_instructions())
+
     async def grade_entry():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(300)
       await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(1200)
