@@ -1,11 +1,11 @@
 /**
- * The to-do list model. Each open task sits on the day you'll work on it: the day you put it on, or
- * else the day before it's due (today if that's passed). Its deadline never changes and is always shown.
+ * The to-do list model. Each open task sits on the day you put it on, or else the day it's due, or the day
+ * before if you chose that (today if that's passed). Its deadline never changes and is always shown.
  * A day's workload is the time of the tasks sitting on it, so the list and the numbers always agree.
  */
 import { completed } from './completed';
 import { computed } from '@preact/signals';
-import { addDays, weekdayIndex, weekStart } from '@core/dates';
+import { addDays, gradeDay, weekdayIndex, weekStart } from '@core/dates';
 import { itemWorth } from '@core/grades';
 import { load, priority, type Load, type Priority } from '@core/priority';
 import { DEFAULT_PREFS } from '@core/plan';
@@ -27,8 +27,6 @@ export interface Row {
   day: string | null;
   due: string | null;
   dueMs: number | null;
-  /** You put it on a different day than it would sit on by itself. */
-  moved: boolean;
   missing: boolean;
   overdue: boolean;
   minutes: number;
@@ -36,18 +34,26 @@ export interface Row {
   prio: Priority;
 }
 
-/** Where a task sits by itself: the day before it's due, or today if that's passed. */
+/** Which day work shows up on by itself. The day it's due, unless the student chose the day before. */
+export const listDay = () => (profile.value?.prefs?.listDay === 'before' ? 'before' : 'due');
+
+/** Where a task sits by itself: the day it's due or the day before (the student's choice), or today if that's passed. */
 export function naturalDay(a: Assignment, t: string): string | null {
   const due = dueDayOf(a);
   if (!due) return null;
   if (due <= t) return t;
-  const before = addDays(due, -1);
-  return before < t ? t : before;
+  // Due just after midnight is really the night before: on its own date it would only show up once it's late.
+  const on = listDay() === 'before' ? addDays(due, -1) : gradeDay(a, tz.value)!;
+  return on < t ? t : on;
 }
 export function dayOf(a: Assignment, t: string): string | null {
   const parts = partsOf(a), on = parts ? parts[nextPart(parts)].day : a.planned_on;
   if (on) return on < t ? t : on;
   return naturalDay(a, t);
+}
+/** On this day to be worked on, with the deadline still to come: the list says so, apart from what's due that day. */
+export function toWorkOn(r: Row): boolean {
+  return !r.done && !r.missing && !r.overdue && !!r.day && !!r.due && r.day < gradeDay(r.a, tz.value)!;
 }
 export const minutesOf = minutesLeft;
 
@@ -65,10 +71,8 @@ export const rows = computed<Row[]>(() => {
     const overdue = isOverdue(a);
     const worth = w.get(a.id) ?? null;
     const day = a.status === 'done' ? (a.completed_at ? localDate(a.completed_at, z) : null) : dayOf(a, t);
-    const nat = naturalDay(a, t);
     return {
       a, key: a.id, done: a.status === 'done', day, due: dueDayOf(a), dueMs: dueMsOf(a), missing, overdue, minutes: minutesOf(a), worth,
-      moved: a.status !== 'done' && !partsOf(a) && !!a.planned_on && a.planned_on >= t && a.planned_on !== nat,
       prio: priority({ dueMs: dueMsOf(a), overdue, missing, kind: a.kind, importance: a.importance, worth, minutes: a.est_minutes }, n, z),
     };
   });

@@ -318,7 +318,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
     // ?quiet in the address: a school break, with one thing left today and nothing for a week, to see how empty pages look
     if (new URLSearchParams(location.search).has('quiet')) {
       const open = s.assignments.filter(a => a.status !== 'done');
-      open.forEach((a, i) => { a.planned_on = null; if (i) { a.due_at = at(9 + (i % 8), 23, 59); a.due_date = null; } });
+      open.forEach((a, i) => { a.planned_on = null; a.due_at = at(i ? 9 + (i % 8) : 0, 23, 59); a.due_date = null; });
     }
     return s;
   }

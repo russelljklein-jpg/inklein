@@ -13,7 +13,7 @@ import type { Assignment } from '../data/types';
 import { courseColor, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
 import { addDays, clock, dayLabel, mins, weekdayShort } from '../lib/format';
 import { LONG, minutesLeft, partsOf } from '../lib/parts';
-import { workRows } from '../lib/work';
+import { naturalDay, workRows } from '../lib/work';
 import { capture } from '../lib/motion';
 import { daysFor, splitOpen } from './split';
 import { Icon } from '../ui/icons';
@@ -31,7 +31,7 @@ export const spreadPreview = signal<Move[]>([]);
 
 function weekItems(days: string[]) {
   return liveAssignments.value.filter(a => dueDayOf(a) && dueDayOf(a)! >= addDays(days[0], -14) && dueDayOf(a)! <= addDays(days[days.length - 1], 7))
-    .flatMap(a => { const parts = partsOf(a), it = { id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, minutes: minutesLeft(a), importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on };
+    .flatMap(a => { const parts = partsOf(a), it = { id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, sitsOn: naturalDay(a, today.value), minutes: minutesLeft(a), importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on };
       // Split work counts part by part, and its parts stay on the days they were given.
       return parts ? parts.map((p, k) => ({ ...it, id: `${a.id}#${k}`, plannedOn: p.day, minutes: p.minutes, done: !!p.done_on, studentPlanned: true })) : [it]; });
 }

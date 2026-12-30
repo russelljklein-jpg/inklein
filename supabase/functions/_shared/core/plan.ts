@@ -96,15 +96,17 @@ function reasonFor(t: PlanTask, day: string, dueDay: string, loadBefore: number,
 // Balance my week
 // ---------------------------------------------------------------------------
 
-export interface WeekItem { id: string; title: string; dueDay: string; plannedOn: string | null; minutes: number; importance: Importance; done: boolean; studentPlanned?: boolean }
+export interface WeekItem { id: string; title: string; dueDay: string; plannedOn: string | null; minutes: number; importance: Importance; done: boolean; studentPlanned?: boolean;
+  /** The day it shows up on without a plan, from the student's setting. Left out: the day before it's due. */
+  sitsOn?: string | null }
 export interface DayLoad { day: string; minutes: number; budget: number; level: 'light' | 'ok' | 'heavy'; items: string[] }
 export interface Move { itemId: string; title: string; from: string; to: string; minutes: number; reason: string }
 
-/** The day work is expected to happen: the planned day, or else the evening before it's due (but not in the past). */
+/** The day work is expected to happen: the planned day, or else the day it sits on by itself (but not in the past). */
 export function workDay(it: WeekItem, today: string): string {
   if (it.plannedOn) return it.plannedOn < today ? today : it.plannedOn;
-  const before = addDays(it.dueDay, -1);
-  return before < today ? (it.dueDay < today ? today : it.dueDay === today ? today : before) : before;
+  const on = it.sitsOn ?? addDays(it.dueDay, -1);
+  return on < today ? today : on;
 }
 
 export function weekLoad(items: WeekItem[], days: string[], today: string, prefs: Pick<PlanPrefs, 'dailyBudget'>): DayLoad[] {

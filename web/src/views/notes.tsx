@@ -486,7 +486,7 @@ function FolderTasks({ f }: { f: Folder }) {
     <section class="folder-tasks" ref={root}>
       <h2 class="notes-h">Tasks</h2>
       {mine.length === 0 ? <p class="small muted folder-empty">No tasks in this folder. On Today, choose Select, pick the parts of the job, then Folder.</p> : <>
-        {open.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}
+        {open.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} plain />)}
         {!open.length && <p class="small muted folder-empty">Everything in this folder is done.</p>}
         {done.length > 0 && <div class={'done-today' + (showDone ? '' : ' shut')} data-flip="done"><button class="done-toggle" onClick={() => setShowDone(!showDone)} aria-expanded={showDone}><span class="done-pip"><Icon name="check" /></span>{done.length} done<Icon name="down" class="chev" /></button></div>}
         {showDone && done.map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />)}

@@ -87,6 +87,9 @@ html[data-look="bold"] .progress i { border-radius: var(--r-sm); }
 .task::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--c) var(--strip), transparent calc(var(--strip) + .5px)); pointer-events: none; }
 .task .check:not([aria-checked="true"]) { box-shadow: inset 0 0 0 1.8px color-mix(in oklab, var(--c, var(--ink-3)) 75%, transparent); }
 .task .check:not([aria-checked="true"]):hover { box-shadow: inset 0 0 0 2.4px var(--c, var(--accent)); }
+/* Work to do on this day whose deadline is later: an outline instead of a filled card, so what's due stands out. */
+.task.work-on:not(.selected) { background: color-mix(in oklab, var(--surface) 35%, transparent); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.t-work { font-weight: 500; color: var(--ink-2); }
 .task:hover { box-shadow: var(--shadow), inset 0 0 0 1px var(--line-2); }
 .task.done { opacity: .6; }
 .task.missing { background: color-mix(in oklab, var(--bad) 5%, var(--surface)); }
@@ -115,9 +118,8 @@ html[data-look="glass"] .check, html[data-look="classic"] .check { border-radius
 .t-cls.none { color: var(--ink-2); }
 .t-due.late { color: var(--bad); font-weight: 650; }
 .t-flag { display: inline-block; padding: 0 6px; line-height: 1.55; border-radius: 4px; font-size: 11.5px; font-weight: 700; background: var(--bad); color: #fff; }
-html[data-mode="dark"] .t-flag:not(.soft, .plan, .late) { background: #c9203f; }
+html[data-mode="dark"] .t-flag:not(.soft, .late) { background: #c9203f; }
 .t-flag.soft { background: var(--surface-2); color: var(--ink-2); }
-.t-flag.plan { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1.3px currentColor; }
 .t-flag.late { background: none; color: color-mix(in oklab, var(--warn) 70%, var(--ink)); box-shadow: inset 0 0 0 1.3px currentColor; }
 .t-worth { font-weight: 650; color: var(--ink-2); }
 .t-link { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px currentColor; }
@@ -140,6 +142,7 @@ html[data-mode="dark"] .t-flag:not(.soft, .plan, .late) { background: #c9203f; }
   .t-meta .hide-sm { display: none; }
   .t-when { display: inline-block; }
   .t-when::first-letter { text-transform: uppercase; }
+  .work-on .t-when::first-letter { text-transform: none; }
 }
 
 /* expanded row: the reasons and quick actions */
