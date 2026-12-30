@@ -78,6 +78,9 @@ export interface Category {
 
 export interface Period { id: string; user_id: string; name: string; starts_on: string; ends_on: string }
 
+/** One smaller work time of a split assignment. done_on: the day it was finished. */
+export interface WorkPart { day: string; minutes: number; done_on: string | null }
+
 export interface Assignment {
   id: string; user_id: string; course_id: string | null; source: Source; source_id: string | null; title: string;
   description: string | null; link: string | null; materials: { type: string; title: string; url: string | null }[];
@@ -90,6 +93,8 @@ export interface Assignment {
   difficulty: Difficulty | null; difficulty_source: 'estimated' | 'student' | null;
   importance: Importance | null; importance_source: 'estimated' | 'student' | null;
   est_minutes: number | null; est_source: 'estimated' | 'student' | null; actual_minutes: number | null;
+  /** Split into smaller work times. Null: done in one go. */
+  work_parts?: WorkPart[] | null;
   planned_on: string | null; plan_order: number | null; status: Status; completed_at: string | null; submission_state: string | null; late: boolean | null;
   counts_for_grade: boolean; hidden: boolean; source_removed: boolean; folder_id: string | null; created_at: string; updated_at: string;
   last_synced_at: string | null; source_updated_at: string | null;

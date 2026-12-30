@@ -419,7 +419,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
     } else {
       await addSession(row);
       const as = open.find(x => x.id === aid);
-      if (kind === 'study' && as && !as.planned_on) planFor(as as Assignment, day);
+      if (kind === 'study' && as && !as.planned_on && !as.work_parts) planFor(as as Assignment, day);
     }
     onClose();
   };

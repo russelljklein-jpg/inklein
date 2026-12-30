@@ -9,11 +9,12 @@ import { autoSync, markRead, moveDevicePhoto } from './data/actions';
 import { addDays, ago, clock, weekdayLong } from './lib/format';
 import { courseShort, courseTimeline, liveAssignments, today, visibleCourses } from './lib/derive';
 import { look, page, photoData, preloadPhotos } from './lib/look';
-import { rows, buildPlan } from './lib/work';
+import { workRows, buildPlan } from './lib/work';
 import { Mark, Wordmark } from './ui/brand';
 import { Icon } from './ui/icons';
 import { AskHost, MenuHost, Panel, Toasts, openMenu } from './ui/kit';
 import { go, href, route } from './ui/router';
+import { SplitHost } from './views/split';
 import { AddAssignment, AssignmentPanel, addOpen, openAssignment } from './views/assignment';
 import { CalendarView, useWide } from './views/calendar';
 import { Dashboard } from './views/dashboard';
@@ -83,7 +84,7 @@ const lastPage = signal('/');
 
 /** One live fact under each tab name. */
 function tabFacts(): Record<string, string> {
-  const t = today.value, plan = buildPlan(rows.value, t);
+  const t = today.value, plan = buildPlan(workRows.value, t);
   const left = plan.today.length;
   const nextEv = [...events.value.filter(e => e.starts_at && !e.all_day).map(e => ({ at: +new Date(e.starts_at!), title: e.title ?? 'Event' })),
     ...sessions.value.map(s => ({ at: +new Date(s.starts_at), title: s.title ?? 'Study' }))].filter(e => e.at > now.value && e.at < now.value + 864e5 * 2).sort((a, b) => a.at - b.at)[0];
@@ -188,7 +189,7 @@ function Shell() {
         </div>
       </nav>
       {bell && <Updates onClose={() => setBell(false)} />}
-      <AssignmentPanel />
+      <AssignmentPanel /><SplitHost />
       <NotesWindow /><InstallSheet /><IosInstallBanner />
       <ClassroomWindow />
       {addOpen.value && <AddAssignment />}

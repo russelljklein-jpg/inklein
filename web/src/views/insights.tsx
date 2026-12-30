@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { assignments, now } from '../data/store';
 import type { Assignment } from '../data/types';
 import { courseColor, courseGrades, courseShort, courseTimeline, skillInfo, today, visibleCourses } from '../lib/derive';
-import { dayLoad, daysLoad, rows, type Row } from '../lib/work';
+import { dayLoad, daysLoad, rows, workRows, type Row } from '../lib/work';
 import { Hero, Meter } from '../ui/bits';
 import { addDays, dayLabel, mins, monthDay, pct } from '../lib/format';
 import { weekStart } from '@core/dates';
@@ -112,11 +112,11 @@ function Helps() {
 
 function Workload() {
   const t = today.value, start = weekStart(t);
-  const open = rows.value.filter(r => r.a.status !== 'done');
+  const open = workRows.value.filter(r => !r.done);
   const weeks = [0, 1, 2].map(w => {
     const s = addDays(start, w * 7), days = Array.from({ length: 7 }, (_, i) => addDays(s, i)).filter(d => d >= t);
     const list = open.filter(r => r.day && days.includes(r.day));
-    return { s, list, l: daysLoad(list, days.length ? days : [s]), big: list.filter(r => r.a.kind === 'test' || r.a.kind === 'project' || r.a.importance === 'critical').length };
+    return { s, n: new Set(list.map(r => r.a.id)).size, list, l: daysLoad(list, days.length ? days : [s]), big: new Set(list.filter(r => r.a.kind === 'test' || r.a.kind === 'project' || r.a.importance === 'critical').map(r => r.a.id)).size };
   });
   const days = Array.from({ length: 14 }, (_, i) => addDays(t, i)).map(d => { const list = open.filter(r => r.day === d); return { d, list, l: dayLoad(list, d) }; });
   const [balance, setBalance] = useState<0 | 1 | 2 | null>(null);
@@ -140,7 +140,7 @@ function Workload() {
           <button key={w.s} class="week-tile" disabled={!w.list.length || !can.includes(i as 0)} title={w.list.length ? 'Balance this week' : undefined} onClick={() => setBalance(i as 0 | 1 | 2)}>
             <span class="label">{names[i]}</span>
             <b>{w.l.label}</b>
-            <span class="row small muted" style={{ gap: 8 }}><Meter level={w.l.level} large />{w.list.length ? <>{w.list.length} to do, about {mins(w.l.minutes)}{w.big ? `, ${w.big} big` : ''}</> : 'Nothing planned yet'}</span>
+            <span class="row small muted" style={{ gap: 8 }}><Meter level={w.l.level} large />{w.list.length ? <>{w.n} to do, about {mins(w.l.minutes)}{w.big ? `, ${w.big} big` : ''}</> : 'Nothing planned yet'}</span>
           </button>
         ))}
       </div>
