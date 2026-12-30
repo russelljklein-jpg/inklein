@@ -27,6 +27,7 @@ import { ClassroomWindow } from './views/classroomwin';
 import { Onboarding, Terms, needsTerms } from './views/onboarding';
 import { Landing } from './views/landing';
 import { HELP, guideFor } from './views/guides';
+import { PrintHost } from './views/print';
 import { ReportHost, SupportLink, openReport, supportMail } from './views/report';
 import { Search, searchOpen } from './views/search';
 import { Settings } from './views/settings';
@@ -197,6 +198,7 @@ function Shell() {
       <Search />
       <ReportHost />
       <TourHost />
+      <PrintHost />
       <MenuHost />
       <AskHost />
       <Toasts />

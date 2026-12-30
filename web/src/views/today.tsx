@@ -39,7 +39,7 @@ const lsGet = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem
 const lsSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* fine */ } };
 export const filters = signal<string[]>(lsGet('inklein.filters', []));
 // Every section below today starts closed; one that someone opens stays open on this device.
-const shut = signal<Record<string, boolean>>({ 'w:this': true, 'w:next': true, later: true, nodate: true, done: true, ...lsGet<Record<string, boolean>>('inklein.shut', {}) });
+export const shut = signal<Record<string, boolean>>({ 'w:this': true, 'w:next': true, later: true, nodate: true, done: true, ...lsGet<Record<string, boolean>>('inklein.shut', {}) });
 /** Closed weeks that a drag opened, so a task can be dropped inside. Not remembered. */
 const peeked = signal<string[]>([]);
 const openFolders = signal<Set<string>>(new Set());
@@ -56,7 +56,7 @@ const TYPES: Record<string, (r: Row) => boolean> = {
   missing: r => r.missing || r.overdue,
   mine: r => r.a.source === 'manual',
 };
-function passes(r: Row) {
+export function passes(r: Row) {
   const f = filters.value, types = f.filter(k => TYPES[k]), cls = f.filter(k => k.startsWith('c:')).map(k => k.slice(2));
   return (!types.length || types.some(k => TYPES[k](r))) && (!cls.length || cls.includes(r.a.course_id ?? 'none'));
 }

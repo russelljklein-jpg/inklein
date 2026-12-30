@@ -42,6 +42,23 @@ async def main():
       await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
+    async def print_pages():
+      import tempfile, os
+      async def paper():   # a real print: it fires the same event as Ctrl+P
+        f = os.path.join(tempfile.gettempdir(), 'inklein-print.pdf')
+        await pg.pdf(path=f, prefer_css_page_size=True)
+        return await pg.evaluate("({ text: document.getElementById('print-sheet')?.textContent ?? '', page: document.getElementById('print-page')?.textContent ?? '' })")
+      await pg.goto(BASE + '#/'); await pg.wait_for_timeout(500)
+      r = await paper()
+      assert 'Read Act III' in r['text'] and 'Rest of this week' in r['text'] and 'portrait' in r['page'], r
+      await expect(pg.locator('#print-sheet')).to_be_hidden()
+      await pg.goto(BASE + '#/calendar'); await pg.wait_for_timeout(500)
+      r = await paper()
+      assert 'November 30 – December 6' in r['text'] and 'Schedule' in r['text'] and 'landscape' in r['page'], r
+      await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(500)
+      assert (await paper())['text'] == ''   # other pages print as they are
+    await step('print Today as a checklist and Calendar as a calendar', print_pages())
+
     async def undo_keys():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       one, two = pg.locator('.task', has_text='Read Act III'), pg.locator('.task', has_text='Lab report')
