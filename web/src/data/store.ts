@@ -114,6 +114,7 @@ export function toast(text: string, opts: { action?: Toast['action']; tone?: Toa
   toasts.value = [...toasts.value, t].slice(-3);
   if (opts.tone === 'error') onErrorToast?.();
   setTimeout(() => { toasts.value = toasts.value.filter(x => x.id !== t.id); }, opts.ms ?? (opts.action ? 7000 : 3500));
+  return t.id;
 }
 export const dismissToast = (id: number) => { toasts.value = toasts.value.filter(x => x.id !== id); };
 

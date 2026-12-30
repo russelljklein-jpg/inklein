@@ -6,6 +6,7 @@ import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { okAfterDue, setDone, updateAssignment } from '../data/actions';
 import { assignments, backend, drop, folders, notes, put, toast } from '../data/store';
+import { toastUndo } from '../data/undo';
 import type { Assignment, Folder } from '../data/types';
 import { courseShort, courseById, liveAssignments, today, visibleCourses } from '../lib/derive';
 import { addDays, monthDay, weekdayLong } from '../lib/format';
@@ -40,9 +41,8 @@ export async function moveToFolder(ids: string[], folderId: string | null) {
   }
   try {
     await Promise.all(ids.map(id => backend.update<Assignment>('assignments', { id }, { folder_id: folderId })));
-    toast(folderId ? `${ids.length === 1 ? 'Added' : `${ids.length} added`} to ${f?.name ?? 'folder'}` : `Taken out of the folder`, {
-      action: { label: 'Undo', run: () => { for (const [id, fid] of prev) updateAssignment(id, { folder_id: fid }); } },
-    });
+    toastUndo(folderId ? `${ids.length === 1 ? 'Added' : `${ids.length} added`} to ${f?.name ?? 'folder'}` : `Taken out of the folder`,
+      () => Promise.all(prev.map(([id, fid]) => updateAssignment(id, { folder_id: fid }))));
   } catch (e) { for (const [id, fid] of prev) { const a = assignments.value.find(x => x.id === id); if (a) put(assignments, { ...a, folder_id: fid }); } fail(e); }
 }
 

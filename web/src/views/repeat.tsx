@@ -8,6 +8,7 @@ import { addDays, zonedTime } from '@core/dates';
 import { countSchoolDays, datesOnDays, datesOnWeekdays, movedDates, repeatable, schoolDaysFrom, schoolYearEnd, type SchoolDays, type TypedSchoolDays } from '@core/schooldays';
 import { fail, sendInvites, updatePrefs } from '../data/actions';
 import { backend, events, profile, sessions, tz } from '../data/store';
+import { remember as rememberUndo } from '../data/undo';
 import type { RecurrenceRule, Session } from '../data/types';
 import { today } from '../lib/derive';
 import { dayLabel, localDate } from '../lib/format';
@@ -52,14 +53,27 @@ export async function addSeries(base: Base, rule: RecurrenceRule, startMin: numb
       await backend.removeMany('study_sessions', ids);
       sessions.value = sessions.value.filter(s => !ids.includes(s.id));
     }
+    const ids = made.map(s => s.id), guests = !!base.guests?.length || old.some(s => s.guests?.length);
+    rememberUndo(replace ? 'Repeating event changed' : 'Repeating event added', async () => { if (old.length) await putBack(old); await takeOut(ids); if (guests) sendInvites(); });
     if (base.guests?.length || old.some(s => s.guests?.length)) sendInvites();
     if (rule.cycle_days?.length && schoolDays.value && !profile.value?.prefs?.schoolDays?.placed) await remember(repeatable(schoolDays.value));
     return true;
   } catch (e) { fail(e); return false; }
 }
 
-/** Every occurrence, or those from `from` (a moment) on. */
-export async function removeSeries(id: string, from?: string): Promise<boolean> {
+/** Undo for a series: put occurrences back as they were (with new ids), or take out the ones just made. */
+async function putBack(rows: Session[]) {
+  const back = await backend.insertMany<Session>('study_sessions', rows.map(({ id: _i, created_at: _c, updated_at: _u, gcal_event_id: _g, gcal_synced_at: _gs, ...rest }) => rest));
+  sessions.value = [...sessions.value, ...back];
+}
+async function takeOut(ids: string[]) {
+  await backend.removeMany('study_sessions', ids);
+  sessions.value = sessions.value.filter(s => !ids.includes(s.id));
+}
+
+/** Every occurrence, or those from `from` (a moment) on. `part` marks it as the second half of a change, undone with the first. */
+export async function removeSeries(id: string, from?: string, part = false): Promise<boolean> {
+  const all = sessions.value.filter(s => s.recurrence_id === id);
   const guests = sessions.value.some(s => s.recurrence_id === id && s.guests?.length);
   try {
     await backend.removeWhere('study_sessions', { recurrence_id: id }, from ? { gte: ['starts_at', from] } : undefined);
@@ -71,6 +85,16 @@ export async function removeSeries(id: string, from?: string): Promise<boolean> 
       const by = new Map(done.map(s => [s.id, s]));
       sessions.value = sessions.value.map(s => by.get(s.id) ?? s);
     }
+    const stay = new Set(left.map(s => s.id)), gone = all.filter(s => !stay.has(s.id));
+    rememberUndo(part ? 'Repeating event changed' : 'Repeating event removed', async () => {
+      await putBack(gone);
+      if (from && rule?.cycle_days?.length) {
+        const done = await backend.updateMany<Session>('study_sessions', [...stay], { recurrence_rule: rule });
+        const by = new Map(done.map(s => [s.id, s]));
+        sessions.value = sessions.value.map(s => by.get(s.id) ?? s);
+      }
+      if (guests) sendInvites();
+    }, { join: part });
     if (guests) sendInvites();
     return true;
   } catch (e) { fail(e); return false; }

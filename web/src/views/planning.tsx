@@ -7,6 +7,7 @@ import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { DEFAULT_PREFS, spreadWork, suggestSessions, type Move, type PlanPrefs, type Suggestion } from '@core/plan';
 import { addSession, planFor, updatePrefs } from '../data/actions';
+import { asOne } from '../data/undo';
 import { assignments, events, now, profile, sessions, tz } from '../data/store';
 import type { Assignment } from '../data/types';
 import { courseColor, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
@@ -38,7 +39,7 @@ export function Spread({ days }: { days: string[] }) {
   const r = spreadWork(weekItems(days), days, t);
   useEffect(() => { spreadPreview.value = r.moves; return () => { spreadPreview.value = []; }; }, [JSON.stringify(r.moves.map(m => m.itemId + m.to))]);
   const max = Math.max(60, ...r.before.map(d => d.minutes), ...r.after.map(d => d.minutes));
-  const move = (m: Move) => { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) { capture(document.querySelector('.page')); planFor(a, m.to); } };
+  const move = (m: Move) => { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) { capture(document.querySelector('.page')); return planFor(a, m.to); } };
   return (
     <div class="stack" style={{ gap: 14 }}>
       <div class="spread" style={{ '--n': r.before.length }} role="img" aria-label={`Work per day${r.moves.length ? ', now and after moving' : ''}: ${r.before.map((d, i) => `${weekdayShort(d.day)} ${mins(d.minutes) || 'none'}${r.after[i].minutes !== d.minutes ? ` to ${mins(r.after[i].minutes) || 'none'}` : ''}`).join(', ')}`}>
@@ -70,7 +71,7 @@ export function Spread({ days }: { days: string[] }) {
               </div>
             );
           })}
-          <button class="btn primary" onClick={() => r.moves.forEach(move)}>Move all {r.moves.length}</button>
+          <button class="btn primary" onClick={() => asOne(() => Promise.all(r.moves.map(move)))}>Move all {r.moves.length}</button>
         </div>
       )}
     </div>
@@ -141,7 +142,7 @@ export function FindTimes() {
           </div>
         )}
         {unplaced.value.map(u => <p key={u.taskId} class="xs" style={{ color: 'var(--warn)' }}>{assignments.value.find(a => a.id === u.taskId)?.title}: {u.reason}</p>)}
-        <div class="row">{sugs.length > 1 && <button class="btn primary small" onClick={async () => { for (const s of [...sugs]) await acceptSuggestion(s); }}>Add all {sugs.length}</button>}
+        <div class="row">{sugs.length > 1 && <button class="btn primary small" onClick={() => asOne(async () => { for (const s of [...sugs]) await acceptSuggestion(s); })}>Add all {sugs.length}</button>}
           <button class="btn small ghost" onClick={() => { suggestions.value = null; unplaced.value = []; }}>Clear</button></div>
       </>}
     </div>

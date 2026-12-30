@@ -69,7 +69,7 @@ export function mockBackend(opts: { now: number; empty?: boolean; signedIn?: boo
       const p = patch as Record<string, unknown>;
       if (table === 'assignments' && row.source === 'classroom' && ['due_at', 'due_date', 'title'].some(k => k in p && p[k] !== row[k]))
         throw new BackendError('The official deadline and title of an imported assignment come from Google Classroom', '42501');
-      if (table === 'grades') { const old = { ...row }; Object.assign(row, p, { source: 'student' }); snap.history.push({ id: Date.now(), course_id: row.course_id as string, assignment_id: row.assignment_id as string, change: 'updated', old, new: { ...row }, actor: 'student', at: iso(Date.now()) }); }
+      if (table === 'grades') { const old = { ...row }; Object.assign(row, p, { source: old.source === 'student' && p.source ? p.source : 'student' }); snap.history.push({ id: Date.now(), course_id: row.course_id as string, assignment_id: row.assignment_id as string, change: 'updated', old, new: { ...row }, actor: 'student', at: iso(Date.now()) }); }
       else Object.assign(row, p, { updated_at: iso(Date.now()) });
       return structuredClone(row) as T;
     },

@@ -5,6 +5,7 @@ import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addGradeEntry, addSkillScores, applyTemplate, chooseDocs, connectGoogle, deleteCategory, integrationFor, deleteSkillScore, saveCategory, saveGrade, savePolicy, setCounts, setScorePeriod, setStandards, suggestCategory, updateAssignment, useDeptSystem } from '../data/actions';
 import { assignments, backend, categories, docs, history, policies, profile, skillScores, toast } from '../data/store';
+import { asOne } from '../data/undo';
 import type { Assignment, Category } from '../data/types';
 import { type CourseGrade, courseById, courseColor, courseGrades, courseName, courseRange, courseShort, courseTimeline, currentPeriod, dueDayOf, gradeDayOf, gradingPeriodsOf, schoolPeriods, schoolTree, setupOf, itemsInPeriod, simulateGrade, simulateSkills, whatIfPeriods, type WhatIfGrade, today, visibleCourses, gradeByAssignment, gpaYears, outOfFor, skillInfo, codeFor, type Setup } from '../lib/derive';
 import { pct, num, dayLabel, localDate } from '../lib/format';
@@ -468,12 +469,12 @@ function PasteGrades({ courseId, onClose }: { courseId: string; onClose: () => v
   });
   const save = async () => {
     let n = 0;
-    for (const [i, r] of rows.entries()) {
+    await asOne(async () => { for (const [i, r] of rows.entries()) {
       if (skip.has(i)) continue;
       if (r.match) await saveGrade(r.match, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible });
       else await addGradeEntry(courseId, r.p.title, { state: 'graded', points_earned: r.p.earned, points_possible: r.p.possible }, undefined, today.value);
       n++;
-    }
+    } });
     toast(`Saved ${n} grade${n === 1 ? '' : 's'}`);
     onClose();
   };

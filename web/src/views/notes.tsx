@@ -7,6 +7,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { assignments, backend, drop, folders, notes, now, put, toast } from '../data/store';
+import { forget, remember, toastUndo } from '../data/undo';
 import type { Folder, Note, NoteColor } from '../data/types';
 import { courseById, courseColor, courseShort, today, visibleCourses } from '../lib/derive';
 import { ago } from '../lib/format';
@@ -73,15 +74,24 @@ export async function deleteNote(n: Note) {
   drop(notes, n.id);
   try {
     await backend.remove('notes', { id: n.id });
-    toast(`Deleted ${n.title || 'note'}`, { action: { label: 'Undo', run: async () => {
-      try { const { id: _id, user_id: _u, created_at: _c, updated_at: _up, ...rest } = n; put(notes, await backend.insert<Note>('notes', rest)); } catch (e) { fail(e); }
-    } } });
+    toastUndo(`Deleted ${n.title || 'note'}`, async () => {
+      try { const { id: _id, user_id: _u, created_at: _c, updated_at: _up, ...rest } = n; const back = await backend.insert<Note>('notes', rest); put(notes, back); reborn.set(n.id, back.id); } catch (e) { fail(e); }
+    });
   } catch (e) { put(notes, n); fail(e); }
 }
 
+/** A deleted note that was put back has a new id. */
+const reborn = new Map<string, string>();
 async function patchNote(n: Note, patch: Partial<Note>) {
   put(notes, { ...n, ...patch });
-  try { put(notes, await backend.update<Note>('notes', { id: n.id }, patch)); } catch (e) { put(notes, n); fail(e); }
+  const saved = backend.update<Note>('notes', { id: n.id }, patch);
+  // Words typed in a note have the text box's own undo. This is for its color, place, size, folder and class.
+  const change = 'body' in patch ? null : remember(`Change to ${n.title || 'note'}`, () => {
+    let id = n.id; while (reborn.has(id)) id = reborn.get(id)!;
+    const cur = notes.value.find(x => x.id === id);
+    return cur && patchNote(cur, Object.fromEntries(Object.keys(patch).map(k => [k, n[k as keyof Note]])));
+  }, { saved });
+  try { put(notes, await saved); } catch (e) { forget(change); put(notes, n); fail(e); }
 }
 
 const colorMenu = (n: Note): MenuItem[] => [

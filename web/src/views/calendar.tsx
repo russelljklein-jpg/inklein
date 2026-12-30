@@ -407,7 +407,7 @@ function NewBlock({ at, onClose }: { at: NewAt; onClose: () => void }) {
         const rule: RecurrenceRule = { ...(was ?? { weekdays: [0], interval_weeks: 1, end_date: null }), start_date: from };
         if (!ruleDates(rule).length) { toast('No days match before this series ends.'); return; }
         if (applyTo === 'all') { if (!await addSeries(row, rule, startMin, Number(len), ed.recurrence_id)) return; }
-        else if (await addSeries(row, rule, startMin, Number(len))) await removeSeries(ed.recurrence_id, ed.starts_at);
+        else if (await addSeries(row, rule, startMin, Number(len))) await removeSeries(ed.recurrence_id, ed.starts_at, true);
       } else if (ed.recurrence_id) {
         // Just this one occurrence: detach it from the series so the series itself is untouched.
         await updateSession(ed.id, { ...row, recurrence_id: null, recurrence_rule: null });

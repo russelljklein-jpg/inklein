@@ -4,7 +4,7 @@ import { signal } from '@preact/signals';
 import { dropPhoto, keepPhoto } from './offline';
 /**
  * Every change the student makes. Changes show instantly (optimistic) and are rolled back with a
- * message if the server refuses. Reversible changes offer Undo.
+ * message if the server refuses. Reversible changes offer Undo, and ⌘Z takes back the last one (see undo.ts).
  */
 import { assignments, backend, categories, courses, docs, drop, grades, integrations, meetings, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, tz, calendars, periods } from './store';
 import type { Assignment, Category, ClassMeeting, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
@@ -14,20 +14,31 @@ import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@c
 import { dayLabel } from '../lib/format';
 import { capture } from '../lib/motion';
 import { dueDayOf, today } from '../lib/derive';
+import { forget, remember, toastUndo, type Change } from './undo';
 import { askConfirm } from '../ui/kit';
 import { pickerIntro } from '../ui/pickintro';
 
 export const fail = (e: unknown) => toast((e as Error).message || 'That didn\'t save.', { tone: 'error' });
 
-export async function updateAssignment(id: string, patch: Partial<Assignment>, opts: { undo?: string; choices?: NonNullable<Parameters<typeof toast>[1]>['choices'] } = {}) {
+/** Work, study time or a grade that was deleted and put back has a new id. Older changes to it still find it. */
+const reborn = new Map<string, string>();
+function idNow(id: string): string { while (reborn.has(id)) id = reborn.get(id)!; return id; }
+const differs = <T extends object>(row: T, patch: Partial<T>) => (Object.keys(patch) as (keyof T)[]).some(k => JSON.stringify(row[k] ?? null) !== JSON.stringify(patch[k] ?? null));
+const only = <T extends object>(row: T, patch: Partial<T>) => Object.fromEntries(Object.keys(patch).map(k => [k, row[k as keyof T]])) as Partial<T>;
+
+export async function updateAssignment(id: string, patch: Partial<Assignment>, opts: { undo?: string; choices?: NonNullable<Parameters<typeof toast>[1]>['choices']; quiet?: boolean } = {}) {
+  id = idNow(id);
   const prev = assignments.value.find(a => a.id === id);
   if (!prev) return;
-  const before: Partial<Assignment> = Object.fromEntries(Object.keys(patch).map(k => [k, prev[k as keyof Assignment]]));
+  const before = only(prev, patch);
   put(assignments, { ...prev, ...patch });
+  const saved = backend.update<Assignment>('assignments', { id }, patch);
+  const change = opts.quiet || !(opts.undo || differs(prev, patch)) ? null
+    : remember(opts.undo === 'Done' ? `Done: ${prev.title}` : opts.undo ?? `Change to ${prev.title}`, () => { capture(document.querySelector('.page'), id); return updateAssignment(id, before); }, { saved });
   try {
-    put(assignments, await backend.update<Assignment>('assignments', { id }, patch));
-    if (opts.undo) toast(opts.undo, { action: { label: 'Undo', run: () => { capture(document.querySelector('.page'), id); return updateAssignment(id, before); } }, choices: opts.choices, ms: opts.choices ? 9000 : undefined });
-  } catch (e) { put(assignments, prev); fail(e); }
+    put(assignments, await saved);
+    if (opts.undo) toastUndo(opts.undo, change, { choices: opts.choices, ms: opts.choices ? 9000 : undefined });
+  } catch (e) { forget(change); put(assignments, prev); fail(e); }
 }
 
 export function setDone(a: Assignment, done: boolean) {
@@ -59,7 +70,7 @@ export async function setManyDone(list: Assignment[]) {
   try {
     await backend.updateMany<Assignment>('assignments', before.map(b => b.id), patch);
     backend.track('assignment.many_done', { n: list.length });
-    toast(`Marked ${list.length} as done`, { action: { label: 'Undo', run: undo }, ms: 12000 });
+    toastUndo(`Marked ${list.length} as done`, undo, { ms: 12000 });
   } catch (e) { show(before); fail(e); reload(); }
 }
 
@@ -93,7 +104,7 @@ const fmtShort = (m: number) => m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60
 export async function recordTime(a: Assignment, minutes: number) {
   setAskState({ ignored: 0 });
   backend.track('assignment.time', { minutes, est: a.est_minutes });
-  await updateAssignment(a.id, { actual_minutes: minutes });
+  await updateAssignment(a.id, { actual_minutes: minutes }, { quiet: true });   // part of finishing it, not a change of its own
   // Re-estimate this class's open work that Inklein estimated (never times the student set).
   const past = assignments.value.filter(x => x.actual_minutes).map(x => ({ title: x.title, courseId: x.course_id, kind: x.kind, estMinutes: x.est_minutes, actualMinutes: x.actual_minutes }));
   const open = assignments.value.filter(x => x.status !== 'done' && x.course_id === a.course_id && x.est_source !== 'student' && !x.hidden).slice(0, 40);
@@ -173,9 +184,19 @@ export async function addAssignment(row: Partial<Assignment> & { title: string }
     put(assignments, a);
     if (points && a.course_id) put(grades, await backend.insert<Grade>('grades', { course_id: a.course_id, assignment_id: a.id, state: 'ungraded', points_possible: points }));
     backend.track('assignment.created');
+    remember(`Added: ${a.title}`, () => takeOut(a.id));
     toast(`Added: ${a.title}`);
     return a;
   } catch (e) { fail(e); return null; }
+}
+
+/** Undo adding work: out it goes, with its grade. */
+async function takeOut(id: string) {
+  const a = assignments.value.find(x => x.id === idNow(id));
+  if (!a) return;
+  const g = grades.value.find(x => x.assignment_id === a.id);
+  drop(assignments, a.id); if (g) drop(grades, g.id);
+  try { await backend.remove('assignments', { id: a.id }); } catch (e) { put(assignments, a); if (g) put(grades, g); fail(e); }
 }
 
 /** Imported work is hidden (sync would bring it back if deleted); your own work is deleted. Both can be undone. */
@@ -185,11 +206,13 @@ export async function removeAssignment(a: Assignment) {
   drop(assignments, a.id); if (g) drop(grades, g.id);
   try {
     await backend.remove('assignments', { id: a.id });
-    toast(`Deleted: ${a.title}`, { action: { label: 'Undo', run: async () => {
+    toastUndo(`Deleted: ${a.title}`, async () => {
+      try {
       const { id: _i, created_at: _c, updated_at: _u, ...rest } = a;
-      const back = await backend.insert<Assignment>('assignments', rest); put(assignments, back);
+      const back = await backend.insert<Assignment>('assignments', rest); put(assignments, back); reborn.set(a.id, back.id);
       if (g) { const { id: _g, created_at: _gc, updated_at: _gu, source: _s, classroom_earned: _ce, classroom_possible: _cp, ...gr } = g; put(grades, await backend.insert<Grade>('grades', { ...gr, assignment_id: back.id })); }
-    } } });
+      } catch (e) { fail(e); }
+    });
   } catch (e) { put(assignments, a); if (g) put(grades, g); fail(e); }
 }
 
@@ -197,25 +220,52 @@ export async function removeAssignment(a: Assignment) {
 // Grades
 // ---------------------------------------------------------------------------
 
+/** Where a grade came from, unless the student entered it: undoing hands it back, so later grades keep arriving. */
+const from = (g: Grade): Partial<Grade> => (g.source === 'student' ? {} : { source: g.source });
+
+/** Undo a grade change: back to what it said, or no grade at all (null). */
+async function regrade(assignmentId: string, was: Partial<Grade> | null) {
+  const g = grades.value.find(x => x.assignment_id === idNow(assignmentId));
+  if (!g) return;
+  if (was) put(grades, { ...g, ...was }); else drop(grades, g.id);
+  try {
+    if (was) put(grades, await backend.update<Grade>('grades', { id: g.id }, was));
+    else await backend.remove('grades', { id: g.id });
+  } catch (e) { put(grades, g); fail(e); }
+}
+
 export async function saveGrade(a: Assignment, patch: Partial<Grade>) {
   if (!a.course_id) return;
   const g = grades.value.find(x => x.assignment_id === a.id);
+  let change: Change | null = null;
   try {
     if (g) {
       put(grades, { ...g, ...patch, source: 'student' });
-      put(grades, await backend.update<Grade>('grades', { id: g.id }, patch));
+      const saved = backend.update<Grade>('grades', { id: g.id }, patch);
+      if (differs(g, patch)) change = remember(`Grade for ${a.title}`, () => regrade(a.id, { ...only(g, patch), ...from(g) }), { saved });
+      put(grades, await saved);
     } else {
-      put(grades, await backend.insert<Grade>('grades', { course_id: a.course_id, assignment_id: a.id, points_possible: a.max_points, ...patch }));
+      const saved = backend.insert<Grade>('grades', { course_id: a.course_id, assignment_id: a.id, points_possible: a.max_points, ...patch });
+      change = remember(`Grade for ${a.title}`, () => regrade(a.id, null), { saved });
+      put(grades, await saved);
     }
     backend.track('grade.saved');
-  } catch (e) { if (g) put(grades, g); fail(e); }
+  } catch (e) { forget(change); if (g) put(grades, g); fail(e); }
 }
 
 export async function deleteGrade(a: Assignment) {
   const g = grades.value.find(x => x.assignment_id === a.id);
   if (!g) return;
   drop(grades, g.id);
-  try { await backend.remove('grades', { id: g.id }); toast('Grade removed'); }
+  try { await backend.remove('grades', { id: g.id });
+    toastUndo('Grade removed', async () => {
+      const { id: _g, created_at: _gc, updated_at: _gu, source: _s, classroom_earned: _ce, classroom_possible: _cp, ...gr } = g;
+      try {
+        const back = await backend.insert<Grade>('grades', { ...gr, assignment_id: idNow(a.id) });
+        put(grades, g.source === 'student' ? back : await backend.update<Grade>('grades', { id: back.id }, from(g)));
+      } catch (e) { fail(e); }
+    });
+  }
   catch (e) { put(grades, g); fail(e); }
 }
 
@@ -237,6 +287,7 @@ export async function addGradeEntry(courseId: string, title: string, g: Partial<
     put(assignments, a);
     put(grades, await backend.insert<Grade>('grades', { course_id: courseId, assignment_id: a.id, ...g }));
     backend.track('grade.added');
+    remember(`Added grade: ${title}`, () => takeOut(a.id));
     toast(`Added grade: ${title}`);
   } catch (e) { fail(e); }
 }
@@ -276,7 +327,7 @@ export async function applyTemplate(courseId: string, templateId: string) {
   if (made.length) {
     for (const a of assignments.value.filter(x => x.course_id === courseId && x.counts_for_grade)) {
       const cid = guessCategory(a.title, made.map(m => ({ id: m.id, name: m.name, matchTerms: m.match_terms, extraCredit: m.is_extra_credit })), { maxPoints: a.max_points, workType: a.work_type });
-      if (cid && a.category_id !== cid) await updateAssignment(a.id, { category_id: cid, category_source: 'auto' });
+      if (cid && a.category_id !== cid) await updateAssignment(a.id, { category_id: cid, category_source: 'auto' }, { quiet: true });
     }
   }
   toast(t.method === 'standards' ? 'Summatives count 2×, formatives 1×' : `Applied “${t.name}”`);
@@ -290,7 +341,9 @@ export async function updateCourse(id: string, patch: Partial<Course>) {
   const prev = courses.value.find(c => c.id === id);
   if (!prev) return;
   put(courses, { ...prev, ...patch });
-  try { put(courses, await backend.update<Course>('courses', { id }, patch)); } catch (e) { put(courses, prev); fail(e); }
+  const saved = backend.update<Course>('courses', { id }, patch);
+  const change = differs(prev, patch) ? remember(`Change to ${prev.nickname ?? prev.name}`, () => updateCourse(id, only(prev, patch)), { saved }) : null;
+  try { put(courses, await saved); } catch (e) { forget(change); put(courses, prev); fail(e); }
 }
 
 /** Read the gradebook just linked to a class, now, and say what came of it. */
@@ -404,23 +457,38 @@ export function sendInvites(wait = 300) {
 }
 const hasGuests = (...s: (Partial<Session> | undefined)[]) => s.some(x => x?.guests?.length);
 
+/** Undo adding study time or an event. */
+async function unschedule(was: string) {
+  const s = sessions.value.find(x => x.id === idNow(was));
+  if (!s) return;
+  drop(sessions, s.id);
+  try { await backend.remove('study_sessions', { id: s.id }); if (hasGuests(s)) sendInvites(); }
+  catch (e) { put(sessions, s); fail(e); }
+}
+
 export async function addSession(s: Partial<Session>) {
-  try { const row = await backend.insert<Session>('study_sessions', s); put(sessions, row); backend.track('session.created'); if (hasGuests(row)) sendInvites(); return row; }
+  try { const row = await backend.insert<Session>('study_sessions', s); put(sessions, row); remember(row.source === 'event' ? 'Event added' : 'Study time added', () => unschedule(row.id)); backend.track('session.created'); if (hasGuests(row)) sendInvites(); return row; }
   catch (e) { fail(e); return null; }
 }
 export async function moveSession(id: string, starts_at: string, ends_at: string) {
+  id = idNow(id);
   const prev = sessions.value.find(s => s.id === id);
   if (!prev) return;
   put(sessions, { ...prev, starts_at, ends_at });
-  try { put(sessions, await backend.update<Session>('study_sessions', { id }, { starts_at, ends_at })); if (hasGuests(prev)) sendInvites(2500); }
-  catch (e) { put(sessions, prev); fail(e); }
+  const saved = backend.update<Session>('study_sessions', { id }, { starts_at, ends_at });
+  const change = differs(prev, { starts_at, ends_at }) ? remember(prev.source === 'event' ? 'Event moved' : 'Study time moved', () => moveSession(id, prev.starts_at, prev.ends_at), { saved }) : null;
+  try { put(sessions, await saved); if (hasGuests(prev)) sendInvites(2500); }
+  catch (e) { forget(change); put(sessions, prev); fail(e); }
 }
 export async function updateSession(id: string, patch: Partial<Session>) {
+  id = idNow(id);
   const prev = sessions.value.find(s => s.id === id);
   if (!prev) return;
   put(sessions, { ...prev, ...patch });
-  try { put(sessions, await backend.update<Session>('study_sessions', { id }, patch)); if (hasGuests(prev, patch)) sendInvites(); }
-  catch (e) { put(sessions, prev); fail(e); }
+  const saved = backend.update<Session>('study_sessions', { id }, patch);
+  const change = differs(prev, patch) ? remember(prev.source === 'event' ? 'Event changed' : 'Study time changed', () => updateSession(id, only(prev, patch)), { saved }) : null;
+  try { put(sessions, await saved); if (hasGuests(prev, patch)) sendInvites(); }
+  catch (e) { forget(change); put(sessions, prev); fail(e); }
 }
 export async function removeSession(id: string) {
   const prev = sessions.value.find(s => s.id === id);
@@ -428,7 +496,10 @@ export async function removeSession(id: string) {
   try {
     await backend.remove('study_sessions', { id });
     if (hasGuests(prev)) sendInvites(7500);
-    if (prev) toast(prev.source === 'event' ? 'Event removed' : 'Study time removed', { action: { label: 'Undo', run: () => { const { id: _i, created_at: _c, updated_at: _u, gcal_event_id: _g, gcal_synced_at: _gs, ...rest } = prev; addSession(rest); } } });
+    if (prev) toastUndo(prev.source === 'event' ? 'Event removed' : 'Study time removed', async () => {
+      const { id: _i, created_at: _c, updated_at: _u, gcal_event_id: _g, gcal_synced_at: _gs, ...rest } = prev;
+      const back = await addSession(rest); if (back) reborn.set(id, back.id);
+    });
   } catch (e) { if (prev) put(sessions, prev); fail(e); }
 }
 

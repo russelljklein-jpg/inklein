@@ -1,10 +1,12 @@
-/** Search everything: assignments, classes and folders. Opens with the search button, / or ⌘K. */
+/** Search everything: assignments, classes and folders. Opens with the search button, / or ⌘K. The app's other keys are heard here too. */
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { folders, notes } from '../data/store';
 import { courseColor, courseName, courseShort, courseById, dueDayOf, liveAssignments, today, visibleCourses } from '../lib/derive';
 import { dayLabel } from '../lib/format';
+import { onUndoKey } from '../data/undo';
 import { Icon } from '../ui/icons';
+import { asking } from '../ui/kit';
 import { go } from '../ui/router';
 import { openAssignment } from './assignment';
 import { GUIDES, GuideLink } from './guides';
@@ -14,7 +16,8 @@ export const searchOpen = signal(false);
 
 if (typeof addEventListener === 'function') addEventListener('keydown', e => {
   const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]');
-  if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); searchOpen.value = true; }
+  if (e.key.toLowerCase() === 'z') onUndoKey(e, searchOpen.value || !!asking.value);
+  else if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); searchOpen.value = true; }
   else if (e.key === 'n' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); notesOpen.value = !notesOpen.value; }
 });
 
