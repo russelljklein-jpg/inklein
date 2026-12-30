@@ -45,6 +45,9 @@ type View = 'day' | 'week' | 'two' | 'month';
 const VIEW_KEY = 'inklein.calView';
 const readView = (): View => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'day' || v === 'two' || v === 'month' ? v : 'week'; } catch { return 'week'; } };
 
+/** What the calendar is showing, for printing it. A phone's three days print as their whole week. */
+export const calShown: { current: { view: View; days: string[]; month: string | null } | null } = { current: null };
+
 const looked = new Set<string>();
 /** Syncing keeps the week behind and five weeks ahead. Going past that reads those dates from Google Calendar, once each. */
 function useGoogleDates(from: string, to: string) {
@@ -90,6 +93,7 @@ export function CalendarView() {
   const [doneOpen, setDoneOpen] = useState(false);
 
   const shown = inMonth ? monthDays(day) : view === 'two' ? Array.from({ length: 14 }, (_, i) => addDays(start, i)) : view === 'day' ? [day] : wide ? days : Array.from({ length: 3 }, (_, i) => addDays(day, i));
+  calShown.current = { view, days: view === 'week' ? days : shown, month: inMonth ? day.slice(0, 7) : null };
   useGoogleDates(shown[0], shown[shown.length - 1]);
   const go = (dir: 1 | -1) => { const to = inMonth ? addMonths(day, dir) : addDays(view === 'two' || (view === 'week' && wide) ? start : day, dir * (view === 'day' ? 1 : view === 'two' ? 14 : wide ? 7 : 3)); setQuery({ week: weekStart(to), day: to }); };
   const step = view === 'week' ? null : view === 'two' ? '2 weeks' : view;
@@ -180,7 +184,7 @@ const readList = () => { try { return localStorage.getItem(LIST_KEY) === '1'; } 
 
 const googleMenu = (e: MouseEvent, ev: CalEvent) => openMenu(e, [{ heading: true, label: 'From Google Calendar' }, ...(ev.html_link ? [{ label: 'Edit in Google Calendar', icon: 'external', href: ev.html_link, external: true }] : [])]);
 
-function blocksFor(day: string): Block[] {
+export function blocksFor(day: string): Block[] {
   const z = tz.value, bs: Block[] = [];
   for (const e of events.value) if (!e.all_day && e.starts_at && e.ends_at && localDate(e.starts_at, z) === day) bs.push({ id: e.event_id, kind: 'google', start: +new Date(e.starts_at), end: +new Date(e.ends_at), title: e.title ?? 'Busy', ref: e });
   for (const s of sessions.value) if (localDate(s.starts_at, z) === day) {
