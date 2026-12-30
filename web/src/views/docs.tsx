@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { addGradeEntry, connectGoogle, integrationFor, saveGrade } from '../data/actions';
 import { assignments, backend, settings, toast } from '../data/store';
+import { asOne } from '../data/undo';
 import { courseById, courseShort, today } from '../lib/derive';
 import { num } from '../lib/format';
 import { fmt } from '@core/grades';
@@ -44,12 +45,12 @@ export function GradebookCheck({ courseId, onClose }: { courseId: string; onClos
     if (!rows) return;
     setBusy(true);
     let n = 0;
-    for (const i of on) {
+    await asOne(async () => { for (const i of on) {
       const r = rows[i], a = r.match ? assignments.value.find(x => x.id === r.match!.id) : null;
       if (a) await saveGrade(a, { state: 'graded', points_earned: r.earned, points_possible: r.possible });
       else await addGradeEntry(courseId, r.title, { state: 'graded', points_earned: r.earned, points_possible: r.possible }, undefined, today.value);
       n++;
-    }
+    } });
     setBusy(false);
     toast(`Saved ${n} grade${n === 1 ? '' : 's'} from the sheet`);
     onClose();

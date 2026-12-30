@@ -255,6 +255,14 @@ describe('grades', () => {
     expect([r.source, Number(r.points_earned), Number(r.classroom_earned)]).toEqual(['student', 19, 18]);
     await fails(as(A, q => q`update grades set classroom_earned = 20 where id = ${g.id}`));
   });
+  it('undoing that edit hands the grade back to Classroom', async () => {
+    const was = () => sql`select id, source, points_earned from grades where assignment_id = ${classroomAssign}`.then(r => r[0]);
+    const g = await was();
+    await as(A, q => q`update grades set points_earned = 18, source = 'classroom' where id = ${g.id}`);
+    expect([(await was()).source, Number((await was()).points_earned)]).toEqual(['classroom', 18]);
+    await as(A, q => q`update grades set points_earned = 17 where id = ${g.id}`);   // and a new edit is the student's again
+    expect((await was()).source).toBe('student');
+  });
 });
 
 describe('deleting an account', () => {

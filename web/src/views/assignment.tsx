@@ -1,6 +1,6 @@
 /** One assignment: the card used everywhere, its menu, its detail panel, and the add form. */
 import { signal } from '@preact/signals';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { addAssignment, planFor, removeAssignment, saveGrade, setCounts, setDone, setDue, setStandards, updateAssignment, deleteGrade } from '../data/actions';
 import { ClassTimes } from './classtimes';
 import { PeriodSelect } from './periodpick';
@@ -337,6 +337,9 @@ export function GradeEditor({ a }: { a: Assignment }) {
   // Out of what Classroom says, else the class's scale: 4 in a Bio standards class, not 100.
   const usual = sk ? sk.outOf : outOfFor(a.course_id);
   const [possible, setPossible] = useState(g?.points_possible == null ? (a.max_points != null ? String(a.max_points) : usual != null ? String(usual) : '') : String(g.points_possible));
+  // Undo (or a sync) can change the grade while this is open: show what it says now.
+  useEffect(() => setEarned(g?.points_earned == null ? '' : String(g.points_earned)), [g?.points_earned]);
+  useEffect(() => { if (g?.points_possible != null) setPossible(String(g.points_possible)); }, [g?.points_possible]);
   const save = (patch: Parameters<typeof saveGrade>[1]) => saveGrade(a, patch);
   const commit = () => {
     const e = earned === '' ? null : Number(earned), p = possible === '' ? null : Number(possible);

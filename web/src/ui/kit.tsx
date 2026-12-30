@@ -157,7 +157,7 @@ export function Empty({ title, children, action }: { title: string; children?: C
 // In-app confirm and text questions (browser dialogs don't work everywhere Inklein runs)
 // ---------------------------------------------------------------------------
 interface Ask { title: string; body?: ComponentChildren; ok: string; danger?: boolean; text?: string; resolve: (v: string | boolean | null) => void }
-const asking = signal<Ask | null>(null);
+export const asking = signal<Ask | null>(null);
 export const askConfirm = (title: string, opts: { body?: ComponentChildren; ok?: string; danger?: boolean } = {}) =>
   new Promise<boolean>(r => { asking.value = { title, body: opts.body, ok: opts.ok ?? 'OK', danger: opts.danger, resolve: v => r(!!v) }; });
 export const askText = (title: string, initial = '', ok = 'Save') =>

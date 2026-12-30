@@ -42,6 +42,26 @@ async def main():
       await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
+    async def undo_keys():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      one, two = pg.locator('.task', has_text='Read Act III'), pg.locator('.task', has_text='Lab report')
+      done = re.compile('done')
+      await one.locator('.check').click(); await expect(one).to_have_class(done)
+      await two.locator('.check').click(); await expect(two).to_have_class(done)
+      await pg.keyboard.press('Control+z')   # newest first
+      await expect(two).not_to_have_class(done); await expect(one).to_have_class(done)
+      await expect(pg.locator('.toast', has_text='Undid')).to_be_visible()
+      # In a text box the keys take back letters, never tasks.
+      await pg.keyboard.press('/'); await pg.wait_for_timeout(200)
+      await pg.keyboard.type('abc'); await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(300)
+      await expect(one).to_have_class(done)
+      await pg.keyboard.press('Escape')
+      await pg.keyboard.press('Meta+z')
+      await expect(one).not_to_have_class(done)
+      await pg.keyboard.press('Meta+z')
+      await expect(pg.locator('.toast', has_text='Nothing to undo')).to_be_visible()
+    await step('undo with the keyboard', undo_keys())
+
     async def classroom_resize():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
       await pg.evaluate("localStorage.removeItem('ik.win.classroom')")
@@ -777,6 +797,33 @@ async def main():
         want = 1 if re.search(r'Day (2|5)$', h) else 0
         await expect(cols.nth(i).locator('.ev.own', has_text='Lab block')).to_have_count(want)
     await step('an event repeats on days of the 7-day schedule', seven_day_repeat())
+
+    async def undo_elsewhere():
+      # A grade: the score, the class grade and who it belongs to all go back, with the panel still open.
+      await pg.goto(BASE + '#/grades'); await pg.reload(); await pg.wait_for_timeout(500)
+      await pg.locator('.class-row', has_text='Biology').click(); await pg.wait_for_timeout(1200)
+      pc = await pg.locator('.grade-hero .pc').inner_text()
+      row = pg.locator('tr', has_text='Unit 4 Test'); await row.click()
+      earned = pg.locator('.panel input[aria-label="Points earned"]'); was = await earned.input_value()
+      await earned.fill('51'); await earned.press('Enter'); await pg.wait_for_timeout(300)
+      assert await pg.locator('.grade-hero .pc').inner_text() != pc
+      await earned.blur(); await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(400)
+      await expect(pg.locator('.grade-hero .pc')).to_have_text(pc)
+      await expect(earned).to_have_value(was)
+      await expect(row.locator('.badge', has_text='yours')).to_have_count(0)
+      # A repeating event goes in one press; removing one study block and undoing brings it back.
+      await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)
+      n0 = await pg.locator('.ev.own').count()
+      await pg.locator('.cal-new').click(); await pg.locator('.menu').get_by_text('Study time or event').click()
+      await pg.get_by_text('Event', exact=True).first.click(); await pg.get_by_placeholder('Soccer practice').fill('Undo me')
+      await pg.locator('.modal summary', has_text='Repeat or invite').click()
+      await pg.get_by_text('Biweekly').click()
+      await pg.locator('.btn.primary', has_text='Add').last.click(); await pg.wait_for_timeout(500)
+      mine = pg.locator('.ev.own', has_text='Undo me')
+      await expect(mine).to_have_count(1)
+      await pg.keyboard.press('Control+z'); await pg.wait_for_timeout(500)
+      await expect(mine).to_have_count(0); assert await pg.locator('.ev.own').count() == n0
+    await step('undo a grade and a repeating event with the keyboard', undo_elsewhere())
 
     async def every_other_cycle():
       await pg.goto(BASE + '#/calendar'); await pg.reload(); await pg.wait_for_timeout(500)

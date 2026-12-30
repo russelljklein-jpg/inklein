@@ -10,6 +10,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { scoreNeeded } from '@core/grades';
 import { pctText } from '@core/priority';
+import { forget, remember, type Change } from '../data/undo';
 import { okAfterDue, planFor, setDone, setManyDone, setPartDone, syncNow, syncing, updateAssignment } from '../data/actions';
 import { backend, now, put, assignments, folders, tz } from '../data/store';
 import type { Folder } from '../data/types';
@@ -380,6 +381,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const a = r.a, done = r.done, part = r.part;
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   const [leaving, setLeaving] = useState(false);
+  const going = useRef<Change | null>(null);
   const row = useRef<HTMLDivElement>(null), stay = useRef(() => {});
   const lp = useLongPress(e => openMenu(e, assignmentMenu(a, part?.k), true));
   const test = testFlag(r, t);
@@ -391,10 +393,12 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
     const set = (on: boolean) => { capture(page, r.key); if (part) setPartDone(a, part.k, on); else setDone(a, on); };
     if (done) { set(false); return; }
     // Tapped again before it left: it was a slip, so it stays.
-    if (leaving) { stay.current(); setLeaving(false); return; }
+    if (leaving) { forget(going.current); stay.current(); setLeaving(false); return; }
     setLeaving(true);
     haptic('success');
-    stay.current = finish(row.current!, doneStyle(), () => { set(true); setLeaving(false); });
+    // ⌘Z while it's still on its way out keeps it too, instead of taking back something older.
+    going.current = remember(`Done: ${a.title}`, () => { stay.current(); setLeaving(false); });
+    stay.current = finish(row.current!, doneStyle(), () => { forget(going.current); set(true); setLeaving(false); });
   };
   const click = (e: MouseEvent) => {
     if (selecting.value || e.shiftKey || e.metaKey || e.ctrlKey) { e.preventDefault(); toggleSelect(a.id); return; }

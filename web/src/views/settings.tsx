@@ -7,6 +7,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addCourse, addPhoto, connectGoogle, deletePeriod, disconnectGoogle, removeCourse, removePhoto, savePeriod, setCalendarIncluded, syncNow, updateCourse, updatePrefs, updateProfile } from '../data/actions';
 import { backend, calendars, courses, now, periods, photos, policies, profile, runs, toast } from '../data/store';
+import { toastUndo } from '../data/undo';
 import type { Course, Integration, Service, UserPhoto } from '../data/types';
 import { courseColor, courseName, courseShort, gradYear, schoolPeriods, schoolTree, visibleCourses } from '../lib/derive';
 import { pointsInUse } from '../lib/gpapoints';
@@ -540,7 +541,7 @@ function SavedLooks() {
     { label: 'Duplicate', icon: 'plus', run: () => put([...list, { ...t, id: crypto.randomUUID(), name: `${t.name} copy`.slice(0, 40) }]) },
     ...(!same(t.look) ? [{ label: 'Update to how things look now', icon: 'sync', run: () => { put(list.map(x => x.id === t.id ? { ...x, look: { ...p } } : x)); toast(`Updated ${t.name}`); } }] : []),
     { sep: true, label: '' },
-    { label: 'Delete', icon: 'trash', danger: true, run: () => { put(list.filter(x => x.id !== t.id)); toast(`Deleted ${t.name}`, { action: { label: 'Undo', run: () => put(list) } }); } },
+    { label: 'Delete', icon: 'trash', danger: true, run: () => { put(list.filter(x => x.id !== t.id)); toastUndo(`Deleted ${t.name}`, () => put(list)); } },
   ]);
   return (
     <div>
@@ -582,7 +583,7 @@ function Photos() {
       put({ photos: Object.keys(next).length ? next : null });
     } else {
       put({ photo: photo ?? 'pages', photos: null });
-      if (before.photos) toast('Every tab changed', { action: { label: 'Undo', run: () => put(before) } });
+      if (before.photos) toastUndo('Every tab changed', () => put(before));
     }
   };
   const add = async (files: FileList | null) => {
