@@ -91,6 +91,11 @@ describe('balance my week', () => {
     expect(workDay(it_('b', '2026-12-03', 30, { plannedOn: '2026-12-01' }), today)).toBe('2026-12-01');
     expect(workDay(it_('c', '2026-11-30', 30), today)).toBe('2026-11-30');
   });
+  it('expects work on the day it sits on, when the student\'s setting gives one', () => {
+    expect(workDay(it_('a', '2026-12-03', 30, { sitsOn: '2026-12-03' }), today)).toBe('2026-12-03');
+    expect(workDay(it_('b', '2026-12-03', 30, { sitsOn: '2026-12-03', plannedOn: '2026-12-01' }), today)).toBe('2026-12-01');
+    expect(workDay(it_('c', '2026-11-28', 30, { sitsOn: '2026-11-28' }), today)).toBe(today);
+  });
   it('moves work off an overloaded day to a lighter day before the deadline, and never past it', () => {
     const items = [it_('essay', '2026-12-04', 120), it_('lab', '2026-12-04', 60), it_('reading', '2026-12-04', 45)];  // all land Thursday: 225 > 180
     const r = balanceWeek(items, days, today, DEFAULT_PREFS);

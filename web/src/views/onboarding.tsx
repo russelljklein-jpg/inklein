@@ -12,6 +12,7 @@ import { Callout, Switch } from '../ui/kit';
 import { go, route, setQuery } from '../ui/router';
 import { GradYearField } from './gpa';
 import { GUIDES, HELP } from './guides';
+import { ListDayAsk } from './listday';
 import { openReport } from './report';
 
 export function Onboarding() {
@@ -226,6 +227,7 @@ function Ready({ finish }: { finish: (tour: boolean) => void }) {
     <>
       <div class="stack" style={{ gap: 6 }}><h1>You're set</h1><p class="muted">Inklein keeps checking Classroom, your syllabi and your calendar, so new work, grades and changed deadlines show up by themselves.</p></div>
       {nCls > 0 && <div class="onb-facts"><span><b>{nCls}</b> classes</span><span><b>{work}</b> things to do</span></div>}
+      <ListDayAsk />
       <div class="card pad"><GradYearField value={gradYear.value} onChange={y => updateProfile({ grad_year: y })} /></div>
       <div class="card pad stack onb-tabs" style={{ gap: 8 }}>
         <p class="small"><b>Today</b> Your list, by day. Check things off or drag them to another day.</p>

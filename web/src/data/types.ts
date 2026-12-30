@@ -40,6 +40,8 @@ export interface Prefs {
   show?: { priority?: boolean; time?: boolean; worth?: boolean };
   /** Phone vibration on taps (default on). */
   haptics?: boolean;
+  /** The day work shows up on when the student hasn't picked one: the day it's due (the default) or the day before. */
+  listDay?: 'due' | 'before';
   /** How a finished task leaves the list (lib/finish). */
   doneStyle?: import('../lib/finish').DoneStyle;
   /** After finishing a task, ask how long it took, to learn time estimates (default on). */

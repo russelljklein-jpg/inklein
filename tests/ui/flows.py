@@ -138,7 +138,7 @@ async def main():
       await row.click(button='right')
       await pg.locator('.menu button', has_text='Tomorrow').click(); await pg.wait_for_timeout(300)
       moved = DAY('2026-12-02').locator('.task', has_text='Problem set 9')
-      await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
+      await expect(moved.locator('.t-title')).to_have_text(re.compile('^Work on '))
       after = await moved.locator('.t-meta').inner_text()
       due = lambda t: re.search(r'(Fri|Thu|Sat) 11:59\S*\s*PM', t).group(0)
       assert due(before) == due(after), (before, after)   # the deadline didn't move
@@ -177,7 +177,7 @@ async def main():
       moved = DAY('2026-12-02').locator('.task', has_text='Essay draft')
       await expect(moved).to_be_visible()
       await expect(moved.locator('.t-meta')).to_contain_text('Sat 11:59')      # deadline unchanged
-      await expect(moved.locator('.t-flag', has_text='Moved here')).to_be_visible()
+      await expect(moved.locator('.t-title')).to_have_text(re.compile('^Work on '))
       await expect(pg.locator('.toast', has_text='Moved to tomorrow')).to_be_visible()
     await step('drag a task to another day; its deadline stays', drag_to_day())
 
@@ -269,14 +269,14 @@ async def main():
       await pg.locator('.hn-chips .chip[aria-pressed="true"]').click(); await expect(pg.locator('.hn-chips .chip[aria-pressed="true"]')).to_have_count(0)
       await pg.locator('.help-open > .help', has_text='missing').click()
       await pg.locator('.hn-list .check').click(); await expect(pg.locator('.help-open', has_text='missing')).to_have_count(0)
-      # The fullest day is open; drag its first task a day earlier.
-      sun, sat = pg.locator('.dc-day[data-day="2026-12-06"]'), pg.locator('.dc-day[data-day="2026-12-05"]')
-      await expect(sun).to_have_attribute('aria-pressed', 'true')
+      # The fullest day is open; drag its test a day earlier.
+      mon, sun = pg.locator('.dc-day[data-day="2026-12-07"]'), pg.locator('.dc-day[data-day="2026-12-06"]')
+      await expect(mon).to_have_attribute('aria-pressed', 'true')
       await pg.locator('.dc-list').scroll_into_view_if_needed(); await pg.wait_for_timeout(700)
-      to = await sat.bounding_box()
+      to = await sun.bounding_box()
       await drag(pg, pg.locator('.dc-list li', has_text='Unit 4 Test').locator('.handle'), to['y'] + 60, to['x'] + to['width'] / 2)
       await expect(pg.locator('.dc-list li', has_text='Unit 4 Test')).to_have_count(0)
-      await sat.click(); await expect(pg.locator('.dc-list li', has_text='Unit 4 Test')).to_be_visible()
+      await sun.click(); await expect(pg.locator('.dc-list li', has_text='Unit 4 Test')).to_be_visible()
       await pg.goto(BASE + '#/'); await pg.reload()
     await step('Insights: try a score, add study time, clear missing work, drag work to a lighter day', insights_do())
 
@@ -452,7 +452,16 @@ async def main():
       await pg.locator('.modal input[placeholder="Chapter 7 questions"]').fill('Poem analysis')
       await pg.locator('.modal input[type=date]').fill('2026-12-03')
       await pg.locator('.modal-foot button', has_text='Add').click()
-      await expect(DAY('2026-12-02').locator('.task', has_text='Poem analysis')).to_be_visible()   # sits the day before it's due
+      poem = lambda d: DAY(d).locator('.task', has_text='Poem analysis')
+      await expect(poem('2026-12-03')).to_be_visible()   # sits on the day it's due
+      # The day before, when that's picked in Settings. Work put on a day by hand stays there.
+      async def show(which):
+        await pg.goto(BASE + '#/settings/general'); await pg.locator('.seg[aria-label="Show assignments"] button', has_text=which).click()
+        await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
+      mine = pg.locator('[data-drop]', has=pg.locator('.task', has_text='Lab report: osmosis')); day = await mine.get_attribute('data-drop')
+      await show('Day before'); await expect(poem('2026-12-02')).to_be_visible(); await expect(poem('2026-12-03')).to_have_count(0)
+      await expect(mine).to_have_attribute('data-drop', day)
+      await show("Day it's due"); await expect(poem('2026-12-03')).to_be_visible()
     await step('add an assignment', add_assignment())
 
     async def looks():
@@ -1008,6 +1017,9 @@ async def main():
       await off.get_by_role('switch').click(); await o.wait_for_timeout(2500)
       await expect(off).to_contain_text('Not shown'); await expect(counted).to_have_text(str(n - 1))
       await o.locator('button.primary', has_text='Continue').click()
+      # Where work shows up: the due day is already picked.
+      ask = o.get_by_role('group', name='Where should an assignment show up?')
+      await expect(ask.locator('[aria-pressed=true]')).to_contain_text("On the day it's due")
       # The graduation year is already filled in from the classes (English 10), and the list starts at this year's seniors.
       year = o.get_by_label('Graduation year')
       await expect(year.locator('option:checked')).to_contain_text('Sophomore')

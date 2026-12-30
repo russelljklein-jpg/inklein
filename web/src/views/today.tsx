@@ -21,7 +21,7 @@ import { openBeside } from '../lib/side';
 import { doneStyle, finish } from '../lib/finish';
 import { capture, play } from '../lib/motion';
 import { byDueDay } from '../lib/completed';
-import { buildPlan, dayLoad, daysLoad, naturalDay, workRows, type Plan, type Row } from '../lib/work';
+import { buildPlan, dayLoad, daysLoad, naturalDay, toWorkOn, workRows, type Plan, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
 import { GuideLine } from './guides';
 import { Icon } from '../ui/icons';
@@ -311,6 +311,12 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
   );
 }
 
+/** "2 due, 1 to work on": what has to be in that day, apart from what's only planned for it. */
+function dayCount(list: Row[]): string {
+  const work = list.filter(toWorkOn).length, due = list.filter(r => r.due && !toWorkOn(r)).length, other = list.length - work - due;
+  return [due && `${due} due`, work && `${work} to work on`, other && `${other} ${work || due ? 'more ' : ''}to do`].filter(Boolean).join(', ');
+}
+
 function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
   const k = 'd:' + d, isShut = !!shut.value[k] && list.length > 0;
   const l = dayLoad(list, d);
@@ -320,7 +326,7 @@ function DayBlock({ d, list, t }: { d: string; list: Row[]; t: string }) {
       <button class="day-head" onClick={() => free ? (addOpen.value = { planned_on: d }) : toggleShut(k)} aria-expanded={free ? undefined : !isShut} title={free ? `Add a task for ${dayName(d, t)}` : undefined}>
         <span class="dinfo">
           <span class="dline"><span class="d1">{dayName(d, t)}</span><span class="ddate">{monthDay(d)}</span></span>
-          {!free && <span class="d2">{isShut ? list.slice(0, 2).map(r => r.a.title).join(', ') + (list.length > 2 ? ` and ${list.length - 2} more` : '') : `${list.length} to do`}</span>}
+          {!free && <span class="d2">{isShut ? list.slice(0, 2).map(r => r.a.title).join(', ') + (list.length > 2 ? ` and ${list.length - 2} more` : '') : dayCount(list)}</span>}
         </span>
         <LoadText l={l} showMins={!free} />
         <Icon name={free ? 'plus' : 'down'} class="chev" />
@@ -377,7 +383,8 @@ function Stats({ r }: { r: Row }) {
   );
 }
 
-export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
+/** `plain`: in a list that isn't by day, where "Work on" would say nothing. */
+export function TaskRow({ r, t, i, plain }: { r: Row; t: string; i: number; plain?: boolean }) {
   const a = r.a, done = r.done, part = r.part;
   const c = a.course_id ? courseById.value.get(a.course_id) : null;
   const [leaving, setLeaving] = useState(false);
@@ -387,7 +394,7 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
   const test = testFlag(r, t);
   const shown = done || leaving;
   const late = !done && (!!part || !!a.planned_on) && !!r.day && !!r.due && r.day > r.due && !r.overdue;
-  const sel = selected.value.has(a.id);
+  const work = !plain && toWorkOn(r), sel = selected.value.has(a.id);
   const toggle = () => {
     const page = document.querySelector('.page');
     const set = (on: boolean) => { capture(page, r.key); if (part) setPartDone(a, part.k, on); else setDone(a, on); };
@@ -405,18 +412,17 @@ export function TaskRow({ r, t, i }: { r: Row; t: string; i: number }) {
     openAssignment.value = a.id;
   };
   return (
-    <div class={'task' + (shown ? ' done' : '') + (sel ? ' selected' : '') + (r.missing || r.overdue ? ' missing' : '') + (done ? ' no-handle' : '') + (leaving ? ' done-now' : '')}
+    <div class={'task' + (shown ? ' done' : '') + (sel ? ' selected' : '') + (r.missing || r.overdue ? ' missing' : '') + (done ? ' no-handle' : '') + (leaving ? ' done-now' : '') + (work ? ' work-on' : '')}
       ref={row} data-done={leaving ? doneStyle() : undefined} data-id={r.key} style={{ '--c': courseColor(a.course_id), '--i': Math.min(i, 14) }}
       onContextMenu={e => openMenu(e, assignmentMenu(a, part?.k))} {...lp}>
       <button class="check" role="checkbox" aria-checked={shown} aria-label={`${shown ? 'Mark not done' : 'Mark done'}: ${a.title}${part ? `, part ${part.n} of ${part.of}` : ''}`} onClick={e => { e.stopPropagation(); toggle(); }}><Icon name="check" /></button>
-      <button class="t-body" onClick={click} aria-label={`${a.title}. Edit`}>
-        <span class="t-title"><span class="t-ink">{a.title}</span></span>
+      <button class="t-body" onClick={click} aria-label={`${work ? 'Work on ' : ''}${a.title}. Edit`}>
+        <span class="t-title"><span class="t-ink">{work && <span class="t-work">Work on </span>}{a.title}</span></span>
         <span class="t-meta">
           {c ? <span class="t-cls cls-label">{courseShort(c)}</span> : <span class="t-cls none">Personal</span>}
           {part && <span class="t-flag soft" title="One of its smaller work times">Part {part.n} of {part.of}</span>}
-          {late ? <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>
-            : r.moved && <span class="t-flag plan" title="You put this on this day. The deadline hasn't changed.">Moved here</span>}
-          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class="hide-sm">{r.missing || r.overdue ? '' : 'Due '}</span><span class="t-when">{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span></span>}
+          {late && <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>}
+          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class={work ? undefined : 'hide-sm'}>{r.missing || r.overdue ? '' : 'Due '}</span><span class="t-when">{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span></span>}
           {test && <span class={'t-flag' + (test.soon ? '' : ' soft')}>{test.text}</span>}
           {!done && a.due_time_source === 'unknown' && <span class="t-flag soft" title="The syllabus gives the date but no time. Open it to set the time or add class times.">Time?</span>}
           {done && a.completed_at && <span class="faint hide-sm">Done {doneWhen(a.completed_at, t)}</span>}

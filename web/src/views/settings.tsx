@@ -30,6 +30,7 @@ import { DEFAULT_WIDGETS, WIDGETS } from './dashboard';
 import { HelpSec, openReport } from './report';
 import { TermsText } from './onboarding';
 import { replayAll } from './tour';
+import { ListDayRow } from './listday';
 import { ClassTimes, meetingText } from './classtimes';
 
 const SECTIONS: [string, string][] = [['look', 'Look'], ['classes', 'Classes'], ['connections', 'Google'], ['planning', 'Study hours'], ['notifications', 'Notifications'], ['general', 'General'], ['profile', 'Profile'], ['privacy', 'Privacy and terms'], ['help', 'Help']];
@@ -42,7 +43,7 @@ function sectionNow(k: string): string {
   if (k === 'connections') { const st = (['classroom', 'calendar', 'drive'] as Service[]).map(s => integrationFor(s)?.status ?? 'disconnected'); return st.some(x => ['expired', 'failing', 'restricted'].includes(x)) ? 'Needs attention' : `${st.filter(x => x === 'connected').length} of 3 connected`; }
   if (k === 'planning') { const n = (p?.prefs?.planning?.windows ?? DEFAULT_PREFS.windows).filter(Boolean).length; return n === 7 ? 'Every day' : `${n} ${n === 1 ? 'day' : 'days'} a week`; }
   if (k === 'notifications') { const on = NOTIF_KINDS.filter(([x]) => p?.prefs?.notifications?.[x] !== false).length; return on === NOTIF_KINDS.length ? 'All on' : on ? `${on} of ${NOTIF_KINDS.length} on` : 'All off'; }
-  if (k === 'general') return 'GPA, vibration, home dashboard';
+  if (k === 'general') return 'Your list, GPA, home dashboard';
   if (k === 'profile') return 'Name, school, time zone';
   if (k === 'privacy') return 'Your data';
   return 'Report a problem, contact';
@@ -508,6 +509,7 @@ function General() {
   return (
     <Cols gap={26}>
       <div class="card pad">
+        <ListDayRow />
         <div class="set-row"><div class="grow"><b>Show GPA</b></div><Switch label="Show GPA" on={pr?.showGpa !== false} onChange={v => updatePrefs({ showGpa: v })} /></div>
         <div class="set-row"><div class="grow"><b>GPA points</b><p class="small muted">What each letter counts as. An A- is {pointsInUse(pr?.gpaPoints)['A-']} now.</p></div><button class="btn small" onClick={() => setPoints(true)}>Change</button></div>
         {points && <GpaPoints onClose={() => setPoints(false)} />}
