@@ -11,7 +11,10 @@ import { assignments, events, now, profile, sessions, tz } from '../data/store';
 import type { Assignment } from '../data/types';
 import { courseColor, dueDayOf, dueMsOf, liveAssignments, today } from '../lib/derive';
 import { addDays, clock, dayLabel, mins, weekdayShort } from '../lib/format';
+import { LONG, minutesLeft, partsOf } from '../lib/parts';
+import { workRows } from '../lib/work';
 import { capture } from '../lib/motion';
+import { daysFor, splitOpen } from './split';
 import { Icon } from '../ui/icons';
 
 export function planPrefs(): PlanPrefs {
@@ -27,7 +30,9 @@ export const spreadPreview = signal<Move[]>([]);
 
 function weekItems(days: string[]) {
   return liveAssignments.value.filter(a => dueDayOf(a) && dueDayOf(a)! >= addDays(days[0], -14) && dueDayOf(a)! <= addDays(days[days.length - 1], 7))
-    .map(a => ({ id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, minutes: a.est_minutes ?? 30, importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on }));
+    .flatMap(a => { const parts = partsOf(a), it = { id: a.id, title: a.title, dueDay: dueDayOf(a)!, plannedOn: a.planned_on, minutes: minutesLeft(a), importance: a.importance ?? 'normal', done: a.status === 'done', studentPlanned: !!a.planned_on };
+      // Split work counts part by part, and its parts stay on the days they were given.
+      return parts ? parts.map((p, k) => ({ ...it, id: `${a.id}#${k}`, plannedOn: p.day, minutes: p.minutes, done: !!p.done_on, studentPlanned: true })) : [it]; });
 }
 
 /** "40m", "2.5h": short enough for seven days side by side. */
@@ -37,6 +42,8 @@ export function Spread({ days }: { days: string[] }) {
   const t = today.value;
   const r = spreadWork(weekItems(days), days, t);
   useEffect(() => { spreadPreview.value = r.moves; return () => { spreadPreview.value = []; }; }, [JSON.stringify(r.moves.map(m => m.itemId + m.to))]);
+  // Long work still in one piece, with more than one day left to do it: smaller pieces even out a week better than any move.
+  const long = workRows.value.filter(x => !x.done && !x.part && !x.overdue && !x.missing && x.minutes >= LONG && x.day && days.includes(x.day) && daysFor(x.a).length > 1).sort((x, y) => y.minutes - x.minutes).slice(0, 3);
   const max = Math.max(60, ...r.before.map(d => d.minutes), ...r.after.map(d => d.minutes));
   const move = (m: Move) => { const a = liveAssignments.value.find(x => x.id === m.itemId); if (a) { capture(document.querySelector('.page')); planFor(a, m.to); } };
   return (
@@ -73,6 +80,16 @@ export function Spread({ days }: { days: string[] }) {
           <button class="btn primary" onClick={() => r.moves.forEach(move)}>Move all {r.moves.length}</button>
         </div>
       )}
+      {long.length > 0 && <div class="stack" style={{ gap: 8 }}>
+        <h3 class="sp-long">Or split up something long</h3>
+        {long.map(x => (
+          <div key={x.key} class="move split-it" style={{ '--c': courseColor(x.a.course_id) }}>
+            <b>{x.a.title}</b>
+            <span>{mins(x.minutes)} on {weekdayShort(x.day!)}{x.due ? `. Due ${dayLabel(x.due, t)}` : ''}</span>
+            <div><button class="btn small" onClick={() => (splitOpen.value = x.a.id)}><Icon name="split" />Split it up</button></div>
+          </div>
+        ))}
+      </div>}
     </div>
   );
 }
@@ -92,7 +109,7 @@ export function studyTimes(a: Assignment): Suggestion[] {
   const due = dueMsOf(a);
   if (due == null || due <= now.value) return [];
   const has = sessions.value.filter(s => s.assignment_id === a.id && +new Date(s.ends_at) > now.value).reduce((m, s) => m + (+new Date(s.ends_at) - +new Date(s.starts_at)) / 6e4, 0);
-  const minutes = Math.max(0, (a.est_minutes ?? 30) - has);
+  const minutes = Math.max(0, minutesLeft(a) - has);
   return suggestSessions([{ id: a.id, title: a.title, dueMs: due, minutes, importance: a.importance ?? 'normal', kind: a.kind }], busyTimes(), planPrefs(), now.value).sessions.sort((x, y) => x.start - y.start);
 }
 
@@ -101,7 +118,7 @@ export function runSuggest() {
   const open = live.filter(a => a.status !== 'done' && dueMsOf(a) != null && dueMsOf(a)! > now.value && dueMsOf(a)! < now.value + 14 * 864e5);
   const scheduled = new Map<string, number>();
   for (const s of sessions.value) if (s.assignment_id && +new Date(s.ends_at) > now.value) scheduled.set(s.assignment_id, (scheduled.get(s.assignment_id) ?? 0) + (+new Date(s.ends_at) - +new Date(s.starts_at)) / 6e4);
-  const tasks = open.map(a => ({ id: a.id, title: a.title, dueMs: dueMsOf(a)!, minutes: Math.max(0, (a.est_minutes ?? 30) - (scheduled.get(a.id) ?? 0)), importance: a.importance ?? 'normal', kind: a.kind }));
+  const tasks = open.map(a => ({ id: a.id, title: a.title, dueMs: dueMsOf(a)!, minutes: Math.max(0, minutesLeft(a) - (scheduled.get(a.id) ?? 0)), importance: a.importance ?? 'normal', kind: a.kind }));
   const r = suggestSessions(tasks, busyTimes(), planPrefs(), now.value);
   suggestions.value = r.sessions; unplaced.value = r.unplaced;
 }

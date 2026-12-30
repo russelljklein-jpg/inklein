@@ -47,6 +47,7 @@ const P: Record<string, string> = {
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  split: 'M3 6h18M3 12h7M14 12h7M3 18h3M10 18h4M18 18h3',
   spread: 'M4 18h3v-6H4zM10.5 18h3v-9h-3zM17 18h3v-6h-3zM3 21h18',
   google: '',
 };

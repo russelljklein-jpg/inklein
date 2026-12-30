@@ -12,6 +12,8 @@ import { addDays, ago, dayLabel, dueText, mins, num } from '../lib/format';
 import { now } from '../data/store';
 import { guessDifficulty, guessImportance, estimateMinutes } from '@core/work';
 import { zonedTime } from '@core/dates';
+import { partNumber, partsOf } from '../lib/parts';
+import { PartList, splitOpen } from './split';
 import { Icon } from '../ui/icons';
 import { Modal, Panel, Seg, type MenuItem } from '../ui/kit';
 import { rows } from '../lib/work';
@@ -28,18 +30,19 @@ export const addOpen = signal<Partial<Assignment> | null>(null);
 const IMP_LABEL: Record<Importance, string> = { normal: 'Normal', high: 'High', critical: 'Critical' };
 const DIFF: Record<Difficulty, string> = { easy: 'easy', moderate: 'medium', challenging: 'hard' };
 
-export function assignmentMenu(a: Assignment): MenuItem[] {
-  const t = today.value;
+export function assignmentMenu(a: Assignment, part?: number): MenuItem[] {
+  const t = today.value, parts = partsOf(a), on = parts ? (part != null ? parts[part]?.day : null) : a.planned_on;
   const items: MenuItem[] = [
     { label: 'Edit', icon: 'edit', run: () => (openAssignment.value = a.id) },
-    { label: a.status === 'done' ? 'Mark not done' : 'Mark done', icon: 'check', run: () => setDone(a, a.status !== 'done') },
-    { sep: true, label: '' }, { heading: true, label: 'Work on it' },
-    { label: 'Today', icon: 'calendar', on: a.planned_on === t, run: () => planFor(a, t) },
-    { label: 'Tomorrow', icon: 'calendar', on: a.planned_on === addDays(t, 1), run: () => planFor(a, addDays(t, 1)) },
+    { label: a.status === 'done' ? 'Mark not done' : parts ? 'Mark all of it done' : 'Mark done', icon: 'check', run: () => setDone(a, a.status !== 'done') },
+    { sep: true, label: '' }, { heading: true, label: parts && part != null ? `Work on part ${partNumber(parts, part)}` : 'Work on it' },
+    { label: 'Today', icon: 'calendar', on: on === t, run: () => planFor(a, t, part) },
+    { label: 'Tomorrow', icon: 'calendar', on: on === addDays(t, 1), run: () => planFor(a, addDays(t, 1), part) },
   ];
   const due = dueDayOf(a);
-  if (due && due > addDays(t, 1)) items.push({ label: `The day before it's due (${dayLabel(addDays(due, -1), t)})`, icon: 'calendar', run: () => planFor(a, addDays(due, -1)) });
-  if (a.planned_on) items.push({ label: 'Clear plan', icon: 'close', run: () => planFor(a, null) });
+  if (due && due > addDays(t, 1)) items.push({ label: `The day before it's due (${dayLabel(addDays(due, -1), t)})`, icon: 'calendar', run: () => planFor(a, addDays(due, -1), part) });
+  if (a.planned_on && !parts) items.push({ label: 'Clear plan', icon: 'close', run: () => planFor(a, null) });
+  if (a.status !== 'done') items.push({ label: parts ? 'Change how it\'s split…' : 'Split it up…', icon: 'split', run: () => (splitOpen.value = a.id) });
   // The everyday choices up front; the rest is one step further in.
   const more: MenuItem[] = [{ heading: true, label: 'Importance' }];
   for (const v of ['normal', 'high', 'critical'] as Importance[]) more.push({ label: IMP_LABEL[v], on: a.importance === v, run: () => updateAssignment(a.id, { importance: v, importance_source: 'student' }) });
@@ -83,6 +86,7 @@ function Detail({ a }: { a: Assignment }) {
     </select>
   );
   const r = rows.value.find(x => x.a.id === a.id);
+  const parts = partsOf(a);
   const need = r ? needLine(r) : '';
   // A department-standards class (Bio): the work counts toward standards, not as a share of points.
   const sk = a.counts_for_grade ? skillInfo(a) : null;
@@ -93,8 +97,8 @@ function Detail({ a }: { a: Assignment }) {
       sub={<span class="row" style={{ gap: 6 }}><span class="dot" style={{ '--c': courseColor(a.course_id) }} />{courseName(c)}</span>}>
       {!gradeOnly && <div class="sheet-acts">
         <button class={'qa' + (a.status === 'done' ? ' on' : '')} onClick={() => setDone(a, a.status !== 'done')}><Icon name="check" />{a.status === 'done' ? 'Done' : 'Mark done'}</button>
-        {a.status !== 'done' && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
-        {a.status !== 'done' && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
+        {a.status !== 'done' && !parts && <button class="qa" onClick={() => planFor(a, t)} aria-pressed={r?.day === t}>Do today</button>}
+        {a.status !== 'done' && !parts && (!r?.due || r.due >= addDays(t, 1)) && <button class="qa" onClick={() => planFor(a, addDays(t, 1))} aria-pressed={r?.day === addDays(t, 1)}>Do tomorrow</button>}
         {a.link && (a.source === 'syllabus'
           ? <a class="qa go" href={a.link} target="_blank" rel="noopener" onClick={e => openBeside(a.link!, e)}><Icon name="doc" />Open the document</a>
           : <a class="qa go" href={a.link} target="_blank" rel="noopener" title="Instructions and files, inside Inklein" onClick={e => { if (!viewInApp(a, e)) openBeside(a.link!, e); }}><Icon name="classroom" />Open in Classroom</a>)}
@@ -102,7 +106,7 @@ function Detail({ a }: { a: Assignment }) {
       {a.source_removed && <div class="callout warn" style={{ marginTop: 12 }}><Icon name="alert" /><div class="grow">{a.source === 'syllabus' ? 'No longer in the course document it came from.' : 'Removed from Google Classroom.'} Kept here so nothing you added is lost.</div></div>}
       {!gradeOnly && <div class="facts3">
         <div><b>{r?.due ? dueText(a, t, tz.value) : 'No due date'}</b><span>{imported ? <><Icon name="lock" />set in Classroom</> : 'due'}</span></div>
-        <div><b>{mins(r?.minutes ?? 30)}</b><span>{DIFF[a.difficulty ?? 'moderate']}</span></div>
+        <div><b>{mins(r?.minutes ?? 30)}</b><span>{parts?.some(p => p.done_on) ? 'left to do' : DIFF[a.difficulty ?? 'moderate']}</span></div>
         {sk ? <div><b class="sk-for" title={sk.standards.join(', ')}>{sk.standards.length ? sk.standards.join(' · ') : 'Not named'}</b><span>{sk.standards.length === 1 ? 'standard it scores' : sk.standards.length ? 'standards it scores' : 'standard'}</span></div>
           : <div><b>{r?.worth != null ? pctText(r.worth) : '–'}</b><span>{r?.worth != null ? `of ${courseShort(c)} grade` : a.counts_for_grade && c ? 'grade share unknown' : 'not graded'}</span></div>}
       </div>}
@@ -127,7 +131,8 @@ function Detail({ a }: { a: Assignment }) {
       {!gradeOnly && <div class="detail-sec" style={{ marginTop: 14 }}>
         <h3>Plan</h3>
         {!imported && <div class="kv"><span>Due</span><DueEditor a={a} /></div>}
-        <div class="kv"><span>Work on it</span>
+        {parts && <><PartList a={a} /><button class="link small" onClick={() => (splitOpen.value = a.id)}>Change how it's split</button></>}
+        {!parts && <><div class="kv"><span>Work on it</span>
           <span class="row">
             <input class="input" type="date" style={{ maxWidth: 170 }} value={a.planned_on ?? ''} aria-label="Work on it"
               onChange={e => planFor(a, (e.target as HTMLInputElement).value || null)} />
@@ -138,6 +143,7 @@ function Detail({ a }: { a: Assignment }) {
           <span class="row"><MinutesInput value={a.est_minutes} label="Estimated minutes" onSave={v => updateAssignment(a.id, { est_minutes: v, est_source: 'student' })} />
             {a.est_source !== 'student' && <span class="xs faint" title={est.reason}>estimate</span>}</span>
         </div>
+        {a.status !== 'done' && <button class="btn small split-btn" onClick={() => (splitOpen.value = a.id)}><Icon name="split" />Split it up</button>}</>}
       </div>}
 
       {!gradeOnly && <details class="detail-sec more-sec">

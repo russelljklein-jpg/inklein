@@ -174,7 +174,7 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
   const past = await sql`select title, course_id, kind, est_minutes, actual_minutes from assignments where user_id = ${userId} and actual_minutes is not null order by completed_at desc nulls last limit 200`;
   // Work Inklein added from a course document or the teacher's gradebook: when the teacher posts the same thing in
   // Classroom, Classroom's copy wins.
-  const fromSyllabus = await sql`select id, title, source, status, completed_at, planned_on, coalesce(due_date, due_at::date)::text as due from assignments
+  const fromSyllabus = await sql`select id, title, source, status, completed_at, planned_on, work_parts, coalesce(due_date, due_at::date)::text as due from assignments
     where user_id = ${userId} and course_id = ${course.id} and source in ('syllabus', 'gradebook') and not hidden`;
   const now = d.now();
   // How the teacher sorted this class's work: Classroom's own categories, so new work like it lands in the same one.
@@ -222,8 +222,9 @@ async function syncCourse(sql: Sql, userId: string, token: string, course: { id:
         if (twin.source === 'gradebook') { await mergeTwin(sql, twin.id, assignmentId); merged.add(assignmentId); }
         else {
           await sql`update assignments set hidden = true, last_synced_at = now() where id = ${twin.id}`;
-          if (!turnedIn && (twin.status !== 'todo' || twin.planned_on))
-            await sql`update assignments set status = ${twin.status}, completed_at = ${twin.completed_at}, planned_on = ${twin.planned_on} where id = ${assignmentId}`;
+          if (!turnedIn && (twin.status !== 'todo' || twin.planned_on || twin.work_parts))
+            await sql`update assignments set status = ${twin.status}, completed_at = ${twin.completed_at}, planned_on = ${twin.planned_on},
+              work_parts = (select t.work_parts from assignments t where t.id = ${twin.id}) where id = ${assignmentId}`;
         }
       }
       await sql`insert into changes (user_id, assignment_id, course_id, kind, new, source) values (${userId}, ${assignmentId}, ${course.id}, 'created', ${sql.json({ title: w.title, ...due } as never)}, 'sync')`;

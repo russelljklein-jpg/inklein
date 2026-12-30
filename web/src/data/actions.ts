@@ -7,11 +7,12 @@ import { dropPhoto, keepPhoto } from './offline';
  * message if the server refuses. Reversible changes offer Undo.
  */
 import { assignments, backend, categories, courses, docs, drop, grades, integrations, meetings, notifications, nowMs, photos, policies, profile, put, reload, sessions, skillScores, toast, tz, calendars, periods } from './store';
-import type { Assignment, Category, ClassMeeting, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto } from './types';
+import type { Assignment, Category, ClassMeeting, Course, Grade, Period, Policy, Prefs, Profile, Session, SkillScoreRow, UserPhoto, WorkPart } from './types';
 import { zonedTime } from '@core/dates';
 import { DEFAULT_SCALE, TEMPLATES, categoryExamples, guessCategory } from '@core/grades';
 import { estimateMinutes, guessDifficulty, guessImportance, guessKind } from '@core/work';
-import { dayLabel } from '../lib/format';
+import { dayLabel, localDate } from '../lib/format';
+import { nextPart, partNumber, partsOf } from '../lib/parts';
 import { capture } from '../lib/motion';
 import { dueDayOf, today } from '../lib/derive';
 import { askConfirm } from '../ui/kit';
@@ -147,11 +148,36 @@ export async function saveClassTimes(courseId: string, rows: { weekday: number; 
   } catch (e) { fail(e); await reload(); return false; }
 }
 
-/** Plans work for a day. Never changes the official deadline. */
-export async function planFor(a: Assignment, day: string | null) {
+const inWords = (day: string) => dayLabel(day, today.value, { long: true }).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/, m => m[0].toUpperCase() + m.slice(1));
+
+/** Plans work for a day. Never changes the official deadline. Split work moves one part: the one given, or the next to do. */
+export async function planFor(a: Assignment, day: string | null, part?: number) {
   if (!(await okAfterDue([a], day))) return;
   backend.track('assignment.planned');
-  return updateAssignment(a.id, { planned_on: day }, { undo: day ? `Planned for ${dayLabel(day, today.value, { long: true }).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/, m => m[0].toUpperCase() + m.slice(1))}` : 'Removed from your plan' });
+  const parts = partsOf(assignments.value.find(x => x.id === a.id) ?? a);
+  if (parts && day) {
+    const k = part ?? nextPart(parts);
+    return updateAssignment(a.id, { work_parts: parts.map((p, i) => (i === k ? { ...p, day } : p)) }, { undo: `Part ${partNumber(parts, k)} planned for ${inWords(day)}` });
+  }
+  return updateAssignment(a.id, { planned_on: day }, { undo: day ? `Planned for ${inWords(day)}` : 'Removed from your plan' });
+}
+
+/** Split work into smaller work times, or (null) put it back together. The parts replace the one day it was planned for. */
+export function splitWork(a: Assignment, parts: WorkPart[] | null) {
+  backend.track(parts ? 'assignment.split' : 'assignment.unsplit', { n: parts?.length ?? 0 });
+  return updateAssignment(a.id, { work_parts: parts, planned_on: null }, { undo: parts ? `Split into ${parts.length} work times` : 'Back in one piece' });
+}
+
+/** Finish one part. Finishing the last one finishes the assignment. */
+export function setPartDone(old: Assignment, k: number, done: boolean) {
+  // As it is now: two parts ticked quickly each finish their animation later, and the second mustn't undo the first.
+  const a = assignments.value.find(x => x.id === old.id) ?? old;
+  const parts = partsOf(a);
+  if (!parts) return setDone(a, done);
+  if (done && parts.every((p, i) => i === k || p.done_on)) return setDone(a, true);
+  if (done) backend.track('assignment.part_done');
+  const next = parts.map((p, i) => (i === k ? { ...p, done_on: done ? localDate(nowMs(), tz.value) : null } : p));
+  return updateAssignment(a.id, { work_parts: next }, { undo: done ? `Part ${partNumber(next, k)} of ${parts.length} done` : undefined });
 }
 
 export async function addAssignment(row: Partial<Assignment> & { title: string }, points?: number | null) {

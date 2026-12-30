@@ -200,6 +200,14 @@ describe('official deadlines vs plans', () => {
     expect(a.plan_order).toBe(20);
     expect(new Date(a.due_at).toISOString()).toBe('2026-12-04T04:59:00.000Z');
   });
+  it('students can split imported work into parts; anything but a list is refused', async () => {
+    const parts = [{ day: '2026-12-01', minutes: 45, done_on: null }, { day: '2026-12-02', minutes: 45, done_on: null }];
+    await as(A, q => q`update assignments set work_parts = ${sql.json(parts)} where id = ${classroomAssign}`);
+    expect((await sql`select work_parts from assignments where id = ${classroomAssign}`)[0].work_parts).toEqual(parts);
+    await fails(as(A, q => q`update assignments set work_parts = '{"a":1}'::jsonb where id = ${classroomAssign}`));
+    await fails(as(A, q => q`update assignments set work_parts = '[]'::jsonb where id = ${classroomAssign}`));
+    await as(A, q => q`update assignments set work_parts = null where id = ${classroomAssign}`);
+  });
   it("students can't change an imported deadline or title", async () => {
     await fails(as(A, q => q`update assignments set due_at = '2026-12-10T00:00:00Z' where id = ${classroomAssign}`));
     await fails(as(A, q => q`update assignments set title = 'x' where id = ${classroomAssign}`));

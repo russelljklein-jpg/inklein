@@ -349,6 +349,34 @@ async def main():
       await expect(pg.locator('.toast', has_text='Planned for').first).to_be_visible()
     await step('spread out my work: preview on the calendar, then move', balance())
 
+    async def split_work():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
+      rows = pg.locator('.task', has_text='Essay draft: symbolism'); await expect(rows).to_have_count(1)
+      await rows.locator('.t-body').click()
+      await pg.locator('.split-btn').click()
+      box = pg.locator('.modal'); await expect(box.locator('.split-list li')).to_have_count(3)   # 150 minutes, about 45 each
+      await box.locator('.seg button', has_text='2').click(); await expect(box.locator('.split-list li')).to_have_count(2)
+      await box.locator('.btn.primary').click()
+      await expect(pg.locator('.part-list li')).to_have_count(2)
+      await pg.keyboard.press('Escape')
+      await expect(rows).to_have_count(2)
+      days = await rows.evaluate_all("l => l.map(x => x.closest('[data-drop]').dataset.drop)"); assert len(set(days)) == 2 and max(days) < '2026-12-05', days
+      # Drag one part to another day: only that part moves.
+      box2 = await rows.last.locator('[data-handle]').bounding_box(); to = '2026-12-04' if max(days) != '2026-12-04' else '2026-12-03'
+      await rows.last.locator('[data-handle]').scroll_into_view_if_needed(); box2 = await rows.last.locator('[data-handle]').bounding_box(); tgt = await DAY(to).locator('.day-head').bounding_box()
+      await pg.mouse.move(box2['x'] + 8, box2['y'] + 8); await pg.mouse.down(); await pg.mouse.move(tgt['x'] + 100, tgt['y'] + 20, steps=12); await pg.wait_for_timeout(100); await pg.mouse.up(); await pg.wait_for_timeout(500)
+      await expect(DAY(to).locator('.task', has_text='Essay draft: symbolism')).to_have_count(1)
+      await expect(rows).to_have_count(2)
+      # One part done leaves the other; the last one finishes the assignment, and undo brings that part back.
+      await rows.first.locator('.check').click(); await expect(pg.locator('.toast', has_text='Part 1 of 2 done')).to_be_visible()
+      await expect(pg.locator('.task:not(.done)', has_text='Essay draft: symbolism')).to_have_count(1)
+      await pg.locator('.task:not(.done)', has_text='Essay draft: symbolism').locator('.check').click()
+      await expect(pg.locator('.task:not(.done)', has_text='Essay draft: symbolism')).to_have_count(0)
+      last = pg.locator('.toast', has_text=re.compile('^Done')); await expect(last).to_be_visible()
+      await last.locator('button', has_text='Undo').click()
+      open_ = pg.locator('.task:not(.done)', has_text='Essay draft: symbolism'); await expect(open_).to_have_count(1); await expect(open_).to_contain_text('Part 2 of 2')
+    await step('split a long assignment: parts on their own days, each checked off', split_work())
+
     async def add_assignment():
       await pg.goto(BASE + '#/'); await pg.wait_for_timeout(300)
       await pg.locator('.fab').click()

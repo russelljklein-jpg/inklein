@@ -3,7 +3,7 @@ import { pctText } from '@core/priority';
 import { profile, events, sessions, notifications, now, tz } from '../data/store';
 import { courseColor, courseGrades, courseName, courseShort, gpa, today, visibleCourses } from '../lib/derive';
 import { addDays, ago, clock, mins, monthDay, weekdayLong, weekdayShort } from '../lib/format';
-import { buildPlan, dayLoad, rows } from '../lib/work';
+import { buildPlan, dayLoad, rows, workRows } from '../lib/work';
 import { Hero, Meter } from '../ui/bits';
 import { href } from '../ui/router';
 import { openAssignment } from './assignment';
@@ -18,12 +18,12 @@ const bigSoon = (t: string) => rows.value.filter(r => r.a.status !== 'done' && r
 export function Dashboard() {
   const t = today.value;
   const list = profile.value?.prefs?.dashboard?.widgets ?? DEFAULT_WIDGETS;
-  const plan = buildPlan(rows.value, t);
+  const plan = buildPlan(workRows.value, t);
   const W: Record<string, () => preact.JSX.Element> = {
     today: () => (
       <section class="card widget wide">
         <div class="w-head"><h3>Today</h3><a class="link plain" href={href('/')}>Open list</a></div>
-        {plan.today.length ? plan.today.slice(0, 6).map((r, i) => <TaskRow key={r.a.id} r={r} t={t} i={i} />) : <p class="small muted">Nothing left today.</p>}
+        {plan.today.length ? plan.today.slice(0, 6).map((r, i) => <TaskRow key={r.key} r={r} t={t} i={i} />) : <p class="small muted">Nothing left today.</p>}
         {plan.today.length > 6 && <a class="more-row" href={href('/')}>{plan.today.length - 6} more</a>}
       </section>
     ),
