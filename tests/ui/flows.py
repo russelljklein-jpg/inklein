@@ -42,6 +42,36 @@ async def main():
       await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
+    async def classroom_resize():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
+      await pg.evaluate("localStorage.removeItem('ik.win.classroom')")
+      async def show(q):
+        await q.locator('.task a[title="Instructions and files, inside Inklein"]').first.evaluate('n => n.click()')
+        await q.wait_for_selector('.cwin'); await q.wait_for_timeout(400)
+        return await q.locator('.cwin').bounding_box()
+      async def drag(q, x, y, dx, dy):
+        await q.mouse.move(x, y); await q.mouse.down(); await q.mouse.move(x + dx, y + dy, steps=6); await q.mouse.up(); await q.wait_for_timeout(100)
+        return await q.locator('.cwin').bounding_box()
+      near = lambda a, b: abs(a - b) < 2
+      s = await show(pg)
+      t = await drag(pg, s['x'] + 2, s['y'] + 300, -120, 0)
+      assert near(t['width'], s['width'] + 120) and near(t['x'] + t['width'], s['x'] + s['width']), ('left edge', s, t)
+      u = await drag(pg, t['x'] + t['width'] - 2, t['y'] + 300, 90, 0)
+      assert near(u['width'], t['width'] + 90) and near(u['x'], t['x']), ('right edge', t, u)
+      v = await drag(pg, u['x'] + u['width'] - 9, u['y'] + u['height'] - 9, -150, -140)
+      assert near(v['width'], u['width'] - 150) and near(v['height'], u['height'] - 140), ('corner', u, v)
+      await pg.screenshot(path='/tmp/classroom-window.png')
+      await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
+      w = await show(pg)
+      assert near(w['width'], v['width']) and near(w['height'], v['height']), ('remembered', v, w)
+      m = await b.new_context(viewport={'width': 390, 'height': 844}); await m.add_init_script(OPEN)
+      q = await m.new_page(); await q.goto(BASE + '#/'); await q.wait_for_selector('#splash', state='detached')
+      s = await show(q); t = await drag(q, 60, s['y'] + 20, 0, 250)
+      assert near(t['height'], s['height'] - 250), ('phone sheet', s, t)
+      await q.screenshot(path='/tmp/classroom-phone.png')
+      await m.close()
+    await step('resize the Classroom window', classroom_resize())
+
     async def missing_all():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       await expect(pg.locator('.miss-all')).to_have_count(0)   # one or two missing: no button
