@@ -16,7 +16,7 @@ import { Icon } from '../ui/icons';
 import { Modal, Seg } from '../ui/kit';
 import { go } from '../ui/router';
 import { GUIDES, GuideLink } from './guides';
-import { openAssignment } from './assignment';
+import { editAssignment } from './assignment';
 import { PeriodSelect } from './periodpick';
 
 export type FixStep = 'start' | 'work' | 'missing' | 'math' | 'gradebook';
@@ -118,7 +118,7 @@ function Work({ courseId, show, setShow, onClose }: { courseId: string; show: Sh
     if (gr?.state === 'exempt') return 'Exempt';
     return gr?.state === 'graded' && gr.points_earned != null ? `${num(Number(gr.points_earned))}/${num(Number(gr.points_possible ?? a.max_points ?? 0))}` : gr?.letter || 'No score';
   };
-  const open = (a: Assignment) => { onClose(); openAssignment.value = a.id; };
+  const open = (a: Assignment) => { onClose(); editAssignment(a.id); };
   return <>
     <p class="small muted">Tap an assignment to change its score{g.skills ? ' or standard' : ''}.{cats.length > 0 && ' Change its category right here.'}</p>
     <input class="input" type="search" placeholder="Search every assignment" aria-label="Search every assignment" value={q} onInput={e => setQ((e.target as HTMLInputElement).value)} />

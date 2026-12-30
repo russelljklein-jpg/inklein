@@ -42,6 +42,36 @@ async def main():
       await expect(pg.locator('.task', has_text='Read Act III')).not_to_have_class(re.compile('done'))
     await step('mark done, then undo', done_and_undo())
 
+    async def classroom_resize():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
+      await pg.evaluate("localStorage.removeItem('ik.win.classroom')")
+      async def show(q):
+        await q.locator('.task a[title="Instructions and files, inside Inklein"]').first.evaluate('n => n.click()')
+        await q.wait_for_selector('.cwin'); await q.wait_for_timeout(400)
+        return await q.locator('.cwin').bounding_box()
+      async def drag(q, x, y, dx, dy):
+        await q.mouse.move(x, y); await q.mouse.down(); await q.mouse.move(x + dx, y + dy, steps=6); await q.mouse.up(); await q.wait_for_timeout(100)
+        return await q.locator('.cwin').bounding_box()
+      near = lambda a, b: abs(a - b) < 2
+      s = await show(pg)
+      t = await drag(pg, s['x'] + 2, s['y'] + 300, -120, 0)
+      assert near(t['width'], s['width'] + 120) and near(t['x'] + t['width'], s['x'] + s['width']), ('left edge', s, t)
+      u = await drag(pg, t['x'] + t['width'] - 2, t['y'] + 300, 90, 0)
+      assert near(u['width'], t['width'] + 90) and near(u['x'], t['x']), ('right edge', t, u)
+      v = await drag(pg, u['x'] + u['width'] - 9, u['y'] + u['height'] - 9, -150, -140)
+      assert near(v['width'], u['width'] - 150) and near(v['height'], u['height'] - 140), ('corner', u, v)
+      await pg.screenshot(path='/tmp/classroom-window.png')
+      await pg.reload(); await pg.wait_for_selector('#splash', state='detached')
+      w = await show(pg)
+      assert near(w['width'], v['width']) and near(w['height'], v['height']), ('remembered', v, w)
+      m = await b.new_context(viewport={'width': 390, 'height': 844}); await m.add_init_script(OPEN)
+      q = await m.new_page(); await q.goto(BASE + '#/'); await q.wait_for_selector('#splash', state='detached')
+      s = await show(q); t = await drag(q, 60, s['y'] + 20, 0, 250)
+      assert near(t['height'], s['height'] - 250), ('phone sheet', s, t)
+      await q.screenshot(path='/tmp/classroom-phone.png')
+      await m.close()
+    await step('resize the Classroom window', classroom_resize())
+
     async def missing_all():
       await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(500)
       await expect(pg.locator('.miss-all')).to_have_count(0)   # one or two missing: no button
@@ -243,6 +273,24 @@ async def main():
       await expect(panel.locator('.seg[aria-label=Importance] button[aria-pressed=true]')).to_have_text('Critical')
       await panel.locator('button[aria-label=Close]').click()
     await step('tap a task to edit it: time, grade share, locked deadline, importance', detail_locked_due())
+
+    async def opens_to_instructions():
+      await pg.goto(BASE + '#/'); await pg.reload(); await pg.wait_for_timeout(400)
+      await pg.locator('.task', has_text='Lab report: osmosis').locator('.t-body').click()
+      panel = pg.locator('.panel')
+      await expect(panel.locator('.cw-text')).to_contain_text('potato-core osmosis lab')
+      await expect(panel.locator('.cw-mat')).to_have_count(3)
+      await expect(panel.locator('h3', has_text='Plan')).to_have_count(0)
+      await panel.get_by_role('button', name='Edit').click()
+      await expect(panel.locator('h3', has_text='Plan')).to_be_visible()
+      await panel.get_by_role('button', name='Back to instructions').click()
+      await expect(panel.locator('.cw-text')).to_be_visible()
+      await panel.get_by_role('button', name='Edit').click()
+      await panel.locator('button[aria-label=Close]').click()
+      await pg.locator('.task', has_text='Lab report: osmosis').locator('.t-body').click()   # instructions first again
+      await expect(panel.locator('.cw-text')).to_be_visible()
+      await panel.locator('button[aria-label=Close]').click()
+    await step('an assignment opens to its instructions, with Edit there', opens_to_instructions())
 
     async def grade_entry():
       await pg.goto(BASE + '#/grades'); await pg.wait_for_timeout(300)

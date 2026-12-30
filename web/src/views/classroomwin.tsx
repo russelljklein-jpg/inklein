@@ -45,9 +45,15 @@ const kindOf = (m: Mat) => /document\//.test(m.url ?? '') ? 'Google Doc' : /pres
 const STATE: Record<string, string> = { TURNED_IN: 'Turned in', RETURNED: 'Returned', RECLAIMED_BY_STUDENT: 'Unsubmitted', CREATED: 'Assigned', NEW: 'Assigned' };
 
 /** Teacher instructions as written: paragraphs kept, web addresses made into links. */
-function Instructions({ text }: { text: string }) {
+export function Instructions({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g);
   return <div class="cw-text">{parts.map((p, i) => i % 2 ? <a key={i} href={p} target="_blank" rel="noopener">{p}</a> : p)}</div>;
+}
+
+/** The files attached to the work, one previewed at a time. */
+export function Materials({ mats, first = null }: { mats: Mat[]; first?: number | null }) {
+  const [open, setOpen] = useState<number | null>(first);
+  return <div class="cw-mats">{mats.map((m, i) => <Material key={i} m={m} open={open === i && !!previewOf(m)} onToggle={() => setOpen(open === i ? null : i)} />)}</div>;
 }
 
 function Material({ m, open, onToggle }: { m: Mat; open: boolean; onToggle: () => void }) {
@@ -66,7 +72,6 @@ function Material({ m, open, onToggle }: { m: Mat; open: boolean; onToggle: () =
 }
 
 export function ClassroomWindow() {
-  const [open, setOpen] = useState<number | null>(0);
   const id = viewing.value;
   const a = id ? assignments.value.find(x => x.id === id) : null;
   if (!a) return null;
@@ -90,7 +95,7 @@ export function ClassroomWindow() {
         : <p class="cw-none">No instructions from the teacher.</p>}
       {mats.length > 0 && <section class="cw-sec">
         <h3>Attached</h3>
-        <div class="cw-mats">{mats.map((m, i) => <Material key={i} m={m} open={open === i && !!previewOf(m)} onToggle={() => setOpen(open === i ? null : i)} />)}</div>
+        <Materials key={a.id} mats={mats} first={0} />
         <p class="cw-hint">Previews use your Google sign-in in this browser. If one asks you to sign in or request access, open it in a new tab instead.</p>
       </section>}
     </FloatWin>

@@ -19,6 +19,7 @@ import { attachSortable } from '../lib/drag';
 import { openBeside } from '../lib/side';
 import { doneStyle, finish } from '../lib/finish';
 import { capture, play } from '../lib/motion';
+import { byDueDay } from '../lib/completed';
 import { buildPlan, dayLoad, daysLoad, naturalDay, workRows, type Plan, type Row } from '../lib/work';
 import { Hero, LoadText, Meter } from '../ui/bits';
 import { GuideLine } from './guides';
@@ -340,8 +341,22 @@ function ListBlock({ k, title, list, t }: { k: string; title: string; list: Row[
         <button class="week-title" onClick={() => toggleShut(k)} aria-expanded={!isShut}>{title}<span class="n">{list.length}</span><Icon name="down" class="chev" /></button>
         {k !== 'done' && total > 0 && <span class="week-load">{mins(total)}</span>}
       </div>
-      <div class="collapse"><div class="day-body" style={{ paddingTop: 10 }}>{k === 'done' ? opened.current && list.map((r, i) => <TaskRow key={r.key} r={r} t={t} i={i} />) : <Items list={list} t={t} />}</div></div>
+      <div class="collapse"><div class="day-body" style={{ paddingTop: 10 }}>{k === 'done' ? opened.current && byDueDay(list).map(g => <DoneDay key={g.day ?? 'none'} day={g.day} list={g.rows} t={t} />) : <Items list={list} t={t} />}</div></div>
     </section>
+  );
+}
+
+/** The finished work that was due on one day. */
+function DoneDay({ day, list, t }: { day: string | null; list: Row[]; t: string }) {
+  return (
+    <div class="day">
+      <div class="day-head">
+        <span class="dinfo"><span class="dline" role="heading" aria-level={3}>
+          <span class="d1">{!day ? 'No due date' : day === addDays(t, -1) ? 'Yesterday' : dayName(day, t)}</span>{day && <span class="ddate">{monthDay(day)}</span>}
+        </span></span>
+      </div>
+      <div class="day-body">{list.map((r, i) => <TaskRow key={r.key} r={r} t={t} i={i} />)}</div>
+    </div>
   );
 }
 
