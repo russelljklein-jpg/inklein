@@ -301,3 +301,45 @@ html[data-look="bold"] .today-cols .now .t-title { font-size: 17.5px; }
 .ga-name { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; } .ga-name b { font-size: var(--t-md); font-weight: 600; overflow-wrap: anywhere; } .ga-name:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .ga-name small { font-size: var(--t-sm); color: var(--ink-2); } .get-ahead .btn { flex: none; }
 html[data-look="bold"] .get-ahead h3 { font-size: 26px; }
+
+/* ---------- a phone: one thin row per task, with only what's needed to pick the next one ----------
+   Kept: the name, its class, when it's due, how long it takes. Its share of the grade, the Classroom link and
+   the rest are one tap away, on the assignment itself. Spread out is in Calendar > Plan. */
+@media (max-width: 600px) {
+  html[data-look] .task, html[data-look] .task.folder { grid-template-columns: 24px minmax(0, 1fr) auto 24px; gap: 0 10px; align-items: center; padding: 8px 6px 8px 16px; margin-bottom: 4px; }
+  html[data-look="data"] .task { margin-bottom: 0; }
+  html[data-look] .task.no-handle { grid-template-columns: 24px minmax(0, 1fr) auto; padding-right: 12px; }
+  .task .check { margin-top: 0; }
+  .task .check::after { content: ""; position: absolute; inset: -14px -8px -14px -14px; }   /* still easy to hit in a thin row */
+  .t-body { gap: 2px; padding: 0; }
+  .task .t-title { -webkit-line-clamp: 1; word-break: break-all; }
+  .task .t-meta { flex-wrap: nowrap; gap: 0 8px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .t-meta > * { flex: none; }
+  .t-meta > .t-cls { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
+  .day[data-drop] .same-day .t-day, .day[data-drop] .same-day.no-time { display: none; }
+  html[data-look] .t-stats { display: block; }
+  .t-stats .stat + .stat, .t-stats small { display: none; }
+  html[data-look] .stat b { font: 600 13px/1 var(--font); color: var(--ink-2); }
+  .task .t-hover.has-link { display: none; }
+  .handle { width: 24px; }
+
+  .today-narrow .hero .sub { display: none; }   /* the date is beside "Today" just below */
+  .today-narrow .hero .summary { font-size: var(--t-md); margin-top: 8px; }
+  .today-narrow .hero .updated { margin-top: 6px; }
+  html[data-look="bold"] .today-narrow .hero { padding-bottom: 14px; }
+
+  .week { margin-top: 22px; }
+  .week-tools, .week-load .hide-sm, .day-head .day-load:has(.mins) b { display: none; }
+  html[data-look="bold"] .week-title { font-size: 27px; }
+  html[data-look="bold"] .week-head { border-bottom-width: 3px; }
+  html[data-look="bold"] .dline .d1 { font-size: 22px; }
+  html[data-look="bold"] .day.free > .day-head .d1 { font-size: 19px; }
+  html[data-look="bold"] .day.today > .day-head .d1 { font-size: 36px; }
+  .day.today > .day-head { padding-top: 16px; }
+  .day:not(.shut) > .day-head .d2 { display: none; }   /* the rows are right there; a closed day still says what's in it */
+  html[data-look="bold"] .progress { height: 6px; margin: 8px 0 4px; }
+  .add-row { padding: 9px 14px; }
+
+  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--page-x)); padding: 1px var(--page-x); }
+  .filters::-webkit-scrollbar { display: none; }
+}

@@ -936,8 +936,13 @@ async def main():
     async def phone_link_and_calendar():
       m = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
       mp = await m.new_page(); await mp.goto(BASE + '#/'); await mp.wait_for_timeout(500)
-      link = mp.locator('.task', has_text='Read Act III').locator('a', has_text='Classroom')
-      await expect(link).to_be_visible()
+      row = mp.locator('.task', has_text='Read Act III')
+      assert (await row.bounding_box())['height'] < 70, 'a phone shows one thin row per task'
+      await expect(row.locator('a', has_text='Classroom')).to_be_hidden()
+      await expect(row.locator('.t-stats .stat').nth(1)).to_be_hidden()
+      await row.locator('.t-body').tap()   # Classroom is one tap away, on the assignment
+      await expect(mp.locator('.panel a', has_text='Open in Classroom')).to_be_visible()
+      await mp.locator('.panel button[aria-label=Close]').tap(); await mp.wait_for_timeout(300)
       await mp.goto(BASE + '#/calendar'); await mp.wait_for_timeout(1200)
       assert await mp.locator('.cal-col').count() == 3, 'a phone shows three days'
       await mp.locator('.cal-plan').click(); await mp.locator('.menu').get_by_text('See two weeks').click(); await mp.wait_for_timeout(300)
@@ -947,7 +952,7 @@ async def main():
       inner = await mp.evaluate("getComputedStyle(document.querySelector('.cal-scroll')).overflowY")
       assert inner == 'visible', 'calendar should scroll with the page, got ' + inner
       await m.close()
-    await step('phone: Classroom link without hover; calendar scrolls with the page', phone_link_and_calendar())
+    await step('phone: thin rows, Classroom one tap away; calendar scrolls with the page', phone_link_and_calendar())
 
     async def notes_flow():
       await pg.goto(BASE + '#/notes'); await pg.wait_for_timeout(500)
