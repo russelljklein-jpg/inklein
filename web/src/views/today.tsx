@@ -64,11 +64,14 @@ export function passes(r: Row) {
 // ---------- words ----------
 /** For after "due": "today 8 AM", "tomorrow", "Thu". On phones the "Due" is hidden and the first letter is raised in CSS. */
 export function dueShort(r: Row, t: string): string {
-  const a = r.a;
+  if (r.due && r.missing) return 'Missing';
+  return [dueDay(r, t), dueTime(r)].filter(Boolean).join(' ');
+}
+const dueTime = (r: Row) => (r.due && r.a.due_at ? clock(r.a.due_at, tz.value) : '');
+function dueDay(r: Row, t: string): string {
   if (!r.due) return '';
-  if (r.missing) return 'Missing';
-  const d = r.due, g = d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : d === addDays(t, -1) ? 'yesterday' : d > t && d < addDays(t, 7) ? weekdayShort(d) : monthDay(d);
-  return g + (a.due_at ? ' ' + clock(a.due_at, tz.value) : '');
+  const d = r.due;
+  return d === t ? 'today' : d === addDays(t, 1) ? 'tomorrow' : d === addDays(t, -1) ? 'yesterday' : d > t && d < addDays(t, 7) ? weekdayShort(d) : monthDay(d);
 }
 function testFlag(r: Row, t: string): { text: string; soon: boolean } | null {
   if (r.a.status === 'done' || !r.due || (r.a.kind !== 'test' && r.a.kind !== 'quiz')) return null;
@@ -147,7 +150,7 @@ export function Today() {
     {plan.done.length > 0 && <ListBlock k="done" title="Completed" list={plan.done} t={t} />}
   </>;
   return (
-    <div class={wide.value ? 'today-wide' : undefined}>
+    <div class={wide.value ? 'today-wide' : 'today-narrow'}>
       <Hero page="today" narrow={!wide.value} title={weekdayLong(t)} sub={new Date(now.value).toLocaleDateString('en-US', { timeZone: tz.value, month: 'long', day: 'numeric' })}>
         <p class="summary">
           {left ? <>{left} {left === 1 ? 'thing' : 'things'} to do today</> : 'Nothing left for today'}
@@ -301,7 +304,7 @@ function WeekBlock({ k, title, days, plan, t, onSpread }: { k: string; title: st
     <section class={'week' + (isShut ? ' shut' : '')} data-flip={k} data-week={k}>
       <div class="week-head">
         <button class="week-title" onClick={toggle} aria-expanded={!isShut}>{title}<span class="n">{inWeek.length || ''}</span><Icon name="down" class="chev" /></button>
-        <span class="week-load"><Meter level={l.level} large /><span><b>{l.label}</b>{l.minutes > 0 && <>, {mins(l.minutes)}</>}</span></span>
+        <span class="week-load"><Meter level={l.level} large /><span>{l.minutes > 0 ? <><span class="hide-sm"><b>{l.label}</b>, </span>{mins(l.minutes)}</> : <b>{l.label}</b>}</span></span>
         {uneven(plan, days) && <div class="week-tools"><button class="spread-btn" onClick={onSpread}><Icon name="spread" />Spread out<span class="so-long"> this week</span></button></div>}
       </div>
       <div class="collapse"><div>
@@ -394,6 +397,8 @@ export function TaskRow({ r, t, i, plain }: { r: Row; t: string; i: number; plai
   const test = testFlag(r, t);
   const shown = done || leaving;
   const late = !done && (!!part || !!a.planned_on) && !!r.day && !!r.due && r.day > r.due && !r.overdue;
+  // Under the heading of the day it's due, a phone shows only the time (list.css, .same-day).
+  const sameDay = !plain && !r.missing && !r.overdue && !!r.due && r.day === r.due;
   const work = !plain && toWorkOn(r), sel = selected.value.has(a.id);
   const toggle = () => {
     const page = document.querySelector('.page');
@@ -422,9 +427,9 @@ export function TaskRow({ r, t, i, plain }: { r: Row; t: string; i: number; plai
           {c ? <span class="t-cls cls-label">{courseShort(c)}</span> : <span class="t-cls none">Personal</span>}
           {part && <span class="t-flag soft" title="One of its smaller work times">Part {part.n} of {part.of}</span>}
           {late && <span class="t-flag late" title={`Planned for after its deadline. It's still due ${dueShort(r, t)}.`}>After due date</span>}
-          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '')}><span class={work ? undefined : 'hide-sm'}>{r.missing || r.overdue ? '' : 'Due '}</span><span class="t-when">{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : dueShort(r, t)}</span></span>}
+          {r.due && <span class={'t-due' + (r.missing || r.overdue ? ' late' : '') + (sameDay ? ' same-day' : '') + (dueTime(r) ? '' : ' no-time')}><span class={work ? undefined : 'hide-sm'}>{r.missing || r.overdue ? '' : 'Due '}</span><span class="t-when">{r.overdue && !r.missing ? 'Overdue, ' + dueShort(r, t) : sameDay ? <><span class="t-day">{dueDay(r, t)} </span>{dueTime(r)}</> : dueShort(r, t)}</span></span>}
           {test && <span class={'t-flag' + (test.soon ? '' : ' soft')}>{test.text}</span>}
-          {!done && a.due_time_source === 'unknown' && <span class="t-flag soft" title="The syllabus gives the date but no time. Open it to set the time or add class times.">Time?</span>}
+          {!done && a.due_time_source === 'unknown' && <span class="t-flag soft hide-sm" title="The syllabus gives the date but no time. Open it to set the time or add class times.">Time?</span>}
           {done && a.completed_at && <span class="faint hide-sm">Done {doneWhen(a.completed_at, t)}</span>}
         </span>
       </button>
@@ -457,7 +462,7 @@ function FolderRow({ f, parts, t, i }: { f: Folder; parts: Row[]; t: string; i: 
         <span class="t-title">{f.name}</span>
         <span class="t-meta">
           {c && <span class="t-cls cls-label">{courseShort(c)}</span>}
-          <span>{parts.length === 1 ? parts[0].a.title : `${parts.length} parts here`}</span>
+          <span class="hide-sm">{parts.length === 1 ? parts[0].a.title : `${parts.length} parts here`}</span>
           {first?.due && <span class="t-due">next due {dueShort(first, t)}</span>}
           <span class="faint hide-sm">{doneN} of {all.length} done</span>
         </span>
